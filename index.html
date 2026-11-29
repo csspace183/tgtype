@@ -962,7 +962,7 @@
       opacity: 0.7;
       pointer-events: none;
     }
-    .site-ver-badge {
+        .site-ver-badge {
       display: none;
       position: fixed;
       top: 12px;
@@ -971,9 +971,16 @@
       font-size: 11px;
       font-weight: 600;
       color: #58a6ff;
-      pointer-events: none;
+      text-decoration: none;
+      cursor: pointer;
       user-select: none;
+      transition: opacity 0.15s ease;
     }
+    .site-ver-badge:hover {
+      opacity: 0.8;
+      text-decoration: underline;
+    }
+
     body.is-admin-user .site-ver-badge {
       display: inline-block;
     }
@@ -1608,11 +1615,77 @@
       color: var(--muted);
       font-weight: 600;
     }
-    .online-table td.ua-cell {
-      max-width: 220px;
+        .online-table td.ua-cell {
+      max-width: 240px;
+    }
+    .ua-inline-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ua-short-txt {
       overflow: hidden;
       text-overflow: ellipsis;
+      max-width: 150px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
     }
+    .ua-mini-act {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-size: 10.5px;
+      color: var(--text);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .ua-mini-act:hover {
+      border-color: var(--text);
+    }
+    .ip-flag-img {
+      width: 16px;
+      height: 12px;
+      object-fit: cover;
+      border-radius: 2px;
+      vertical-align: -1px;
+      margin-left: 5px;
+      box-shadow: 0 0 1px rgba(0,0,0,0.35);
+    }
+    .auth-publish-hint {
+      display: none;
+      background: rgba(40, 167, 69, 0.12);
+      border: 1px solid rgba(40, 167, 69, 0.35);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 12px;
+      line-height: 1.4;
+      margin-bottom: 12px;
+    }
+    .tg-toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      z-index: 300;
+      background: #222222;
+      color: #ffffff;
+      padding: 9px 16px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .tg-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
     .btn-danger {
       background: #d9534f;
       color: #ffffff;
@@ -1731,7 +1804,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <span class="site-ver-badge">build v0.3.7</span>
+          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.3.8</a>
           <button id="themeBtn" class="theme-btn" type="button" title="Переключить тему">
             <svg class="icon-light" width="17" height="17" viewBox="0 0 24 24" fill="#f5b014" stroke="#e09c00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="rgba(165, 180, 252, 0.2)"/><circle cx="17.5" cy="6.5" r="2" fill="#fcd34d" stroke="#fcd34d"/><path d="M14.5 8.2c2-.8 4.4-1.8 6-3.4" stroke="#fcd34d" stroke-width="1.3"/></svg>
@@ -1871,12 +1944,13 @@
       <button id="closeViewsModalBtn" class="modal-close" type="button">Закрыть</button>
     </div>
   </div>
-  <div id="banModal" class="modal-bg">
-    <div class="modal-box">
+   <div id="banModal" class="modal-bg">
+    <div class="modal-box" style="max-width:340px;">
       <h3 id="banModalTitle">Забанить</h3>
-      <div id="banModalTarget" style="font-size:13px; color:var(--muted); margin-bottom:12px;"></div>
+      <div id="banModalTarget" style="font-size:13px; color:var(--muted); margin-bottom:12px; word-break:break-word;"></div>
       <form id="banForm">
         <input type="text" id="banReasonInput" placeholder="Причина бана (необязательно)">
+        <input type="number" id="banDaysInput" min="1" max="3650" placeholder="Срок в днях (пусто = навсегда)">
         <div class="modal-btns">
           <button type="submit" id="confirmBanBtn" class="btn-danger">Забанить</button>
           <button type="button" id="cancelBanModalBtn" class="btn-secondary">Отмена</button>
@@ -1885,10 +1959,14 @@
     </div>
   </div>
 
+  <div id="tgToast" class="tg-toast"></div>
+
   <div id="authModal" class="modal-bg">
     <div class="modal-box">
       <h3 id="modalTitle">Вход</h3>
+      <div id="authPublishHint" class="auth-publish-hint">Войдите или зарегистрируйтесь — ваша заметка сразу опубликуется и привяжется к вашему блогу.</div>
       <form id="authForm">
+
         <input type="text" id="loginInput" name="username" autocomplete="username" placeholder="Логин (латиницей)">
         <input type="password" id="passInput" name="password" autocomplete="current-password" placeholder="Пароль">
         <div id="modalMsg" style="font-size:12px; color:#d9534f; margin-bottom:8px; min-height:16px;"></div>
@@ -1927,19 +2005,33 @@
     };
     const cancelEditBtn = document.getElementById('cancelEditBtn');
     const deleteArticleBtn = document.getElementById('deleteArticleBtn');
+       const tgToast = document.getElementById('tgToast');
+    let toastTimer = null;
+    function showToast(msg) {
+      if (!tgToast) return;
+      tgToast.textContent = msg;
+      tgToast.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        tgToast.classList.remove('show');
+      }, 2600);
+    }
+
     const banModal = document.getElementById('banModal');
     const banModalTitle = document.getElementById('banModalTitle');
     const banModalTarget = document.getElementById('banModalTarget');
     const banForm = document.getElementById('banForm');
     const banReasonInput = document.getElementById('banReasonInput');
+    const banDaysInput = document.getElementById('banDaysInput');
     let pendingBanResolve = null;
 
-    function openBanReasonModal(titleText, targetText) {
+    function openBanReasonModal(titleText, targetHtml) {
       return new Promise(resolve => {
         pendingBanResolve = resolve;
         banModalTitle.textContent = titleText;
-        banModalTarget.textContent = targetText;
+        banModalTarget.innerHTML = targetHtml;
         banReasonInput.value = '';
+        banDaysInput.value = '';
         banModal.style.display = 'flex';
         setTimeout(() => banReasonInput.focus(), 30);
       });
@@ -1956,23 +2048,36 @@
 
     banForm.addEventListener('submit', e => {
       e.preventDefault();
-      closeBanModal(banReasonInput.value.trim());
+      const daysVal = parseInt(banDaysInput.value, 10);
+      const days = (!isNaN(daysVal) && daysVal > 0) ? daysVal : 0;
+      closeBanModal({
+        reason: banReasonInput.value.trim(),
+        days: days
+      });
     });
     document.getElementById('cancelBanModalBtn').addEventListener('click', () => closeBanModal(null));
     banModal.addEventListener('click', e => {
       if (e.target === banModal) closeBanModal(null);
     });
 
-    function countryCodeToFlag(cc) {
-      const code = String(cc || '').trim().toUpperCase();
-      if (!/^[A-Z]{2}$/.test(code)) return '';
-      return String.fromCodePoint(...[...code].map(c => 127397 + c.charCodeAt(0)));
+    function renderIpWithFlagHtml(ip, cc) {
+      const safeIp = escapeHtml(ip || '—');
+      if (!ip || ip === 'не определён' || ip === '—') return safeIp;
+      const code = String(cc || '').trim().toLowerCase();
+      if (!/^[a-z]{2}$/.test(code)) return safeIp;
+      return `${safeIp}<img class="ip-flag-img" src="https://flagcdn.com{code}.png" alt="${code.toUpperCase()}" title="${code.toUpperCase()}">`;
     }
 
-    function formatIpWithFlag(ip, cc) {
-      if (!ip || ip === 'не определён' || ip === '—') return ip || '—';
-      const flag = countryCodeToFlag(cc);
-      return flag ? `${ip} ${flag}` : ip;
+    function uaToDocKey(ua) {
+      const s = String(ua || '').trim();
+      let h1 = 0x811c9dc5;
+      let h2 = 0x1b873593;
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 0x01000193);
+        h2 = Math.imul(h2 ^ c, 0x85ebca6b);
+      }
+      return 'ua_' + (h1 >>> 0).toString(16) + '_' + (h2 >>> 0).toString(16);
     }
 
     function formatShortUserAgent(ua) {
@@ -2036,19 +2141,32 @@
     function ipToDocKey(ip) {
       return String(ip || '').replace(/[^a-zA-Z0-9_-]/g, '_');
     }
+    function isBanStillActive(data) {
+      if (!data) return false;
+      const exp = Number(data.expiresAt || 0);
+      if (exp > 0 && Date.now() > exp) return false;
+      return true;
+    }
 
     async function checkBanStatus(uid, ip) {
       if (!db) return null;
       if (uid) {
         try {
           const uSnap = await db.collection('banned_users').doc(uid).get();
-          if (uSnap.exists) return uSnap.data() || { reason: '' };
+          if (uSnap.exists && isBanStillActive(uSnap.data())) return uSnap.data() || { reason: '' };
         } catch (e) {}
       }
       if (ip && ip !== 'не определён') {
         try {
           const iSnap = await db.collection('banned_ips').doc(ipToDocKey(ip)).get();
-          if (iSnap.exists) return iSnap.data() || { reason: '' };
+          if (iSnap.exists && isBanStillActive(iSnap.data())) return iSnap.data() || { reason: '' };
+        } catch (e) {}
+      }
+      const curUa = navigator.userAgent || '';
+      if (curUa) {
+        try {
+          const uaSnap = await db.collection('banned_uas').doc(uaToDocKey(curUa)).get();
+          if (uaSnap.exists && isBanStillActive(uaSnap.data())) return uaSnap.data() || { reason: '' };
         } catch (e) {}
       }
       return null;
@@ -3922,8 +4040,10 @@
     const authForm = document.getElementById('authForm');
     const modalMsg = document.getElementById('modalMsg');
     const submitAuthBtn = document.getElementById('submitAuthBtn');
-    const switchHint = document.getElementById('switchHint');
+        const switchHint = document.getElementById('switchHint');
     const switchModeBtn = document.getElementById('switchModeBtn');
+    const authPublishHint = document.getElementById('authPublishHint');
+
     let isRegMode = false;
     let publishAfterAuth = false;
     const ONE_HOUR = 60 * 60 * 1000;
@@ -3931,6 +4051,10 @@
     function setAuthMode(reg) {
       isRegMode = reg;
       modalMsg.textContent = '';
+      if (authPublishHint) {
+        authPublishHint.style.display = publishAfterAuth ? 'block' : 'none';
+      }
+
       if (isRegMode) {
         modalTitle.textContent = 'Регистрация';
         submitAuthBtn.textContent = 'Создать аккаунт';
@@ -3972,8 +4096,9 @@
         loginInput.focus();
       }
     });
-
     document.getElementById('closeModalBtn').addEventListener('click', () => {
+      publishAfterAuth = false;
+      if (authPublishHint) authPublishHint.style.display = 'none';
       authModal.style.display = 'none';
     });
 
@@ -4160,13 +4285,15 @@
         const todayKey = `${startOfDay.getFullYear()}-${String(startOfDay.getMonth() + 1).padStart(2, '0')}-${String(startOfDay.getDate()).padStart(2, '0')}`;
         const weekAgoTs = now - 7 * 24 * 60 * 60 * 1000;
         const monthAgoTs = now - 30 * 24 * 60 * 60 * 1000;
-
-        const [settingsSnap, presenceSnap, usersSnap, bannedUsersSnap, bannedIpsSnap] = await Promise.all([
+        const [settingsSnap, presenceSnap, usersSnap, bannedUsersSnap, bannedIpsSnap, bannedUasSnap] = await Promise.all([
           db.collection('settings').doc('global').get(),
           db.collection('presence').where('day', '==', todayKey).get(),
           db.collection('users').get(),
           db.collection('banned_users').get(),
-          db.collection('banned_ips').get()
+          db.collection('banned_ips').get(),
+          db.collection('banned_uas').get()
+        ]);
+
         ]);
 
         const cfg = settingsSnap.exists ? settingsSnap.data() : {};
@@ -4191,13 +4318,15 @@
         onlineUsersList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
         const onlineCount = onlineUsersList.length;
         const startCollapsed = onlineCount > 10;
-
         const allBans = [];
         bannedUsersSnap.forEach(doc => {
-          allBans.push({ type: 'user', docId: doc.id, ...doc.data() });
+          if (isBanStillActive(doc.data())) allBans.push({ type: 'user', docId: doc.id, ...doc.data() });
         });
         bannedIpsSnap.forEach(doc => {
-          allBans.push({ type: 'ip', docId: doc.id, ...doc.data() });
+          if (isBanStillActive(doc.data())) allBans.push({ type: 'ip', docId: doc.id, ...doc.data() });
+        });
+        bannedUasSnap.forEach(doc => {
+          if (isBanStillActive(doc.data())) allBans.push({ type: 'ua', docId: doc.id, ...doc.data() });
         });
         allBans.sort((a, b) => (b.bannedAt || 0) - (a.bannedAt || 0));
 
@@ -4236,15 +4365,17 @@
               </div>
               <div class="online-table-wrap">
                 <table class="online-table">
-                  <thead>
+                                   <thead>
                     <tr>
                       <th>Пользователь</th>
                       <th>Вкладка</th>
                       <th>IP</th>
                       <th>Браузер / ОС</th>
+                      <th>User-Agent</th>
                       <th>Активность</th>
                     </tr>
                   </thead>
+
                   <tbody id="inlineOnlineBody"></tbody>
                 </table>
               </div>
@@ -4301,19 +4432,38 @@
         const onlineBox = wrap.querySelector('#onlineBox');
         const toggleOnlineBoxBtn = wrap.querySelector('#toggleOnlineBoxBtn');
         const inlineOnlineBody = wrap.querySelector('#inlineOnlineBody');
-
         onlineUsersList.forEach(u => {
           const tr = document.createElement('tr');
-          const rawUa = escapeHtml(u.userAgent || '—');
-          const shortUa = escapeHtml(formatShortUserAgent(u.userAgent));
-          const ipLabel = escapeHtml(formatIpWithFlag(u.ip, u.countryCode));
+          const rawUaStr = u.userAgent || '';
+          const rawUa = escapeHtml(rawUaStr || '—');
+          const shortUa = escapeHtml(formatShortUserAgent(rawUaStr));
+          const ipHtml = renderIpWithFlagHtml(u.ip, u.countryCode);
           tr.innerHTML = `
             <td><b>${escapeHtml(u.user || 'Гость')}</b></td>
             <td>${escapeHtml(u.path || '/')}</td>
-            <td>${ipLabel}</td>
-            <td class="ua-cell" title="${rawUa}">${shortUa}</td>
+            <td>${ipHtml}</td>
+            <td title="${rawUa}">${shortUa}</td>
+            <td class="ua-cell">
+              <div class="ua-inline-box">
+                <span class="ua-short-txt" title="${rawUa}">${rawUa}</span>
+                ${rawUaStr ? '<button type="button" class="ua-mini-act ua-view-btn" title="Показать полностью">Весь</button><button type="button" class="ua-mini-act ua-copy-btn" title="Скопировать User-Agent">Копировать</button>' : ''}
+              </div>
+            </td>
             <td>${formatRuDate(u.lastSeen)}</td>
           `;
+          const copyBtn = tr.querySelector('.ua-copy-btn');
+          if (copyBtn) {
+            copyBtn.addEventListener('click', () => {
+              navigator.clipboard?.writeText(rawUaStr);
+              showToast('User-Agent скопирован');
+            });
+          }
+          const viewBtn = tr.querySelector('.ua-view-btn');
+          if (viewBtn) {
+            viewBtn.addEventListener('click', () => {
+              alert('User-Agent:\n\n' + rawUaStr);
+            });
+          }
           inlineOnlineBody.appendChild(tr);
         });
 
@@ -4336,15 +4486,20 @@
           allBans.forEach((b, idx) => {
             const li = document.createElement('li');
             li.className = 'ban-item';
-            const label = b.type === 'user'
-              ? `Аккаунт: ${escapeHtml(b.login || b.docId)}`
-              : `IP-адрес: ${escapeHtml(formatIpWithFlag(b.ip || b.docId, b.countryCode))}`;
-
+            let labelHtml = '';
+            if (b.type === 'user') {
+              labelHtml = `Аккаунт: ${escapeHtml(b.login || b.docId)}`;
+            } else if (b.type === 'ip') {
+              labelHtml = `IP-адрес: ${renderIpWithFlagHtml(b.ip || b.docId, b.countryCode)}`;
+            } else {
+              labelHtml = `User-Agent: <span style="font-family:monospace; font-size:11.5px;">${escapeHtml(b.userAgent || b.docId)}</span>`;
+            }
             const reasonText = b.reason ? ` • Причина: ${escapeHtml(b.reason)}` : '';
+            const expText = b.expiresAt ? ` • До: ${formatRuDate(b.expiresAt)}` : ' • Навсегда';
             li.innerHTML = `
               <div>
-                <div class="ban-title">${label}</div>
-                <div class="ban-meta">Забанен: ${formatRuDate(b.bannedAt)}${reasonText}</div>
+                <div class="ban-title">${labelHtml}</div>
+                <div class="ban-meta">Забанен: ${formatRuDate(b.bannedAt)}${expText}${reasonText}</div>
               </div>
               <button type="button" class="mini-btn unban-btn">Разбанить</button>
             `;
@@ -4352,10 +4507,11 @@
               const btn = e.target;
               btn.disabled = true;
               try {
-                const col = b.type === 'user' ? 'banned_users' : 'banned_ips';
+                const col = b.type === 'user' ? 'banned_users' : (b.type === 'ip' ? 'banned_ips' : 'banned_uas');
                 await db.collection(col).doc(b.docId).delete();
                 allBans.splice(idx, 1);
                 renderBansList();
+                showToast('Блокировка снята');
               } catch (err) {
                 alert('Ошибка разбана: ' + err.message);
                 btn.disabled = false;
@@ -4366,6 +4522,7 @@
           bansContainer.innerHTML = '';
           bansContainer.appendChild(ul);
         }
+
         renderBansList();
 
         const snowToggle = wrap.querySelector('#toggleSnowFeature');
@@ -4439,17 +4596,19 @@
         const posts = [];
         snap.forEach(doc => posts.push({ id: doc.id, ...doc.data() }));
         posts.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-
         const bannedUidSet = new Set();
         const bannedIpSet = new Set();
+        const bannedUaSet = new Set();
         if (adminMode) {
           try {
-            const [buSnap, biSnap] = await Promise.all([
+            const [buSnap, biSnap, buaSnap] = await Promise.all([
               db.collection('banned_users').get(),
-              db.collection('banned_ips').get()
+              db.collection('banned_ips').get(),
+              db.collection('banned_uas').get()
             ]);
-            buSnap.forEach(d => bannedUidSet.add(d.id));
-            biSnap.forEach(d => bannedIpSet.add(d.id));
+            buSnap.forEach(d => { if (isBanStillActive(d.data())) bannedUidSet.add(d.id); });
+            biSnap.forEach(d => { if (isBanStillActive(d.data())) bannedIpSet.add(d.id); });
+            buaSnap.forEach(d => { if (isBanStillActive(d.data())) bannedUaSet.add(d.id); });
           } catch (e) {}
         }
 
@@ -4545,14 +4704,20 @@
                         <div class="access-opt-desc">${escapeHtml(ownerName)}</div>
                       </span>
                     </button>
-                                        <button class="access-option mod-ban-ip" type="button">
+                                                         <button class="access-option mod-ban-ip" type="button">
                       <span class="access-opt-text">
                         <div class="access-opt-title">Забанить IP</div>
-                        <div class="access-opt-desc">${escapeHtml(post.ip ? formatIpWithFlag(post.ip, post.countryCode) : 'IP не записан')}</div>
+                        <div class="access-opt-desc">${post.ip ? renderIpWithFlagHtml(post.ip, post.countryCode) : 'IP не записан'}</div>
                       </span>
                     </button>
-
+                    <button class="access-option mod-ban-ua" type="button">
+                      <span class="access-opt-text">
+                        <div class="access-opt-title">Забанить User-Agent</div>
+                        <div class="access-opt-desc">${escapeHtml(post.userAgent ? formatShortUserAgent(post.userAgent) : 'Не записан')}</div>
+                      </span>
+                    </button>
                     <button class="access-option mod-del-all" type="button">
+
                       <span class="access-opt-text">
                         <div class="access-opt-title" style="color:#d9534f;">Удалить все публикации автора</div>
                         <div class="access-opt-desc">Удалит все статьи этого пользователя</div>
@@ -4577,16 +4742,20 @@
               const modWrap = li.querySelector('.mod-wrap');
               const modBtn = modWrap.querySelector('.mod-pill');
               const modDrop = modWrap.querySelector('.mod-dropdown');
-              const banUserBtn = modWrap.querySelector('.mod-ban-user');
+                            const banUserBtn = modWrap.querySelector('.mod-ban-user');
               const banIpBtn = modWrap.querySelector('.mod-ban-ip');
+              const banUaBtn = modWrap.querySelector('.mod-ban-ua');
               const delAllBtn = modWrap.querySelector('.mod-del-all');
 
               const refreshModLabels = () => {
                 const uBanned = post.ownerUid && bannedUidSet.has(post.ownerUid);
                 const iKey = post.ip && post.ip !== 'не определён' ? ipToDocKey(post.ip) : '';
                 const iBanned = iKey && bannedIpSet.has(iKey);
+                const uaKey = post.userAgent ? uaToDocKey(post.userAgent) : '';
+                const uaBanned = uaKey && bannedUaSet.has(uaKey);
                 banUserBtn.querySelector('.access-opt-title').textContent = uBanned ? 'Разбанить аккаунт' : 'Забанить аккаунт';
                 banIpBtn.querySelector('.access-opt-title').textContent = iBanned ? 'Разбанить IP' : 'Забанить IP';
+                banUaBtn.querySelector('.access-opt-title').textContent = uaBanned ? 'Разбанить User-Agent' : 'Забанить User-Agent';
               };
               refreshModLabels();
 
@@ -4613,16 +4782,20 @@
                   if (isBanned) {
                     await db.collection('banned_users').doc(post.ownerUid).delete();
                     bannedUidSet.delete(post.ownerUid);
-                                    } else {
-                    const reasonInput = await openBanReasonModal('Забанить аккаунт', `Пользователь: ${ownerName}`);
-                    if (reasonInput === null) return;
+                    showToast(`Аккаунт ${ownerName} разбанен`);
+                  } else {
+                    const res = await openBanReasonModal('Забанить аккаунт', `Пользователь: <b>${escapeHtml(ownerName)}</b>`);
+                    if (res === null) return;
+                    const nowTs = Date.now();
                     await db.collection('banned_users').doc(post.ownerUid).set({
                       uid: post.ownerUid,
                       login: ownerName,
-                      reason: reasonInput,
-                      bannedAt: Date.now()
+                      reason: res.reason,
+                      bannedAt: nowTs,
+                      expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                     });
                     bannedUidSet.add(post.ownerUid);
+                    showToast(`Аккаунт ${ownerName} успешно забанен`);
                   }
                   refreshModLabels();
                 } catch (err) {
@@ -4642,22 +4815,58 @@
                   if (isBanned) {
                     await db.collection('banned_ips').doc(iKey).delete();
                     bannedIpSet.delete(iKey);
+                    showToast(`IP ${post.ip} разбанен`);
                   } else {
-                    const reasonInput = await openBanReasonModal('Забанить IP-адрес', `IP: ${formatIpWithFlag(post.ip, post.countryCode)} (автор: ${ownerName})`);
-                    if (reasonInput === null) return;
+                    const res = await openBanReasonModal('Забанить IP-адрес', `Будет забанен IP: <b>${renderIpWithFlagHtml(post.ip, post.countryCode)}</b> (автор: ${escapeHtml(ownerName)})`);
+                    if (res === null) return;
+                    const nowTs = Date.now();
                     await db.collection('banned_ips').doc(iKey).set({
                       ip: post.ip,
                       countryCode: post.countryCode || '',
                       login: ownerName,
-                      reason: reasonInput,
-                      bannedAt: Date.now()
+                      reason: res.reason,
+                      bannedAt: nowTs,
+                      expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                     });
                     bannedIpSet.add(iKey);
+                    showToast(`IP ${post.ip} успешно забанен`);
                   }
-
                   refreshModLabels();
                 } catch (err) {
-                  alert('Ошибка модерации: ' + err.message);
+                  alert('Ошибка модерации IP: ' + err.message);
+                }
+              });
+
+              banUaBtn.addEventListener('click', async () => {
+                closeAllAccessMenus();
+                if (!post.userAgent) {
+                  alert('Для этой публикации User-Agent не был записан.');
+                  return;
+                }
+                const uaKey = uaToDocKey(post.userAgent);
+                const isBanned = bannedUaSet.has(uaKey);
+                try {
+                  if (isBanned) {
+                    await db.collection('banned_uas').doc(uaKey).delete();
+                    bannedUaSet.delete(uaKey);
+                    showToast('User-Agent разбанен');
+                  } else {
+                    const res = await openBanReasonModal('Забанить User-Agent', `Будет забанен User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(post.userAgent)}</span>`);
+                    if (res === null) return;
+                    const nowTs = Date.now();
+                    await db.collection('banned_uas').doc(uaKey).set({
+                      userAgent: post.userAgent,
+                      login: ownerName,
+                      reason: res.reason,
+                      bannedAt: nowTs,
+                      expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                    });
+                    bannedUaSet.add(uaKey);
+                    showToast('User-Agent успешно забанен');
+                  }
+                  refreshModLabels();
+                } catch (err) {
+                  alert('Ошибка модерации User-Agent: ' + err.message);
                 }
               });
 
