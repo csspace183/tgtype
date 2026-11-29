@@ -1547,7 +1547,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <span class="site-ver-badge">build v0.3.4</span>
+          <span class="site-ver-badge">build v0.3.5</span>
           <button id="themeBtn" class="theme-btn" type="button" title="Переключить тему">
             <svg class="icon-light" width="17" height="17" viewBox="0 0 24 24" fill="#f5b014" stroke="#e09c00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="rgba(165, 180, 252, 0.2)"/><circle cx="17.5" cy="6.5" r="2" fill="#fcd34d" stroke="#fcd34d"/><path d="M14.5 8.2c2-.8 4.4-1.8 6-3.4" stroke="#fcd34d" stroke-width="1.3"/></svg>
@@ -4363,7 +4363,6 @@
         }
         return;
       }
-
       if (!hasUnsavedChanges()) return;
 
       const titleText = titleEl.innerText.trim();
@@ -4378,6 +4377,22 @@
       setStatus('');
       try {
         let targetSlug = currentSlug;
+        if (targetSlug && currentArticleUpdatedAt > 0) {
+          const checkSnap = await db.collection('articles').doc(targetSlug).get();
+          if (checkSnap.exists) {
+            const remoteTs = Number(checkSnap.data().updatedAt) || 0;
+            if (remoteTs > currentArticleUpdatedAt) {
+              const overwrite = confirm('В другой вкладке уже сохранена более новая версия этой статьи.\n\nНажмите «ОК», чтобы перезаписать её текстом из этой вкладки, или «Отмена», чтобы сохранить свои изменения.');
+              if (!overwrite) {
+                actionBtn.classList.remove('is-saving');
+                setActionBtnText('ОПУБЛИКОВАТЬ');
+                updatePublishState();
+                return;
+              }
+            }
+          }
+        }
+
         if (!targetSlug) {
           let baseSlug = slugify(titleText);
           targetSlug = baseSlug;
@@ -4429,7 +4444,6 @@
         savedBtnTimer = setTimeout(() => {
           finishEditingTransition(false);
         }, 1100);
-
       } catch (e) {
         actionBtn.classList.remove('is-saving');
         setActionBtnText('ОПУБЛИКОВАТЬ');
@@ -4437,7 +4451,46 @@
         updatePublishState();
       }
     });
+
+    // Фоновая синхронизация при переключении на старую вкладку
+    async function syncLatestArticleOnTabFocus() {
+      if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || lockedPrivateArticle) return;
+      if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
+      try {
+        const snap = await db.collection('articles').doc(currentSlug).get();
+        if (!snap.exists) return;
+        const fresh = snap.data();
+        const freshTs = Number(fresh.updatedAt) || 0;
+        if (freshTs <= currentArticleUpdatedAt) return;
+
+        if (isViewMode || !hasUnsavedChanges()) {
+          titleEl.innerHTML = fresh.title || '';
+          storyEl.innerHTML = fresh.story || '';
+          refreshAllCodeBlocks(isViewMode);
+          syncCodeEditableState();
+          currentArticleUpdatedAt = freshTs;
+          if (fresh.customMeta !== undefined) {
+            metaInfoEl.textContent = fresh.customMeta;
+          } else {
+            const rawAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
+            renderMeta(rawAuthor, freshTs);
+          }
+          document.title = titleEl.innerText || 'tgtype';
+          captureInitialSnapshot();
+          setStatus('Статья обновлена до актуальной версии из другой вкладки.', 'ok');
+          setTimeout(() => setStatus(''), 3000);
+        } else {
+          setStatus('Внимание: в другой вкладке сохранена более новая версия этой статьи.', 'error');
+        }
+      } catch (e) {}
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') syncLatestArticleOnTabFocus();
+    });
+    window.addEventListener('focus', syncLatestArticleOnTabFocus);
   </script>
+
 </body>
 </html>
 
