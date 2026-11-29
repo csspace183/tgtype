@@ -2312,9 +2312,9 @@
     // Получение IP и кода страны (каскад из 3 сервисов с кэшем на сессию)
     let cachedClientIp = sessionStorage.getItem('tgtype_client_ip') || '';
     let cachedClientCountry = sessionStorage.getItem('tgtype_client_cc') || '';
-    async function getClientNetworkInfo() {
+        async function getClientNetworkInfo() {
       if (cachedClientIp) return { ip: cachedClientIp, countryCode: cachedClientCountry };
-      const endpoints = [
+            const endpoints = [
         { url: 'https://ipwho.is', read: j => j && j.success !== false && j.ip ? { ip: j.ip, cc: j.country_code || '' } : null },
         { url: 'https://ipapi.co', read: j => j && j.ip ? { ip: j.ip, cc: j.country_code || '' } : null },
         { url: 'https://ipify.org', read: j => j && j.ip ? { ip: j.ip, cc: '' } : null }
@@ -4473,96 +4473,77 @@
       metaInfoEl.classList.toggle('no-toolbar', !canEdit);
       metaInfoEl.classList.toggle('can-edit-btn', canEdit);
     }
- let adminPanelUnsubs = [];
-    let adminPanelRefreshTimer = null;
-    function cleanupAdminPanelListeners() {
-      adminPanelUnsubs.forEach(unsub => { try { unsub(); } catch (e) {} });
-      adminPanelUnsubs = [];
-      if (adminPanelRefreshTimer) {
-        clearInterval(adminPanelRefreshTimer);
-        adminPanelRefreshTimer = null;
-      }
-    }
+       const onlineBox = wrap.querySelector('#onlineBox');
+      const onlineBoxTitle = wrap.querySelector('#onlineBoxTitle');
+      const toggleOnlineBoxBtn = wrap.querySelector('#toggleOnlineBoxBtn');
+      const inlineOnlineBody = wrap.querySelector('#inlineOnlineBody');
+      const bansContainer = wrap.querySelector('#bansContainer');
+      const bansSectionTitle = wrap.querySelector('#bansSectionTitle');
+      const snowToggle = wrap.querySelector('#toggleSnowFeature');
+      const disableRegToggle = wrap.querySelector('#toggleDisableReg');
+      const disablePubToggle = wrap.querySelector('#toggleDisablePublish');
 
-    async function loadAdminPanel() {
-      cleanupAdminPanelListeners();
-      metaInfoEl.style.display = 'none';
-      toolbarRow.style.display = 'none';
-      storyEl.style.display = 'none';
-      actionBtn.style.display = 'none';
-      titleEl.contentEditable = false;
-      editorHeader.classList.remove('is-editing');
-      updateFixedHeader();
-      updateTitleSideLabel();
+      toggleOnlineBoxBtn.addEventListener('click', () => {
+        const collapsed = onlineBox.classList.toggle('is-collapsed');
+        state.userCollapsedChoice = collapsed;
+        toggleOnlineBoxBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
+      });
 
-      document.querySelector('.blog-search')?.remove();
-      document.querySelector('.posts-list')?.remove();
-      document.querySelector('.panel-wrap')?.remove();
+      function renderLivePanel() {
+        const now = Date.now();
+        const weekAgoTs = now - 7 * 24 * 60 * 60 * 1000;
+        const monthAgoTs = now - 30 * 24 * 60 * 60 * 1000;
 
-      if (!currentUser || !isAdmin(currentUser)) {
-        hideLoader();
-        titleEl.textContent = 'Доступ запрещён';
-        document.title = 'Доступ запрещён — tgtype';
-        setStatus('Эта страница доступна только администратору.', 'error');
-        return;
-      }
+        const totalArticlesCount = state.articlesDocs.length;
+        let todayArticlesCount = 0;
+        state.articlesDocs.forEach(a => {
+          const createdTs = Number(a?.createdAt || a?.updatedAt || 0);
+          if (createdTs >= dayStartTs) todayArticlesCount++;
+        });
+        wrap.querySelector('#statArticlesVal').innerHTML = todayArticlesCount > 0
+          ? totalArticlesCount + ' <span style="color:#28a745; font-size:18px;">(+' + todayArticlesCount + ')</span>'
+          : String(totalArticlesCount);
 
-      titleEl.textContent = 'Панель управления (/panel)';
-      document.title = 'Панель управления — tgtype';
-      setStatus('Подключение к потоку данных...');
+        let regDay = 0, regWeek = 0, regMonth = 0;
+        const regAll = state.userDocs.length;
+        const userRegDateMap = {};
+        state.userDocs.forEach(u => {
+          const ts = Number(u?.createdAt || 0);
+          if (u && u.login && ts > 0) userRegDateMap[String(u.login).toLowerCase()] = ts;
+          if (ts >= dayStartTs) regDay++;
+          if (ts >= weekAgoTs) regWeek++;
+          if (ts >= monthAgoTs) regMonth++;
+        });
+        wrap.querySelector('#statRegDay').textContent = regDay;
+        wrap.querySelector('#statRegWeek').textContent = regWeek;
+        wrap.querySelector('#statRegMonth').textContent = regMonth;
+        wrap.querySelector('#statRegAll').textContent = regAll;
 
-      const startOfDay = new Date();
-      startOfDay.setHours(0, 0, 0, 0);
-      const dayStartTs = startOfDay.getTime();
-      const todayKey = startOfDay.getFullYear() + '-' + String(startOfDay.getMonth() + 1).padStart(2, '0') + '-' + String(startOfDay.getDate()).padStart(2, '0');
+        const activeInp = document.activeElement && inlineOnlineBody.contains(document.activeElement);
+        const onlineUsersList = [];
+        const dayVisitorsCount = state.presenceDocs.length;
+        state.presenceDocs.forEach(d => {
+          if (d && d.lastSeen && (now - d.lastSeen) <= 90 * 1000) onlineUsersList.push(d);
+        });
+        if (onlineUsersList.length === 0) {
+          onlineUsersList.push({
+            user: getLoginName(currentUser) || 'lordman',
+            path: '/panel',
+            ip: cachedClientIp || '—',
+            countryCode: cachedClientCountry || '',
+            userAgent: navigator.userAgent || '',
+            lastSeen: now
+          });
+        }
+        onlineUsersList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+        const onlineCount = onlineUsersList.length;
+        wrap.querySelector('#statDayVisitorsVal').textContent = Math.max(dayVisitorsCount, onlineCount);
+        onlineBoxTitle.textContent = 'Онлайн сейчас (' + onlineCount + ')';
 
-      const state = {
-        cfg: {},
-        presenceDocs: [],
-        userDocs: [],
-        bannedUsers: [],
-        bannedIps: [],
-        bannedUas: [],
-        articlesDocs: [],
-        userCollapsedChoice: null
-      };
+        const shouldCollapse = state.userCollapsedChoice !== null ? state.userCollapsedChoice : (onlineCount > 10);
+        onlineBox.classList.toggle('is-collapsed', shouldCollapse);
+        toggleOnlineBoxBtn.textContent = shouldCollapse ? 'Развернуть ▾' : 'Свернуть ▴';
 
-      const wrap = document.createElement('div');
-      wrap.className = 'panel-wrap';
-      wrap.innerHTML = [
-        '<div class="panel-section">',
-        '  <h4 class="panel-section-title">Статистика сайта • Live</h4>',
-        '  <div class="panel-stats-grid">',
-        '    <div class="panel-stat-card"><div class="panel-stat-val" id="statDayVisitorsVal">1</div><div class="panel-stat-lbl">Уникальных за сегодня</div></div>',
-        '    <div class="panel-stat-card"><div class="panel-stat-val" id="statArticlesVal">0</div><div class="panel-stat-lbl">Всего статей (за сегодня)</div></div>',
-        '  </div>',
-        '  <div class="online-box" id="onlineBox">',
-        '    <div class="online-box-head"><span id="onlineBoxTitle">Онлайн сейчас (1)</span><button type="button" id="toggleOnlineBoxBtn" class="panel-online-btn">Свернуть ▴</button></div>',
-        '    <div class="online-table-wrap"><table class="online-table"><thead><tr><th>Пользователь</th><th>Вкладка</th><th>IP</th><th>Браузер / ОС</th><th>User-Agent</th><th>Регистрация</th><th>Активность</th></tr></thead><tbody id="inlineOnlineBody"></tbody></table></div>',
-        '  </div>',
-        '</div>',
-        '<div class="panel-section">',
-        '  <h4 class="panel-section-title">Новые пользователи</h4>',
-        '  <div class="panel-stats-grid">',
-        '    <div class="panel-stat-card"><div class="panel-stat-val" id="statRegDay">0</div><div class="panel-stat-lbl">За день</div></div>',
-        '    <div class="panel-stat-card"><div class="panel-stat-val" id="statRegWeek">0</div><div class="panel-stat-lbl">За неделю</div></div>',
-        '    <div class="panel-stat-card"><div class="panel-stat-val" id="statRegMonth">0</div><div class="panel-stat-lbl">За месяц</div></div>',
-        '    <div class="panel-stat-card"><div class="panel-stat-val" id="statRegAll">0</div><div class="panel-stat-lbl">За всё время</div></div>',
-        '  </div>',
-        '</div>',
-        '<div class="panel-section">',
-        '  <h4 class="panel-section-title">Функции и защита от спама</h4>',
-        '  <ul class="panel-toggle-list"><li class="panel-toggle-item"><div><div class="panel-toggle-title">Кнопка снежинки рядом с темой</div><div class="panel-toggle-desc">Показывает кнопку включения падающего снега для всех посетителей</div></div><label class="tg-switch"><input type="checkbox" id="toggleSnowFeature"><span class="tg-switch-slider"></span></label></li></ul>',
-        '  <div class="panel-dual-row">',
-        '    <div class="panel-dual-cell"><div><div class="panel-toggle-title">Запретить регистрацию</div><div class="panel-toggle-desc">Блокирует создание новых аккаунтов</div></div><label class="tg-switch"><input type="checkbox" id="toggleDisableReg"><span class="tg-switch-slider"></span></label></div>',
-        '    <div class="panel-dual-cell"><div><div class="panel-toggle-title">Запретить публикации</div><div class="panel-toggle-desc">Блокирует создание новых статей</div></div><label class="tg-switch"><input type="checkbox" id="toggleDisablePublish"><span class="tg-switch-slider"></span></label></div>',
-        '  </div>',
-        '</div>',
-        '<div class="panel-section"><h4 class="panel-section-title" id="bansSectionTitle">Забаненные аккаунты и IP (0)</h4><div id="bansContainer"></div></div>'
-      ].join('');
-      storyEl.after(wrap);
-      setStatus('');
-      hideLoader();
 
       const onlineBox = wrap.querySelector('#onlineBox');
       const onlineBoxTitle = wrap.querySelector('#onlineBoxTitle');
