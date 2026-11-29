@@ -4358,14 +4358,26 @@
         const todayKey = `${startOfDay.getFullYear()}-${String(startOfDay.getMonth() + 1).padStart(2, '0')}-${String(startOfDay.getDate()).padStart(2, '0')}`;
         const weekAgoTs = now - 7 * 24 * 60 * 60 * 1000;
         const monthAgoTs = now - 30 * 24 * 60 * 60 * 1000;
-        const [settingsSnap, presenceSnap, usersSnap, bannedUsersSnap, bannedIpsSnap, bannedUasSnap] = await Promise.all([
+                const [settingsSnap, presenceSnap, usersSnap, bannedUsersSnap, bannedIpsSnap, bannedUasSnap, articlesSnap] = await Promise.all([
           db.collection('settings').doc('global').get(),
           db.collection('presence').where('day', '==', todayKey).get(),
           db.collection('users').get(),
           db.collection('banned_users').get(),
           db.collection('banned_ips').get(),
-                    db.collection('banned_uas').get()
+          db.collection('banned_uas').get(),
+          db.collection('articles').get()
         ]);
+
+        const totalArticlesCount = articlesSnap.size;
+        let todayArticlesCount = 0;
+        articlesSnap.forEach(doc => {
+          const a = doc.data();
+          const createdTs = Number(a?.createdAt || a?.updatedAt || 0);
+          if (createdTs >= dayStartTs) todayArticlesCount++;
+        });
+        const articlesCardHtml = todayArticlesCount > 0
+          ? `${totalArticlesCount} <span style="color:#28a745; font-size:18px;">(+${todayArticlesCount})</span>`
+          : `${totalArticlesCount}`;
 
         const cfg = settingsSnap.exists ? settingsSnap.data() : {};
 
@@ -4422,12 +4434,12 @@
         const wrap = document.createElement('div');
         wrap.className = 'panel-wrap';
         wrap.innerHTML = `
-                  <div class="panel-section">
-            <h4 class="panel-section-title">Посетители сайта</h4>
+                        <div class="panel-section">
+            <h4 class="panel-section-title">Статистика сайта</h4>
             <div class="panel-stats-grid">
               <div class="panel-stat-card">
-                <div class="panel-stat-val is-online">${onlineCount}</div>
-                <div class="panel-stat-lbl">Онлайн сейчас</div>
+                <div class="panel-stat-val">${articlesCardHtml}</div>
+                <div class="panel-stat-lbl">Всего статей (за сегодня)</div>
               </div>
               <div class="panel-stat-card">
                 <div class="panel-stat-val">${Math.max(dayVisitorsCount, onlineCount)}</div>
@@ -5482,10 +5494,10 @@
         } else {
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
-
         if (!currentArticleOwner) {
           payload.ownerUid = currentUser.uid;
           payload.ownerLogin = getLoginName(currentUser);
+          payload.createdAt = now;
           currentArticleOwner = currentUser.uid;
         }
 
