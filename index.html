@@ -1738,64 +1738,14 @@
     .users-dir-search:focus {
       border-color: var(--text);
     }
-    .users-dir-list {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 440px;
+        .users-dir-table-wrap {
+      overflow-x: auto;
+      max-height: 360px;
       overflow-y: auto;
-    }
-    .user-card-item {
       border: 1px solid var(--border-light);
-      border-radius: 9px;
-      background: var(--surface);
-      padding: 10px 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
+      border-radius: 8px;
     }
-    @media (max-width: 640px) {
-      .user-card-item {
-        flex-direction: column;
-      }
-    }
-    .user-card-main {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .user-card-head {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      font-size: 13.5px;
-    }
-    .user-card-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-      gap: 4px 14px;
-      font-size: 11.5px;
-      color: var(--muted);
-      margin-top: 2px;
-    }
-    .user-card-grid b {
-      color: var(--text);
-      font-weight: 600;
-    }
-    .user-card-ua {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 10.5px;
-      color: var(--subtle);
-      word-break: break-all;
-      margin-top: 2px;
-    }
+
     .online-ban-btn {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -2109,7 +2059,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.5.7</a>
+          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.5.8</a>
           <button id="themeBtn" class="theme-btn" type="button" title="Переключить тему">
             <svg class="icon-light" width="17" height="17" viewBox="0 0 24 24" fill="#f5b014" stroke="#e09c00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="rgba(165, 180, 252, 0.2)"/><circle cx="17.5" cy="6.5" r="2" fill="#fcd34d" stroke="#fcd34d"/><path d="M14.5 8.2c2-.8 4.4-1.8 6-3.4" stroke="#fcd34d" stroke-width="1.3"/></svg>
@@ -2227,7 +2177,7 @@
       </button>
     </div>
   </div>
-  <div id="maintOverlay" class="maint-overlay">
+    <div id="maintOverlay" class="maint-overlay">
     <div class="maint-box">
       <div class="maint-icon">🛠️</div>
       <h2 class="maint-title">Технические работы</h2>
@@ -2235,6 +2185,15 @@
       <button type="button" id="maintLoginBtn" class="mini-btn">Вход для администратора</button>
     </div>
   </div>
+
+  <div id="bannedOverlay" class="maint-overlay">
+    <div class="maint-box">
+      <div class="maint-icon">⛔</div>
+      <h2 class="maint-title">Доступ ограничен</h2>
+      <p class="maint-desc" id="bannedOverlayReason">Ваш аккаунт был заблокирован. Обратитесь к администратору.</p>
+    </div>
+  </div>
+
 
   <canvas id="snowCanvas" class="snow-canvas"></canvas>
 
@@ -4469,9 +4428,66 @@
             userAgent: navigator.userAgent || ''
           }, { merge: true }).catch(() => {});
         };
-
         pingPresence();
         setInterval(pingPresence, 45000);
+
+        // Live-проверка бана: если админ забанил по логину, IP или User-Agent — сразу выкидываем с сайта
+        const bannedOverlay = document.getElementById('bannedOverlay');
+        const bannedOverlayReason = document.getElementById('bannedOverlayReason');
+        let activeBanState = { user: null, ip: null, ua: null };
+
+        const enforceLiveBan = async () => {
+          if (auth && auth.currentUser && isAdmin(auth.currentUser)) {
+            if (bannedOverlay) bannedOverlay.classList.remove('open');
+            return;
+          }
+          const hit = activeBanState.user || activeBanState.ip || activeBanState.ua;
+          if (hit && isBanStillActive(hit)) {
+            if (auth && auth.currentUser) {
+              try { await auth.signOut(); } catch (e) {}
+            }
+            if (bannedOverlayReason) {
+              const expPart = hit.expiresAt ? ` (до ${formatRuDate(hit.expiresAt)})` : ' (навсегда)';
+              const reasonPart = hit.reason ? ` Причина: ${hit.reason}` : '';
+              bannedOverlayReason.textContent = `Доступ к сайту заблокирован${expPart}.${reasonPart}`;
+            }
+            if (bannedOverlay) bannedOverlay.classList.add('open');
+          } else if (bannedOverlay) {
+            bannedOverlay.classList.remove('open');
+          }
+        };
+
+        const curUaForWatch = navigator.userAgent || '';
+        if (curUaForWatch) {
+          db.collection('banned_uas').doc(uaToDocKey(curUaForWatch)).onSnapshot(doc => {
+            activeBanState.ua = (doc.exists && isBanStillActive(doc.data())) ? doc.data() : null;
+            enforceLiveBan();
+          }, () => {});
+        }
+
+        getClientNetworkInfo().then(net => {
+          if (net && net.ip && net.ip !== 'не определён') {
+            db.collection('banned_ips').doc(ipToDocKey(net.ip)).onSnapshot(doc => {
+              activeBanState.ip = (doc.exists && isBanStillActive(doc.data())) ? doc.data() : null;
+              enforceLiveBan();
+            }, () => {});
+          }
+        });
+
+        let userBanUnsub = null;
+        auth.onAuthStateChanged(u => {
+          if (userBanUnsub) { try { userBanUnsub(); } catch (e) {} userBanUnsub = null; }
+          activeBanState.user = null;
+          if (u && !isAdmin(u)) {
+            userBanUnsub = db.collection('banned_users').doc(u.uid).onSnapshot(doc => {
+              activeBanState.user = (doc.exists && isBanStillActive(doc.data())) ? doc.data() : null;
+              enforceLiveBan();
+            }, () => {});
+          } else {
+            enforceLiveBan();
+          }
+        });
+
         auth.onAuthStateChanged(user => {
           currentUser = user;
           const login = getLoginName(user);
@@ -4638,13 +4654,16 @@
           }
           const cred = await auth.createUserWithEmailAndPassword(`${login}@tgtype.local`, pass);
           if (cred && cred.user && db) {
-            await db.collection('users').doc(cred.user.uid).set({
+                        await db.collection('users').doc(cred.user.uid).set({
               uid: cred.user.uid,
               login: login,
               createdAt: Date.now(),
+              lastLoginAt: Date.now(),
               ip: ip,
+              countryCode: cachedClientCountry || '',
               userAgent: navigator.userAgent || ''
             }).catch(() => {});
+
           }
                     localStorage.setItem('tgtype_last_reg', String(Date.now()));
           writeSiteLog(`${login}: Зарегистрировался (IP: ${ip})`);
@@ -4693,13 +4712,17 @@
               return;
             }
           }
-          if (uid && db) {
+                    if (uid && db) {
             db.collection('users').doc(uid).set({
+              uid: uid,
+              login: login,
               ip: ip,
+              countryCode: cachedClientCountry || '',
               userAgent: navigator.userAgent || '',
               lastLoginAt: Date.now()
             }, { merge: true }).catch(() => {});
           }
+
           localStorage.removeItem('tgtype_login_fails');
           localStorage.removeItem('tgtype_login_lock');
           authModal.style.display = 'none';
@@ -4919,7 +4942,6 @@
               <div class="panel-stat-lbl">За всё время</div>
             </div>
           </div>
-
           <div class="users-dir-box is-collapsed" id="usersDirBox">
             <div class="online-box-head">
               <span id="usersDirTitle">Все пользователи (0)</span>
@@ -4927,9 +4949,26 @@
             </div>
             <div class="users-dir-body">
               <input type="text" id="usersDirSearch" class="users-dir-search" placeholder="Поиск по логину, IP или браузеру...">
-              <ul class="users-dir-list" id="usersDirList"></ul>
+              <div class="users-dir-table-wrap">
+                <table class="online-table">
+                  <thead>
+                    <tr>
+                      <th>Пользователь</th>
+                      <th>IP</th>
+                      <th>Браузер / ОС</th>
+                      <th>User-Agent</th>
+                      <th>Статей</th>
+                      <th>Регистрация</th>
+                      <th>Последний вход</th>
+                      <th>Действия</th>
+                    </tr>
+                  </thead>
+                  <tbody id="usersDirBody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
+
         </div>
 
                       <div class="panel-section">
@@ -5004,8 +5043,8 @@
       const usersDirBox = wrap.querySelector('#usersDirBox');
       const usersDirTitle = wrap.querySelector('#usersDirTitle');
       const toggleUsersDirBtn = wrap.querySelector('#toggleUsersDirBtn');
-      const usersDirSearch = wrap.querySelector('#usersDirSearch');
-      const usersDirList = wrap.querySelector('#usersDirList');
+           const usersDirSearch = wrap.querySelector('#usersDirSearch');
+      const usersDirBody = wrap.querySelector('#usersDirBody');
 
       document.querySelector('.floating-mod-menu')?.remove();
       const floatingModMenu = document.createElement('div');
@@ -5359,12 +5398,11 @@
           }
           inlineOnlineBody.appendChild(tr);
         });
-
-        // 3.5. Отрисовка списка «Все пользователи» с поиском
+        // 3.5. Отрисовка компактной таблицы «Все пользователи» с поиском
         const bannedUidLookup = new Set(liveState.bannedUsers.filter(b => isBanStillActive(b)).map(b => b.docId));
         const uQuery = (usersDirSearch.value || '').trim().toLowerCase();
-        const sortedUsers = [...liveState.userDocs].sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
-        usersDirList.innerHTML = '';
+        const sortedUsers = [...liveState.userDocs].sort((a, b) => (Number(b.createdAt || b.lastLoginAt) || 0) - (Number(a.createdAt || a.lastLoginAt) || 0));
+        usersDirBody.innerHTML = '';
 
         const filteredUsers = sortedUsers.filter(u => {
           if (!uQuery) return true;
@@ -5375,34 +5413,31 @@
         });
 
         if (filteredUsers.length === 0) {
-          usersDirList.innerHTML = '<li style="font-size:12.5px; color:var(--muted); padding:4px 0;">Пользователи не найдены.</li>';
+          usersDirBody.innerHTML = '<tr><td colspan="8" style="color:var(--muted); padding:10px 7px;">Пользователи не найдены.</td></tr>';
         } else {
           filteredUsers.forEach(u => {
-            const uLogin = u.login || '—';
+            const uLogin = u.login || (u.uid === currentUser?.uid ? getLoginName(currentUser) : '—');
             const uLoginLow = String(uLogin).toLowerCase();
             const isUBanned = u.uid && bannedUidLookup.has(u.uid);
             const postsCnt = (u.uid && articlesCountByUid[u.uid]) || articlesCountByLogin[uLoginLow] || 0;
-            const li = document.createElement('li');
-            li.className = 'user-card-item';
-            li.innerHTML = `
-              <div class="user-card-main">
-                <div class="user-card-head">
-                  <span class="${isUBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(uLogin)}</b></span>
-                  ${uLoginLow === ADMIN_LOGIN ? '<span class="ip-cc-badge" style="color:#28a745; border-color:#28a745;">ADMIN</span>' : ''}
-                  ${isUBanned ? '<span class="ip-cc-badge" style="color:#d9534f; border-color:#d9534f;">ЗАБАНЕН</span>' : ''}
-                </div>
-                <div class="user-card-grid">
-                  <div>Регистрация: <b>${formatRuDate(u.createdAt)}</b></div>
-                  <div>Последний вход: <b>${formatRuDate(u.lastLoginAt || u.createdAt)}</b></div>
-                  <div>IP: <b>${renderIpWithFlagHtml(u.ip, '')}</b></div>
-                  <div>Статей: <b>${postsCnt}</b></div>
-                  <div>Система: <b>${renderBrowserOsHtml(u.userAgent || '')}</b></div>
-                </div>
-                <div class="user-card-ua">${escapeHtml(u.userAgent || 'User-Agent не записан')}</div>
-              </div>
-              ${(uLoginLow !== ADMIN_LOGIN && u.uid) ? `<button type="button" class="mini-btn ${isUBanned ? '' : 'del'} udir-ban-btn">${isUBanned ? 'Разбанить' : 'Забанить'}</button>` : ''}
+            const rawUaStr = u.userAgent || '';
+            const rawUa = escapeHtml(rawUaStr || '—');
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td><span class="${isUBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(uLogin)}</b></span></td>
+              <td>${renderIpWithFlagHtml(u.ip, u.countryCode || '')}</td>
+              <td title="${rawUa}">${renderBrowserOsHtml(rawUaStr)}</td>
+              <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
+              <td>${postsCnt}</td>
+              <td>${formatRuDate(u.createdAt)}</td>
+              <td>${formatRuDate(u.lastLoginAt || u.createdAt)}</td>
+              <td>${uLoginLow === ADMIN_LOGIN ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : (u.uid ? `<button type="button" class="online-ban-btn udir-ban-btn" style="${isUBanned ? 'color:#28a745; border-color:#28a745;' : ''}">${isUBanned ? 'Разбанить' : 'Забанить'}</button>` : '—')}</td>
             `;
-            const banDirBtn = li.querySelector('.udir-ban-btn');
+            const uaInp = tr.querySelector('.ua-raw-input');
+            if (uaInp) uaInp.addEventListener('click', () => uaInp.select());
+
+            const banDirBtn = tr.querySelector('.udir-ban-btn');
             if (banDirBtn) {
               banDirBtn.addEventListener('click', async () => {
                 banDirBtn.disabled = true;
@@ -5436,7 +5471,7 @@
                 }
               });
             }
-            usersDirList.appendChild(li);
+            usersDirBody.appendChild(tr);
           });
         }
 
@@ -5503,14 +5538,16 @@
           allBans.forEach(b => {
             const li = document.createElement('li');
             li.className = 'ban-item';
-            let labelHtml = '';
+                        let labelHtml = '';
+            const ownerTag = b.login ? ` <span style="color:var(--muted); font-weight:400;">(${escapeHtml(b.login)})</span>` : '';
             if (b.type === 'user') {
               labelHtml = `Аккаунт: ${escapeHtml(b.login || b.docId)}`;
             } else if (b.type === 'ip') {
-              labelHtml = `IP-адрес: ${renderIpWithFlagHtml(b.ip || b.docId, b.countryCode)}`;
+              labelHtml = `IP-адрес: ${renderIpWithFlagHtml(b.ip || b.docId, b.countryCode)}${ownerTag}`;
             } else {
-              labelHtml = `User-Agent: <span style="font-family:monospace; font-size:11.5px;">${escapeHtml(b.userAgent || b.docId)}</span>`;
+              labelHtml = `User-Agent:${ownerTag} <span style="font-family:monospace; font-size:11.5px;">${escapeHtml(b.userAgent || b.docId)}</span>`;
             }
+
             const reasonText = b.reason ? ` • Причина: ${escapeHtml(b.reason)}` : '';
             const expText = b.expiresAt ? ` • До: ${formatRuDate(b.expiresAt)}` : ' • Навсегда';
             li.innerHTML = `
