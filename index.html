@@ -2047,7 +2047,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.6.4</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.6.6</a>
           <button id="themeBtn" class="theme-btn" type="button" title="Переключить тему">
             <svg class="icon-light" width="17" height="17" viewBox="0 0 24 24" fill="#f5b014" stroke="#e09c00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="rgba(165, 180, 252, 0.2)"/><circle cx="17.5" cy="6.5" r="2" fill="#fcd34d" stroke="#fcd34d"/><path d="M14.5 8.2c2-.8 4.4-1.8 6-3.4" stroke="#fcd34d" stroke-width="1.3"/></svg>
@@ -5447,10 +5447,29 @@
           }
           inlineOnlineBody.appendChild(tr);
         });
-        // 3.5. Отрисовка компактной таблицы «Все пользователи» с поиском
+                // 3.5. Отрисовка компактной таблицы «Все пользователи» с поиском
+        const onlineUidLookup = new Set();
+        const onlineLoginLookup = new Set();
+        onlineUsersList.forEach(ou => {
+          if (ou.uid) onlineUidLookup.add(ou.uid);
+          const ol = String(ou.user || '').trim().toLowerCase();
+          if (ol && ol !== 'гость') onlineLoginLookup.add(ol);
+        });
+        const isUserNowOnline = (uObj) => {
+          if (!uObj) return false;
+          if (uObj.uid && onlineUidLookup.has(uObj.uid)) return true;
+          const lk = String(uObj.login || (uObj.uid === currentUser?.uid ? getLoginName(currentUser) : '')).trim().toLowerCase();
+          return Boolean(lk && onlineLoginLookup.has(lk));
+        };
+
         const bannedUidLookup = new Set(liveState.bannedUsers.filter(b => isBanStillActive(b)).map(b => b.docId));
         const uQuery = (usersDirSearch.value || '').trim().toLowerCase();
-        const sortedUsers = [...liveState.userDocs].sort((a, b) => (Number(b.lastLoginAt || b.createdAt) || 0) - (Number(a.lastLoginAt || a.createdAt) || 0));
+        const sortedUsers = [...liveState.userDocs].sort((a, b) => {
+          const aOn = isUserNowOnline(a) ? 1 : 0;
+          const bOn = isUserNowOnline(b) ? 1 : 0;
+          if (aOn !== bOn) return bOn - aOn;
+          return (Number(b.lastLoginAt || b.createdAt) || 0) - (Number(a.lastLoginAt || a.createdAt) || 0);
+        });
         usersDirBody.innerHTML = '';
 
         const filteredUsers = sortedUsers.filter(u => {
@@ -5468,9 +5487,13 @@
             const uLogin = u.login || (u.uid === currentUser?.uid ? getLoginName(currentUser) : '—');
             const uLoginLow = String(uLogin).toLowerCase();
             const isUBanned = u.uid && bannedUidLookup.has(u.uid);
+            const isUOnline = isUserNowOnline(u);
             const postsCnt = (u.uid && articlesCountByUid[u.uid]) || articlesCountByLogin[uLoginLow] || 0;
             const rawUaStr = u.userAgent || '';
             const rawUa = escapeHtml(rawUaStr || '—');
+            const lastSeenHtml = isUOnline
+              ? '<span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>'
+              : formatRuDate(u.lastLoginAt || u.createdAt);
 
             const tr = document.createElement('tr');
             tr.innerHTML = `
@@ -5480,9 +5503,10 @@
               <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
               <td>${postsCnt}</td>
               <td>${formatRuDate(u.createdAt)}</td>
-              <td>${formatRuDate(u.lastLoginAt || u.createdAt)}</td>
+              <td>${lastSeenHtml}</td>
               <td>${uLoginLow === ADMIN_LOGIN ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : (u.uid ? `<button type="button" class="online-ban-btn udir-ban-btn" style="${isUBanned ? 'color:#28a745; border-color:#28a745;' : ''}">${isUBanned ? 'Разбанить' : 'Забанить'}</button>` : '—')}</td>
             `;
+
             const uaInp = tr.querySelector('.ua-raw-input');
             if (uaInp) uaInp.addEventListener('click', () => uaInp.select());
 
