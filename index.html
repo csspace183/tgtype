@@ -1576,8 +1576,41 @@
       text-align: left;
       white-space: nowrap;
     }
+       .panel-section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 12px;
+    }
+    .panel-section-head .panel-section-title {
+      margin: 0;
+    }
+    .panel-live-time {
+      font-size: 11px;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .panel-live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #28a745;
+      display: inline-block;
+      box-shadow: 0 0 0 2px rgba(40, 167, 69, 0.2);
+    }
+    .online-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+      text-align: left;
+      white-space: nowrap;
+    }
     .online-table th, .online-table td {
-      padding: 7px 10px;
+      padding: 6px 7px;
       border-bottom: 1px solid var(--border-light);
     }
     .online-table tr:last-child td {
@@ -1586,10 +1619,11 @@
     .online-table th {
       color: var(--muted);
       font-weight: 600;
+      font-size: 11px;
     }
-       .online-table td.ua-cell {
-      width: 210px;
-      max-width: 210px;
+    .online-table td.ua-cell {
+      width: 115px;
+      max-width: 115px;
     }
     .ua-raw-input {
       width: 100%;
@@ -1597,10 +1631,10 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 5px;
-      padding: 3px 7px;
+      padding: 2px 6px;
       color: var(--text);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
+      font-size: 10.5px;
       outline: none;
     }
     .ua-raw-input:focus {
@@ -1609,16 +1643,17 @@
     .path-cell-wrap {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      max-width: 185px;
+      gap: 5px;
+      max-width: 132px;
     }
     .path-short-txt {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 150px;
+      max-width: 104px;
       display: inline-block;
     }
+
     .path-copy-btn {
       background: none;
       border: 1px solid var(--border);
@@ -1736,18 +1771,42 @@
       opacity: 1;
       transform: translate(-50%, -50%) scale(1);
     }
-
     .btn-danger {
+      position: relative;
+      overflow: hidden;
+      z-index: 1;
       background: #d9534f;
       color: #ffffff;
       border: none;
-      transition: background-color 0.15s ease, transform 0.12s ease;
+      transition: background-color 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
     }
-    .btn-danger:hover {
+    .btn-danger::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: #b52b27;
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: -1;
+    }
+    .btn-danger:hover:not(:disabled):not(.is-deleted) {
       background: #c9302c;
     }
-    .btn-danger:active {
+    .btn-danger:active:not(:disabled):not(.is-deleted) {
       transform: scale(0.97);
+    }
+    .btn-danger:disabled:not(.is-deleted) {
+      opacity: 0.52;
+      cursor: not-allowed;
+    }
+    .btn-danger.is-deleted {
+      opacity: 1 !important;
+      cursor: default;
+      letter-spacing: 0.4px;
+    }
+    .btn-danger.is-deleted::before {
+      transform: scaleX(1);
     }
 
     .ban-list {
@@ -1855,7 +1914,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.4.0</a>
+          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.4.1</a>
           <button id="themeBtn" class="theme-btn" type="button" title="Переключить тему">
             <svg class="icon-light" width="17" height="17" viewBox="0 0 24 24" fill="#f5b014" stroke="#e09c00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="rgba(165, 180, 252, 0.2)"/><circle cx="17.5" cy="6.5" r="2" fill="#fcd34d" stroke="#fcd34d"/><path d="M14.5 8.2c2-.8 4.4-1.8 6-3.4" stroke="#fcd34d" stroke-width="1.3"/></svg>
@@ -2123,19 +2182,98 @@
     banModal.addEventListener('click', e => {
       if (e.target === banModal) closeBanModal(null);
     });
-    const confirmModal = document.getElementById('confirmModal');
+        const confirmModal = document.getElementById('confirmModal');
     const confirmModalTitle = document.getElementById('confirmModalTitle');
     const confirmModalText = document.getElementById('confirmModalText');
+    const confirmModalOkBtn = document.getElementById('confirmModalOkBtn');
+    const confirmModalCancelBtn = document.getElementById('confirmModalCancelBtn');
     let pendingConfirmResolve = null;
+    let confirmCountdownTimer = null;
+    let confirmOnExecute = null;
 
-    function openSiteConfirmModal(titleText, bodyHtml, okBtnText = 'Удалить') {
+    function clearConfirmTimer() {
+      if (confirmCountdownTimer) {
+        clearInterval(confirmCountdownTimer);
+        confirmCountdownTimer = null;
+      }
+    }
+
+    function openSiteConfirmModal(titleText, bodyHtml, okBtnText = 'Удалить', options = {}) {
+      clearConfirmTimer();
+      const countdown = Number(options.countdown || 0);
+      confirmOnExecute = typeof options.onConfirm === 'function' ? options.onConfirm : null;
+
       return new Promise(resolve => {
         pendingConfirmResolve = resolve;
         confirmModalTitle.textContent = titleText;
         confirmModalText.innerHTML = bodyHtml;
-        document.getElementById('confirmModalOkBtn').textContent = okBtnText;
+        confirmModalOkBtn.classList.remove('is-deleted');
+        confirmModalCancelBtn.disabled = false;
+
+        if (countdown > 0) {
+          let left = countdown;
+          confirmModalOkBtn.disabled = true;
+          confirmModalOkBtn.textContent = `${okBtnText} (${left})`;
+          confirmCountdownTimer = setInterval(() => {
+            left -= 1;
+            if (left > 0) {
+              confirmModalOkBtn.textContent = `${okBtnText} (${left})`;
+            } else {
+              clearConfirmTimer();
+              confirmModalOkBtn.disabled = false;
+              confirmModalOkBtn.textContent = okBtnText;
+            }
+          }, 1000);
+        } else {
+          confirmModalOkBtn.disabled = false;
+          confirmModalOkBtn.textContent = okBtnText;
+        }
+
         confirmModal.style.display = 'flex';
       });
+    }
+
+    function closeSiteConfirmModal(ans = false) {
+      if (confirmModalOkBtn.classList.contains('is-deleted') && !ans) return;
+      clearConfirmTimer();
+      confirmOnExecute = null;
+      confirmModal.style.display = 'none';
+      confirmModalOkBtn.classList.remove('is-deleted');
+      confirmModalOkBtn.disabled = false;
+      confirmModalCancelBtn.disabled = false;
+      if (pendingConfirmResolve) {
+        const fn = pendingConfirmResolve;
+        pendingConfirmResolve = null;
+        fn(ans);
+      }
+    }
+
+    confirmModalOkBtn.addEventListener('click', async () => {
+      if (confirmModalOkBtn.disabled || confirmModalOkBtn.classList.contains('is-deleted')) return;
+      if (confirmOnExecute) {
+        confirmModalOkBtn.disabled = true;
+        confirmModalCancelBtn.disabled = true;
+        confirmModalOkBtn.textContent = 'УДАЛЕНИЕ...';
+        try {
+          await confirmOnExecute();
+          confirmModalOkBtn.textContent = 'УДАЛЕНО';
+          confirmModalOkBtn.classList.add('is-deleted');
+          setTimeout(() => closeSiteConfirmModal(true), 780);
+        } catch (err) {
+          confirmModalOkBtn.disabled = false;
+          confirmModalCancelBtn.disabled = false;
+          confirmModalOkBtn.textContent = 'Удалить';
+          alert('Ошибка удаления: ' + err.message);
+        }
+      } else {
+        closeSiteConfirmModal(true);
+      }
+    });
+    confirmModalCancelBtn.addEventListener('click', () => closeSiteConfirmModal(false));
+    confirmModal.addEventListener('click', e => {
+      if (e.target === confirmModal) closeSiteConfirmModal(false);
+    });
+
     }
 
     function closeSiteConfirmModal(ans = false) {
@@ -2219,7 +2357,6 @@
       else if (/Linux/i.test(s)) os = 'Linux';
       return os ? `${browser} • ${os}` : browser;
     }
-
     function renderBrowserOsHtml(ua) {
       const s = String(ua || '');
       if (!s) return '—';
@@ -2228,7 +2365,7 @@
       if (/Android/i.test(s)) icon = OS_ICONS_SVG.android;
       else if (/iPhone|iPad|Mac OS X/i.test(s)) icon = OS_ICONS_SVG.apple;
       else if (/Windows/i.test(s)) icon = OS_ICONS_SVG.windows;
-      return `<span class="os-cell-wrap">${icon}<span>${browser}</span></span>`;
+      return `<span class="os-cell-wrap"><span>${browser}</span>${icon}</span>`;
     }
 
     // Получение IP и кода страны (каскад из 3 сервисов с кэшем на сессию)
@@ -2307,21 +2444,25 @@
       const reason = (banData && banData.reason) ? String(banData.reason).trim() : '';
       return reason ? `${defaultPrefix} Причина: ${reason}` : defaultPrefix;
     }
-
     // Удаление статьи прямо со страницы статьи
     deleteArticleBtn.addEventListener('click', async () => {
       if (!db || !currentSlug || !isViewMode) return;
       if (!currentUser || (currentUser.uid !== currentArticleOwner && !isAdmin(currentUser))) return;
       const cleanTitle = titleEl.innerText.trim() || currentSlug;
-      if (!confirm(`Точно удалить публикацию «${cleanTitle}» (/${currentSlug})?`)) return;
 
-      deleteArticleBtn.disabled = true;
-      try {
-        await db.collection('articles').doc(currentSlug).delete();
+      const deleted = await openSiteConfirmModal(
+        'Удалить публикацию',
+        `Точно удалить статью <b>«${escapeHtml(cleanTitle)}»</b> (/${escapeHtml(currentSlug)})? Это действие необратимо.`,
+        'Удалить',
+        {
+          countdown: 4,
+          onConfirm: async () => {
+            await db.collection('articles').doc(currentSlug).delete();
+          }
+        }
+      );
+      if (deleted) {
         window.location.href = '/';
-      } catch (err) {
-        alert('Ошибка удаления: ' + err.message);
-        deleteArticleBtn.disabled = false;
       }
     });
 
@@ -4389,235 +4530,27 @@
       metaInfoEl.classList.toggle('no-toolbar', !canEdit);
       metaInfoEl.classList.toggle('can-edit-btn', canEdit);
     }
-    async function loadAdminPanel() {
-      metaInfoEl.style.display = 'none';
-      toolbarRow.style.display = 'none';
-      storyEl.style.display = 'none';
-      actionBtn.style.display = 'none';
-      titleEl.contentEditable = false;
-      editorHeader.classList.remove('is-editing');
-      updateFixedHeader();
-      updateTitleSideLabel();
-
-      document.querySelector('.blog-search')?.remove();
-      document.querySelector('.posts-list')?.remove();
-      document.querySelector('.panel-wrap')?.remove();
-
-      if (!currentUser || !isAdmin(currentUser)) {
-        hideLoader();
-        titleEl.textContent = 'Доступ запрещён';
-        document.title = 'Доступ запрещён — tgtype';
-        setStatus('Эта страница доступна только администратору.', 'error');
-        return;
-      }
-
-      titleEl.textContent = 'Панель управления (/panel)';
-      document.title = 'Панель управления — tgtype';
-      setStatus('Загрузка данных...');
-
-      try {
-        const now = Date.now();
-        const startOfDay = new Date();
-        startOfDay.setHours(0, 0, 0, 0);
-        const dayStartTs = startOfDay.getTime();
-        const todayKey = `${startOfDay.getFullYear()}-${String(startOfDay.getMonth() + 1).padStart(2, '0')}-${String(startOfDay.getDate()).padStart(2, '0')}`;
-        const weekAgoTs = now - 7 * 24 * 60 * 60 * 1000;
-        const monthAgoTs = now - 30 * 24 * 60 * 60 * 1000;
-                const [settingsSnap, presenceSnap, usersSnap, bannedUsersSnap, bannedIpsSnap, bannedUasSnap, articlesSnap] = await Promise.all([
-          db.collection('settings').doc('global').get(),
-          db.collection('presence').where('day', '==', todayKey).get(),
-          db.collection('users').get(),
-          db.collection('banned_users').get(),
-          db.collection('banned_ips').get(),
-          db.collection('banned_uas').get(),
-          db.collection('articles').get()
-        ]);
-
-        const totalArticlesCount = articlesSnap.size;
-        let todayArticlesCount = 0;
-        articlesSnap.forEach(doc => {
-          const a = doc.data();
-          const createdTs = Number(a?.createdAt || a?.updatedAt || 0);
-          if (createdTs >= dayStartTs) todayArticlesCount++;
-        });
-        const articlesCardHtml = todayArticlesCount > 0
-          ? `${totalArticlesCount} <span style="color:#28a745; font-size:18px;">(+${todayArticlesCount})</span>`
-          : `${totalArticlesCount}`;
-
-        const cfg = settingsSnap.exists ? settingsSnap.data() : {};
-
-        const onlineUsersList = [];
-        const dayVisitorsCount = presenceSnap.size;
-        presenceSnap.forEach(doc => {
-          const d = doc.data();
-          if (d && d.lastSeen && (now - d.lastSeen) <= 2 * 60 * 1000) {
-            onlineUsersList.push(d);
-          }
-        });
-              if (onlineUsersList.length === 0) {
-          onlineUsersList.push({
-            user: getLoginName(currentUser) || 'lordman',
-            path: '/panel',
-            ip: cachedClientIp || '—',
-            countryCode: cachedClientCountry || '',
-            userAgent: navigator.userAgent || '',
-            lastSeen: now
-          });
-        }
-        onlineUsersList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
-        const onlineCount = onlineUsersList.length;
-        const startCollapsed = onlineCount > 10;
-        const allBans = [];
-        bannedUsersSnap.forEach(doc => {
-          if (isBanStillActive(doc.data())) allBans.push({ type: 'user', docId: doc.id, ...doc.data() });
-        });
-        bannedIpsSnap.forEach(doc => {
-          if (isBanStillActive(doc.data())) allBans.push({ type: 'ip', docId: doc.id, ...doc.data() });
-        });
-        bannedUasSnap.forEach(doc => {
-          if (isBanStillActive(doc.data())) allBans.push({ type: 'ua', docId: doc.id, ...doc.data() });
-        });
-        allBans.sort((a, b) => (b.bannedAt || 0) - (a.bannedAt || 0));
-
-                let regDay = 0;
-        let regWeek = 0;
-        let regMonth = 0;
-        const regAll = usersSnap.size;
-        const userRegDateMap = {};
-        usersSnap.forEach(doc => {
-          const u = doc.data();
-          const ts = Number(u?.createdAt || 0);
-          if (u && u.login && ts > 0) {
-            userRegDateMap[String(u.login).toLowerCase()] = ts;
-          }
-          if (ts >= dayStartTs) regDay++;
-          if (ts >= weekAgoTs) regWeek++;
-          if (ts >= monthAgoTs) regMonth++;
-        });
-
-
-        const wrap = document.createElement('div');
-        wrap.className = 'panel-wrap';
-        wrap.innerHTML = `
-                        <div class="panel-section">
-            <h4 class="panel-section-title">Статистика сайта</h4>
-            <div class="panel-stats-grid">
-              <div class="panel-stat-card">
-                <div class="panel-stat-val">${articlesCardHtml}</div>
-                <div class="panel-stat-lbl">Всего статей (за сегодня)</div>
-              </div>
-              <div class="panel-stat-card">
-                <div class="panel-stat-val">${Math.max(dayVisitorsCount, onlineCount)}</div>
-                <div class="panel-stat-lbl">Уникальных за сегодня</div>
-              </div>
-            </div>
-
-            <div class="online-box ${startCollapsed ? 'is-collapsed' : ''}" id="onlineBox">
-              <div class="online-box-head">
-                <span>Онлайн сейчас (${onlineCount})</span>
-                <button type="button" id="toggleOnlineBoxBtn" class="panel-online-btn">${startCollapsed ? 'Развернуть ▾' : 'Свернуть ▴'}</button>
-              </div>
-              <div class="online-table-wrap">
-                <table class="online-table">
-                                                 <thead>
-                    <tr>
-                      <th>Пользователь</th>
-                      <th>Вкладка</th>
-                      <th>IP</th>
-                      <th>Браузер / ОС</th>
-                      <th>User-Agent</th>
-                      <th>Регистрация</th>
-                      <th>Активность</th>
-                    </tr>
-                  </thead>
-
-                  <tbody id="inlineOnlineBody"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel-section">
-            <h4 class="panel-section-title">Новые пользователи</h4>
-            <div class="panel-stats-grid">
-              <div class="panel-stat-card">
-                <div class="panel-stat-val">${regDay}</div>
-                <div class="panel-stat-lbl">За день</div>
-              </div>
-              <div class="panel-stat-card">
-                <div class="panel-stat-val">${regWeek}</div>
-                <div class="panel-stat-lbl">За неделю</div>
-              </div>
-              <div class="panel-stat-card">
-                <div class="panel-stat-val">${regMonth}</div>
-                <div class="panel-stat-lbl">За месяц</div>
-              </div>
-              <div class="panel-stat-card">
-                <div class="panel-stat-val">${regAll}</div>
-                <div class="panel-stat-lbl">За всё время</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel-section">
-            <h4 class="panel-section-title">Функции и защита от спама</h4>
-            <ul class="panel-toggle-list">
-              <li class="panel-toggle-item">
-                <div>
-                  <div class="panel-toggle-title">Кнопка снежинки рядом с темой</div>
-                  <div class="panel-toggle-desc">Показывает кнопку включения падающего снега для всех посетителей</div>
-                </div>
-                <label class="tg-switch">
-                  <input type="checkbox" id="toggleSnowFeature" ${cfg.snowButtonEnabled ? 'checked' : ''}>
-                  <span class="tg-switch-slider"></span>
-                </label>
-              </li>
-            </ul>
-            <div class="panel-dual-row">
-              <div class="panel-dual-cell">
-                <div>
-                  <div class="panel-toggle-title">Запретить регистрацию</div>
-                  <div class="panel-toggle-desc">Блокирует создание новых аккаунтов</div>
-                </div>
-                <label class="tg-switch">
-                  <input type="checkbox" id="toggleDisableReg" ${cfg.disableRegistration ? 'checked' : ''}>
-                  <span class="tg-switch-slider"></span>
-                </label>
-              </div>
-              <div class="panel-dual-cell">
-                <div>
-                  <div class="panel-toggle-title">Запретить публикации</div>
-                  <div class="panel-toggle-desc">Блокирует создание новых статей</div>
-                </div>
-                <label class="tg-switch">
-                  <input type="checkbox" id="toggleDisablePublish" ${cfg.disableNewPosts ? 'checked' : ''}>
-                  <span class="tg-switch-slider"></span>
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel-section">
-            <h4 class="panel-section-title" id="bansSectionTitle">Забаненные аккаунты и IP (${allBans.length})</h4>
-            <div id="bansContainer"></div>
-          </div>
-        `;
-
-        storyEl.after(wrap);
-        setStatus('');
-        // Заполнение встроенного списка «Онлайн сейчас» и кнопка Свернуть/Развернуть
-        const onlineBox = wrap.querySelector('#onlineBox');
-        const toggleOnlineBoxBtn = wrap.querySelector('#toggleOnlineBoxBtn');
-        const inlineOnlineBody = wrap.querySelector('#inlineOnlineBody');
-                   onlineUsersList.forEach(u => {
-          const tr = document.createElement('tr');
-          const rawUaStr = u.userAgent || '';
-          const rawUa = escapeHtml(rawUaStr || '—');
-          const rawPathStr = u.path || '/';
-          const rawPath = escapeHtml(rawPathStr);
           const browserOsHtml = renderBrowserOsHtml(rawUaStr);
           const ipHtml = renderIpWithFlagHtml(u.ip, u.countryCode);
           const loginKey = String(u.user || '').toLowerCase();
+          const regTs = (loginKey && loginKey !== 'гость') ? userRegDateMap[loginKey] : 0;
+          const regStr = (loginKey === 'гость' || !loginKey) ? 'Гость' : (regTs ? formatRuDate(regTs) : '—');
+
+          tr.innerHTML = `
+            <td><b>${escapeHtml(u.user || 'Гость')}</b></td>
+            <td title="${rawPath}">
+              <div class="path-cell-wrap">
+                <span class="path-short-txt" title="${rawPath}">${rawPath}</span>
+                <button type="button" class="path-copy-btn" title="Скопировать ссылку вкладки">${COPY_ICON_SVG}</button>
+              </div>
+            </td>
+            <td>${ipHtml}</td>
+            <td title="${rawUa}">${browserOsHtml}</td>
+            <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
+            <td>${regStr}</td>
+            <td>${formatRuDate(u.lastSeen)}</td>
+          `;
+
           const regTs = (loginKey && loginKey !== 'гость') ? userRegDateMap[loginKey] : 0;
           const regStr = (loginKey === 'гость' || !loginKey) ? 'Гость' : (regTs ? formatRuDate(regTs) : '—');
           tr.innerHTML = `
