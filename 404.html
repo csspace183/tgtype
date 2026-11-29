@@ -2059,7 +2059,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.5.8</a>
+          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.5.9</a>
           <button id="themeBtn" class="theme-btn" type="button" title="Переключить тему">
             <svg class="icon-light" width="17" height="17" viewBox="0 0 24 24" fill="#f5b014" stroke="#e09c00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="rgba(165, 180, 252, 0.2)"/><circle cx="17.5" cy="6.5" r="2" fill="#fcd34d" stroke="#fcd34d"/><path d="M14.5 8.2c2-.8 4.4-1.8 6-3.4" stroke="#fcd34d" stroke-width="1.3"/></svg>
@@ -5019,11 +5019,13 @@
             </div>
           </div>
         </div>
-
         <div class="panel-section">
           <div class="panel-section-head">
             <h4 class="panel-section-title" id="logsSectionTitle">Журнал событий</h4>
-            <button type="button" id="clearLogsBtn" class="panel-online-btn" style="display:none;">Очистить</button>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button type="button" id="downloadLogsBtn" class="panel-online-btn" style="display:none;">Скачать</button>
+              <button type="button" id="clearLogsBtn" class="panel-online-btn" style="display:none;">Очистить</button>
+            </div>
           </div>
           <div id="logsContainer"></div>
         </div>
@@ -5122,9 +5124,28 @@
         window.removeEventListener('online', onNetStatusChange);
         window.removeEventListener('offline', onNetStatusChange);
       };
-      const logsContainer = wrap.querySelector('#logsContainer');
+            const logsContainer = wrap.querySelector('#logsContainer');
       const logsSectionTitle = wrap.querySelector('#logsSectionTitle');
+      const downloadLogsBtn = wrap.querySelector('#downloadLogsBtn');
       const clearLogsBtn = wrap.querySelector('#clearLogsBtn');
+
+      downloadLogsBtn.addEventListener('click', () => {
+        if (!liveState.logs.length) return;
+        const sortedForExport = [...liveState.logs].sort((a, b) => (b.at || 0) - (a.at || 0));
+        const lines = sortedForExport.map(item => `[${formatRuDate(item.at)}] ${item.text || ''}`);
+        const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const dateTag = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `tgtype-logs-${dateTag}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Лог скачан');
+      });
+
       const bansContainer = wrap.querySelector('#bansContainer');
       const bansSectionTitle = wrap.querySelector('#bansSectionTitle');
       const snowToggle = wrap.querySelector('#toggleSnowFeature');
@@ -5483,10 +5504,10 @@
         if (!maintToggle.disabled) maintToggle.checked = Boolean(liveState.cfg.maintenanceMode);
         if (!disableRegToggle.disabled) disableRegToggle.checked = Boolean(liveState.cfg.disableRegistration);
         if (!disablePubToggle.disabled) disablePubToggle.checked = Boolean(liveState.cfg.disableNewPosts);
-
         // 4.5. Журнал событий (5 последних, раскрывается до 25)
         const sortedLogs = [...liveState.logs].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 25);
         logsSectionTitle.textContent = sortedLogs.length > 0 ? `Журнал событий (${sortedLogs.length})` : 'Журнал событий';
+        downloadLogsBtn.style.display = sortedLogs.length > 0 ? 'inline-block' : 'none';
         clearLogsBtn.style.display = sortedLogs.length > 0 ? 'inline-block' : 'none';
 
         if (sortedLogs.length === 0) {
@@ -5558,18 +5579,29 @@
               </div>
               <button type="button" class="mini-btn unban-btn">Разбанить</button>
             `;
-            li.querySelector('.unban-btn').addEventListener('click', async (e) => {
+                       li.querySelector('.unban-btn').addEventListener('click', async (e) => {
               const btn = e.target;
               btn.disabled = true;
               try {
                 const col = b.type === 'user' ? 'banned_users' : (b.type === 'ip' ? 'banned_ips' : 'banned_uas');
                 await db.collection(col).doc(b.docId).delete();
+                const modActor = getLoginName(currentUser);
+                let unbanMsg = '';
+                if (b.type === 'user') {
+                  unbanMsg = `Разбанен аккаунт ${b.login || b.docId}`;
+                } else if (b.type === 'ip') {
+                  unbanMsg = `Разбанен IP ${b.ip || b.docId}${b.login ? ' (' + b.login + ')' : ''}`;
+                } else {
+                  unbanMsg = `Разбанен User-Agent${b.login ? ' (' + b.login + ')' : ''}`;
+                }
+                writeSiteLog(modActor ? `${modActor}: ${unbanMsg}` : unbanMsg);
                 showToast('Блокировка снята');
               } catch (err) {
                 alert('Ошибка разбана: ' + err.message);
                 btn.disabled = false;
               }
             });
+
             ul.appendChild(li);
           });
           bansContainer.innerHTML = '';
@@ -5956,11 +5988,14 @@
                 }
                 const isBanned = bannedUidSet.has(post.ownerUid);
                 try {
-                  if (isBanned) {
+                                    if (isBanned) {
                     await db.collection('banned_users').doc(post.ownerUid).delete();
                     bannedUidSet.delete(post.ownerUid);
+                    const modActor = getLoginName(currentUser);
+                    writeSiteLog(modActor ? `${modActor}: Разбанен аккаунт ${ownerName}` : `Разбанен аккаунт ${ownerName}`);
                     showToast(`Аккаунт ${ownerName} разбанен`);
                   } else {
+
                     const res = await openBanReasonModal('Забанить аккаунт', `Пользователь: <b>${escapeHtml(ownerName)}</b>`);
                     if (res === null) return;
                     const nowTs = Date.now();
@@ -5992,11 +6027,14 @@
                 const iKey = ipToDocKey(post.ip);
                 const isBanned = bannedIpSet.has(iKey);
                 try {
-                  if (isBanned) {
+                                    if (isBanned) {
                     await db.collection('banned_ips').doc(iKey).delete();
                     bannedIpSet.delete(iKey);
+                    const modActor = getLoginName(currentUser);
+                    writeSiteLog(modActor ? `${modActor}: Разбанен IP ${post.ip} (${ownerName})` : `Разбанен IP ${post.ip} (${ownerName})`);
                     showToast(`IP ${post.ip} разбанен`);
                   } else {
+
                     const res = await openBanReasonModal('Забанить IP-адрес', `Будет забанен IP: <b>${renderIpWithFlagHtml(post.ip, post.countryCode)}</b> (автор: ${escapeHtml(ownerName)})`);
                     if (res === null) return;
                     const nowTs = Date.now();
@@ -6026,11 +6064,14 @@
                 const uaKey = uaToDocKey(post.userAgent);
                 const isBanned = bannedUaSet.has(uaKey);
                 try {
-                  if (isBanned) {
+                                    if (isBanned) {
                     await db.collection('banned_uas').doc(uaKey).delete();
                     bannedUaSet.delete(uaKey);
+                    const modActor = getLoginName(currentUser);
+                    writeSiteLog(modActor ? `${modActor}: Разбанен User-Agent (${ownerName})` : `Разбанен User-Agent (${ownerName})`);
                     showToast('User-Agent разбанен');
                   } else {
+
                     const res = await openBanReasonModal('Забанить User-Agent', `Будет забанен User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(post.userAgent)}</span>`);
                     if (res === null) return;
                     const nowTs = Date.now();
