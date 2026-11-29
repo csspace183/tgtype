@@ -1562,17 +1562,33 @@
     .panel-online-btn:hover {
       border-color: var(--text);
     }
-
-    /* Таблица «Кто онлайн» и список забаненных */
-    .online-modal-box {
-      max-width: 780px;
-      width: 100%;
+    /* Встроенный разворачиваемый список «Онлайн сейчас» и список забаненных */
+    .online-box {
+      margin-top: 12px;
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    .online-box-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border-light);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .online-box.is-collapsed .online-box-head {
+      border-bottom: none;
+    }
+    .online-box.is-collapsed .online-table-wrap {
+      display: none;
     }
     .online-table-wrap {
       overflow-x: auto;
-      max-height: 360px;
-      border: 1px solid var(--border-light);
-      border-radius: 8px;
     }
     .online-table {
       width: 100%;
@@ -1582,21 +1598,34 @@
       white-space: nowrap;
     }
     .online-table th, .online-table td {
-      padding: 8px 10px;
+      padding: 7px 10px;
       border-bottom: 1px solid var(--border-light);
     }
+    .online-table tr:last-child td {
+      border-bottom: none;
+    }
     .online-table th {
-      background: var(--surface);
       color: var(--muted);
       font-weight: 600;
-      position: sticky;
-      top: 0;
     }
     .online-table td.ua-cell {
-      max-width: 240px;
+      max-width: 220px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .btn-danger {
+      background: #d9534f;
+      color: #ffffff;
+      border: none;
+      transition: background-color 0.15s ease, transform 0.12s ease;
+    }
+    .btn-danger:hover {
+      background: #c9302c;
+    }
+    .btn-danger:active {
+      transform: scale(0.97);
+    }
+
     .ban-list {
       list-style: none;
       margin: 0;
@@ -1702,7 +1731,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <span class="site-ver-badge">build v0.3.6</span>
+          <span class="site-ver-badge">build v0.3.7</span>
           <button id="themeBtn" class="theme-btn" type="button" title="Переключить тему">
             <svg class="icon-light" width="17" height="17" viewBox="0 0 24 24" fill="#f5b014" stroke="#e09c00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="rgba(165, 180, 252, 0.2)"/><circle cx="17.5" cy="6.5" r="2" fill="#fcd34d" stroke="#fcd34d"/><path d="M14.5 8.2c2-.8 4.4-1.8 6-3.4" stroke="#fcd34d" stroke-width="1.3"/></svg>
@@ -1842,25 +1871,17 @@
       <button id="closeViewsModalBtn" class="modal-close" type="button">Закрыть</button>
     </div>
   </div>
-
-  <div id="onlineModal" class="modal-bg">
-    <div class="modal-box online-modal-box">
-      <h3 id="onlineModalTitle">Посетители онлайн</h3>
-      <div class="online-table-wrap">
-        <table class="online-table">
-          <thead>
-            <tr>
-              <th>Пользователь</th>
-              <th>Вкладка</th>
-              <th>IP</th>
-              <th>User-Agent</th>
-              <th>Активность</th>
-            </tr>
-          </thead>
-          <tbody id="onlineTableBody"></tbody>
-        </table>
-      </div>
-      <button id="closeOnlineModalBtn" class="modal-close" type="button">Закрыть</button>
+  <div id="banModal" class="modal-bg">
+    <div class="modal-box">
+      <h3 id="banModalTitle">Забанить</h3>
+      <div id="banModalTarget" style="font-size:13px; color:var(--muted); margin-bottom:12px;"></div>
+      <form id="banForm">
+        <input type="text" id="banReasonInput" placeholder="Причина бана (необязательно)">
+        <div class="modal-btns">
+          <button type="submit" id="confirmBanBtn" class="btn-danger">Забанить</button>
+          <button type="button" id="cancelBanModalBtn" class="btn-secondary">Отмена</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -1906,37 +1927,111 @@
     };
     const cancelEditBtn = document.getElementById('cancelEditBtn');
     const deleteArticleBtn = document.getElementById('deleteArticleBtn');
-    const onlineModal = document.getElementById('onlineModal');
-    const onlineTableBody = document.getElementById('onlineTableBody');
+    const banModal = document.getElementById('banModal');
+    const banModalTitle = document.getElementById('banModalTitle');
+    const banModalTarget = document.getElementById('banModalTarget');
+    const banForm = document.getElementById('banForm');
+    const banReasonInput = document.getElementById('banReasonInput');
+    let pendingBanResolve = null;
 
-    document.getElementById('closeOnlineModalBtn').addEventListener('click', () => {
-      onlineModal.style.display = 'none';
-    });
-    onlineModal.addEventListener('click', e => {
-      if (e.target === onlineModal) onlineModal.style.display = 'none';
-    });
-
-    // Получение IP посетителя (с кэшем на сессию)
-    let cachedClientIp = sessionStorage.getItem('tgtype_client_ip') || '';
-    async function getClientIp() {
-      if (cachedClientIp) return cachedClientIp;
-      try {
-        const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 2500);
-        const res = await fetch('https://ipify.org', { signal: ctrl.signal });
-        clearTimeout(tid);
-        if (res.ok) {
-          const j = await res.json();
-          if (j && j.ip) {
-            cachedClientIp = String(j.ip).trim();
-            sessionStorage.setItem('tgtype_client_ip', cachedClientIp);
-            return cachedClientIp;
-          }
-        }
-      } catch (e) {}
-      return 'не определён';
+    function openBanReasonModal(titleText, targetText) {
+      return new Promise(resolve => {
+        pendingBanResolve = resolve;
+        banModalTitle.textContent = titleText;
+        banModalTarget.textContent = targetText;
+        banReasonInput.value = '';
+        banModal.style.display = 'flex';
+        setTimeout(() => banReasonInput.focus(), 30);
+      });
     }
-    getClientIp();
+
+    function closeBanModal(result = null) {
+      banModal.style.display = 'none';
+      if (pendingBanResolve) {
+        const fn = pendingBanResolve;
+        pendingBanResolve = null;
+        fn(result);
+      }
+    }
+
+    banForm.addEventListener('submit', e => {
+      e.preventDefault();
+      closeBanModal(banReasonInput.value.trim());
+    });
+    document.getElementById('cancelBanModalBtn').addEventListener('click', () => closeBanModal(null));
+    banModal.addEventListener('click', e => {
+      if (e.target === banModal) closeBanModal(null);
+    });
+
+    function countryCodeToFlag(cc) {
+      const code = String(cc || '').trim().toUpperCase();
+      if (!/^[A-Z]{2}$/.test(code)) return '';
+      return String.fromCodePoint(...[...code].map(c => 127397 + c.charCodeAt(0)));
+    }
+
+    function formatIpWithFlag(ip, cc) {
+      if (!ip || ip === 'не определён' || ip === '—') return ip || '—';
+      const flag = countryCodeToFlag(cc);
+      return flag ? `${ip} ${flag}` : ip;
+    }
+
+    function formatShortUserAgent(ua) {
+      const s = String(ua || '');
+      if (!s) return '—';
+      let browser = 'Браузер';
+      if (/YaBrowser\//i.test(s)) browser = 'Яндекс.Браузер';
+      else if (/Edg\//i.test(s)) browser = 'Edge';
+      else if (/OPR\/|Opera/i.test(s)) browser = 'Opera';
+      else if (/Chrome\//i.test(s) && !/Chromium/i.test(s)) browser = 'Chrome';
+      else if (/Firefox\//i.test(s)) browser = 'Firefox';
+      else if (/Safari\//i.test(s) && !/Chrome/i.test(s)) browser = 'Safari';
+
+      let os = '';
+      if (/iPhone|iPad/i.test(s)) os = 'iOS';
+      else if (/Android/i.test(s)) os = 'Android';
+      else if (/Windows/i.test(s)) os = 'Windows';
+      else if (/Mac OS X/i.test(s)) os = 'macOS';
+      else if (/Linux/i.test(s)) os = 'Linux';
+
+      return os ? `${browser} • ${os}` : browser;
+    }
+
+    // Получение IP и кода страны (каскад из 3 сервисов с кэшем на сессию)
+    let cachedClientIp = sessionStorage.getItem('tgtype_client_ip') || '';
+    let cachedClientCountry = sessionStorage.getItem('tgtype_client_cc') || '';
+    async function getClientNetworkInfo() {
+      if (cachedClientIp) return { ip: cachedClientIp, countryCode: cachedClientCountry };
+      const endpoints = [
+        { url: 'https://ipwho.is', read: j => j && j.success !== false && j.ip ? { ip: j.ip, cc: j.country_code || '' } : null },
+        { url: 'https://ipapi.co', read: j => j && j.ip ? { ip: j.ip, cc: j.country_code || '' } : null },
+        { url: 'https://ipify.org', read: j => j && j.ip ? { ip: j.ip, cc: '' } : null }
+      ];
+      for (const ep of endpoints) {
+        try {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 3000);
+          const res = await fetch(ep.url, { signal: ctrl.signal });
+          clearTimeout(tid);
+          if (res.ok) {
+            const j = await res.json();
+            const parsed = ep.read(j);
+            if (parsed && parsed.ip) {
+              cachedClientIp = String(parsed.ip).trim();
+              cachedClientCountry = String(parsed.cc || '').trim().toUpperCase();
+              sessionStorage.setItem('tgtype_client_ip', cachedClientIp);
+              sessionStorage.setItem('tgtype_client_cc', cachedClientCountry);
+              return { ip: cachedClientIp, countryCode: cachedClientCountry };
+            }
+          }
+        } catch (e) {}
+      }
+      return { ip: 'не определён', countryCode: '' };
+    }
+    async function getClientIp() {
+      const info = await getClientNetworkInfo();
+      return info.ip;
+    }
+    getClientNetworkInfo();
 
     function ipToDocKey(ip) {
       return String(ip || '').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -3753,19 +3848,21 @@
           visitorId = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
           localStorage.setItem('tgtype_vid', visitorId);
         }
-        const pingPresence = async () => {
+               const pingPresence = async () => {
           if (!db) return;
-          const ip = await getClientIp();
+          const net = await getClientNetworkInfo();
           const uLogin = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
           db.collection('presence').doc(visitorId).set({
             lastSeen: Date.now(),
             day: todayKey,
             user: uLogin || 'Гость',
             path: window.location.pathname || '/',
-            ip: ip,
+            ip: net.ip,
+            countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
           }, { merge: true }).catch(() => {});
         };
+
         pingPresence();
         setInterval(pingPresence, 45000);
 
@@ -3827,8 +3924,8 @@
     const submitAuthBtn = document.getElementById('submitAuthBtn');
     const switchHint = document.getElementById('switchHint');
     const switchModeBtn = document.getElementById('switchModeBtn');
-
     let isRegMode = false;
+    let publishAfterAuth = false;
     const ONE_HOUR = 60 * 60 * 1000;
 
     function setAuthMode(reg) {
@@ -3929,7 +4026,12 @@
           localStorage.setItem('tgtype_last_reg', String(Date.now()));
           authModal.style.display = 'none';
           showAuthButtonNotice(`Аккаунт создан: ${login}`, 'is-logged-in', `Выйти (${login})`);
+          if (publishAfterAuth) {
+            publishAfterAuth = false;
+            setTimeout(() => actionBtn.click(), 80);
+          }
         } catch (err) {
+
           if (err.code === 'auth/email-already-in-use') {
             modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
           } else {
@@ -3974,11 +4076,16 @@
               lastLoginAt: Date.now()
             }, { merge: true }).catch(() => {});
           }
-          localStorage.removeItem('tgtype_login_fails');
+                    localStorage.removeItem('tgtype_login_fails');
           localStorage.removeItem('tgtype_login_lock');
           authModal.style.display = 'none';
           showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', `Выйти (${login})`);
+          if (publishAfterAuth) {
+            publishAfterAuth = false;
+            setTimeout(() => actionBtn.click(), 80);
+          }
         } catch (err) {
+
           if (err.code === 'auth/too-many-requests') {
             localStorage.setItem('tgtype_login_lock', String(Date.now() + ONE_HOUR));
             modalMsg.textContent = 'Слишком много неудачных попыток. Повторите попытку позже.';
@@ -4071,16 +4178,19 @@
             onlineUsersList.push(d);
           }
         });
-        if (onlineUsersList.length === 0) {
+              if (onlineUsersList.length === 0) {
           onlineUsersList.push({
             user: getLoginName(currentUser) || 'lordman',
             path: '/panel',
             ip: cachedClientIp || '—',
+            countryCode: cachedClientCountry || '',
             userAgent: navigator.userAgent || '',
             lastSeen: now
           });
         }
+        onlineUsersList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
         const onlineCount = onlineUsersList.length;
+        const startCollapsed = onlineCount > 10;
 
         const allBans = [];
         bannedUsersSnap.forEach(doc => {
@@ -4106,19 +4216,37 @@
         const wrap = document.createElement('div');
         wrap.className = 'panel-wrap';
         wrap.innerHTML = `
-          <div class="panel-section">
+                  <div class="panel-section">
             <h4 class="panel-section-title">Посетители сайта</h4>
             <div class="panel-stats-grid">
               <div class="panel-stat-card">
-                <div class="panel-stat-head">
-                  <div class="panel-stat-val is-online">${onlineCount}</div>
-                  <button type="button" id="openOnlineListBtn" class="panel-online-btn">Список ▾</button>
-                </div>
+                <div class="panel-stat-val is-online">${onlineCount}</div>
                 <div class="panel-stat-lbl">Онлайн сейчас</div>
               </div>
               <div class="panel-stat-card">
                 <div class="panel-stat-val">${Math.max(dayVisitorsCount, onlineCount)}</div>
                 <div class="panel-stat-lbl">Уникальных за сегодня</div>
+              </div>
+            </div>
+
+            <div class="online-box ${startCollapsed ? 'is-collapsed' : ''}" id="onlineBox">
+              <div class="online-box-head">
+                <span>Онлайн сейчас (${onlineCount})</span>
+                <button type="button" id="toggleOnlineBoxBtn" class="panel-online-btn">${startCollapsed ? 'Развернуть ▾' : 'Свернуть ▴'}</button>
+              </div>
+              <div class="online-table-wrap">
+                <table class="online-table">
+                  <thead>
+                    <tr>
+                      <th>Пользователь</th>
+                      <th>Вкладка</th>
+                      <th>IP</th>
+                      <th>Браузер / ОС</th>
+                      <th>Активность</th>
+                    </tr>
+                  </thead>
+                  <tbody id="inlineOnlineBody"></tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -4169,24 +4297,29 @@
 
         storyEl.after(wrap);
         setStatus('');
+        // Заполнение встроенного списка «Онлайн сейчас» и кнопка Свернуть/Развернуть
+        const onlineBox = wrap.querySelector('#onlineBox');
+        const toggleOnlineBoxBtn = wrap.querySelector('#toggleOnlineBoxBtn');
+        const inlineOnlineBody = wrap.querySelector('#inlineOnlineBody');
 
-        // Открытие таблицы «Кто онлайн»
-        wrap.querySelector('#openOnlineListBtn').addEventListener('click', () => {
-          document.getElementById('onlineModalTitle').textContent = `Посетители онлайн (${onlineUsersList.length})`;
-          onlineTableBody.innerHTML = '';
-          onlineUsersList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0)).forEach(u => {
-            const tr = document.createElement('tr');
-            const ua = escapeHtml(u.userAgent || '—');
-            tr.innerHTML = `
-              <td><b>${escapeHtml(u.user || 'Гость')}</b></td>
-              <td>${escapeHtml(u.path || '/')}</td>
-              <td>${escapeHtml(u.ip || '—')}</td>
-              <td class="ua-cell" title="${ua}">${ua}</td>
-              <td>${formatRuDate(u.lastSeen)}</td>
-            `;
-            onlineTableBody.appendChild(tr);
-          });
-          onlineModal.style.display = 'flex';
+        onlineUsersList.forEach(u => {
+          const tr = document.createElement('tr');
+          const rawUa = escapeHtml(u.userAgent || '—');
+          const shortUa = escapeHtml(formatShortUserAgent(u.userAgent));
+          const ipLabel = escapeHtml(formatIpWithFlag(u.ip, u.countryCode));
+          tr.innerHTML = `
+            <td><b>${escapeHtml(u.user || 'Гость')}</b></td>
+            <td>${escapeHtml(u.path || '/')}</td>
+            <td>${ipLabel}</td>
+            <td class="ua-cell" title="${rawUa}">${shortUa}</td>
+            <td>${formatRuDate(u.lastSeen)}</td>
+          `;
+          inlineOnlineBody.appendChild(tr);
+        });
+
+        toggleOnlineBoxBtn.addEventListener('click', () => {
+          const collapsed = onlineBox.classList.toggle('is-collapsed');
+          toggleOnlineBoxBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
         });
 
         // Отрисовка списка забаненных с кнопкой Разбанить
@@ -4205,7 +4338,8 @@
             li.className = 'ban-item';
             const label = b.type === 'user'
               ? `Аккаунт: ${escapeHtml(b.login || b.docId)}`
-              : `IP-адрес: ${escapeHtml(b.ip || b.docId)}`;
+              : `IP-адрес: ${escapeHtml(formatIpWithFlag(b.ip || b.docId, b.countryCode))}`;
+
             const reasonText = b.reason ? ` • Причина: ${escapeHtml(b.reason)}` : '';
             li.innerHTML = `
               <div>
@@ -4411,12 +4545,13 @@
                         <div class="access-opt-desc">${escapeHtml(ownerName)}</div>
                       </span>
                     </button>
-                    <button class="access-option mod-ban-ip" type="button">
+                                        <button class="access-option mod-ban-ip" type="button">
                       <span class="access-opt-text">
                         <div class="access-opt-title">Забанить IP</div>
-                        <div class="access-opt-desc">${escapeHtml(post.ip || 'IP не записан')}</div>
+                        <div class="access-opt-desc">${escapeHtml(post.ip ? formatIpWithFlag(post.ip, post.countryCode) : 'IP не записан')}</div>
                       </span>
                     </button>
+
                     <button class="access-option mod-del-all" type="button">
                       <span class="access-opt-text">
                         <div class="access-opt-title" style="color:#d9534f;">Удалить все публикации автора</div>
@@ -4478,17 +4613,48 @@
                   if (isBanned) {
                     await db.collection('banned_users').doc(post.ownerUid).delete();
                     bannedUidSet.delete(post.ownerUid);
-                  } else {
-                    const reasonInput = prompt(`Причина бана аккаунта «${ownerName}» (необязательно — оставьте пустым, если без причины):`, '');
+                                    } else {
+                    const reasonInput = await openBanReasonModal('Забанить аккаунт', `Пользователь: ${ownerName}`);
                     if (reasonInput === null) return;
                     await db.collection('banned_users').doc(post.ownerUid).set({
                       uid: post.ownerUid,
                       login: ownerName,
-                      reason: reasonInput.trim(),
+                      reason: reasonInput,
                       bannedAt: Date.now()
                     });
                     bannedUidSet.add(post.ownerUid);
                   }
+                  refreshModLabels();
+                } catch (err) {
+                  alert('Ошибка модерации: ' + err.message);
+                }
+              });
+
+              banIpBtn.addEventListener('click', async () => {
+                closeAllAccessMenus();
+                if (!post.ip || post.ip === 'не определён') {
+                  alert('Для этой публикации IP-адрес не был записан.');
+                  return;
+                }
+                const iKey = ipToDocKey(post.ip);
+                const isBanned = bannedIpSet.has(iKey);
+                try {
+                  if (isBanned) {
+                    await db.collection('banned_ips').doc(iKey).delete();
+                    bannedIpSet.delete(iKey);
+                  } else {
+                    const reasonInput = await openBanReasonModal('Забанить IP-адрес', `IP: ${formatIpWithFlag(post.ip, post.countryCode)} (автор: ${ownerName})`);
+                    if (reasonInput === null) return;
+                    await db.collection('banned_ips').doc(iKey).set({
+                      ip: post.ip,
+                      countryCode: post.countryCode || '',
+                      login: ownerName,
+                      reason: reasonInput,
+                      bannedAt: Date.now()
+                    });
+                    bannedIpSet.add(iKey);
+                  }
+
                   refreshModLabels();
                 } catch (err) {
                   alert('Ошибка модерации: ' + err.message);
@@ -4870,13 +5036,14 @@
     actionBtn.addEventListener('click', async () => {
       if (!db || !auth) return;
       if (actionBtn.classList.contains('is-saved')) return;
-
       if (!currentUser) {
+        publishAfterAuth = true;
         setAuthMode(false);
         authModal.style.display = 'flex';
         loginInput.focus();
         return;
       }
+
       if (isViewMode) {
         if (currentSlug) {
           actionBtn.disabled = true;
@@ -4953,8 +5120,9 @@
       actionBtn.classList.add('is-saving');
       setActionBtnText('СОХРАНЕНИЕ...');
       setStatus('');
-      try {
-        const clientIp = await getClientIp();
+           try {
+        const netInfo = await getClientNetworkInfo();
+        const clientIp = netInfo.ip;
         if (!isAdmin(currentUser)) {
           const ban = await checkBanStatus(currentUser.uid, clientIp);
           if (ban) {
@@ -4967,22 +5135,6 @@
         }
 
         let targetSlug = currentSlug;
-        if (targetSlug && currentArticleUpdatedAt > 0) {
-          const checkSnap = await db.collection('articles').doc(targetSlug).get();
-          if (checkSnap.exists) {
-            const remoteTs = Number(checkSnap.data().updatedAt) || 0;
-            if (remoteTs > currentArticleUpdatedAt) {
-              const overwrite = confirm('В другой вкладке уже сохранена более новая версия этой статьи.\n\nНажмите «ОК», чтобы перезаписать её текстом из этой вкладки, или «Отмена», чтобы сохранить свои изменения.');
-              if (!overwrite) {
-                actionBtn.classList.remove('is-saving');
-                setActionBtnText('ОПУБЛИКОВАТЬ');
-                updatePublishState();
-                return;
-              }
-            }
-          }
-        }
-
         if (!targetSlug) {
           let baseSlug = slugify(titleText);
           targetSlug = baseSlug;
@@ -4998,6 +5150,7 @@
           story: storyEl.innerHTML,
           updatedAt: now,
           ip: clientIp,
+          countryCode: netInfo.countryCode || '',
           userAgent: navigator.userAgent || ''
         };
 
@@ -5044,9 +5197,8 @@
         updatePublishState();
       }
     });
-
-    // Фоновая синхронизация при переключении на старую вкладку
-    async function syncLatestArticleOnTabFocus() {
+    // Бесшумная автосинхронизация между всеми открытыми вкладками одной статьи
+    async function syncLatestArticleSilently() {
       if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || lockedPrivateArticle) return;
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
       try {
@@ -5056,32 +5208,32 @@
         const freshTs = Number(fresh.updatedAt) || 0;
         if (freshTs <= currentArticleUpdatedAt) return;
 
-        if (isViewMode || !hasUnsavedChanges()) {
-          titleEl.innerHTML = fresh.title || '';
-          storyEl.innerHTML = fresh.story || '';
-          refreshAllCodeBlocks(isViewMode);
-          syncCodeEditableState();
-          currentArticleUpdatedAt = freshTs;
-          if (fresh.customMeta !== undefined) {
-            metaInfoEl.textContent = fresh.customMeta;
-          } else {
-            const rawAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
-            renderMeta(rawAuthor, freshTs);
-          }
-          document.title = titleEl.innerText || 'tgtype';
-          captureInitialSnapshot();
-          setStatus('Статья обновлена до актуальной версии из другой вкладки.', 'ok');
-          setTimeout(() => setStatus(''), 3000);
+        isApplyingRemoteLiveEdit = true;
+        titleEl.innerHTML = fresh.title || '';
+        storyEl.innerHTML = fresh.story || '';
+        refreshAllCodeBlocks(isViewMode);
+        syncCodeEditableState();
+        currentArticleUpdatedAt = freshTs;
+        if (fresh.customMeta !== undefined) {
+          metaInfoEl.textContent = fresh.customMeta;
         } else {
-          setStatus('Внимание: в другой вкладке сохранена более новая версия этой статьи.', 'error');
+          const rawAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
+          renderMeta(rawAuthor, freshTs);
         }
-      } catch (e) {}
+        document.title = titleEl.innerText || 'tgtype';
+        captureInitialSnapshot();
+        isApplyingRemoteLiveEdit = false;
+      } catch (e) {
+        isApplyingRemoteLiveEdit = false;
+      }
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') syncLatestArticleOnTabFocus();
+      if (document.visibilityState === 'visible') syncLatestArticleSilently();
     });
-    window.addEventListener('focus', syncLatestArticleOnTabFocus);
+    window.addEventListener('focus', syncLatestArticleSilently);
+    setInterval(syncLatestArticleSilently, 2500);
+
   </script>
 </body>
 </html>
