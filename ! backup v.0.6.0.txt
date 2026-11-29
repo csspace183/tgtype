@@ -2059,7 +2059,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.6.0</a>
+          <a href="/panel" class="site-ver-badge" title="Открыть панель управления">build v0.6.1</a>
           <button id="themeBtn" class="theme-btn" type="button" title="Переключить тему">
             <svg class="icon-light" width="17" height="17" viewBox="0 0 24 24" fill="#f5b014" stroke="#e09c00" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             <svg class="icon-dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" fill="rgba(165, 180, 252, 0.2)"/><circle cx="17.5" cy="6.5" r="2" fill="#fcd34d" stroke="#fcd34d"/><path d="M14.5 8.2c2-.8 4.4-1.8 6-3.4" stroke="#fcd34d" stroke-width="1.3"/></svg>
@@ -6546,7 +6546,6 @@ const titleText = titleEl.innerText.trim();
         alert('Введите заголовок!');
         return;
       }
-
       if (!isAdmin(currentUser)) {
         const rawPayloadSize = (titleEl.innerHTML.length + storyEl.innerHTML.length) * 2;
         if (rawPayloadSize > 750 * 1024) {
@@ -6554,10 +6553,13 @@ const titleText = titleEl.innerText.trim();
           return;
         }
         if (!currentSlug) {
-          const lastPostTs = Number(localStorage.getItem('tgtype_last_post_at') || 0);
-          const waitSec = Math.ceil((60000 - (Date.now() - lastPostTs)) / 1000);
-          if (waitSec > 0) {
-            setStatus(`Слишком частая публикация. Подождите ещё ${waitSec} сек.`, 'error');
+          let hourPosts = [];
+          try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
+          const hourAgo = Date.now() - ONE_HOUR;
+          hourPosts = hourPosts.filter(ts => Number(ts) > hourAgo);
+          if (hourPosts.length >= 20) {
+            const waitMin = Math.max(1, Math.ceil((hourPosts + ONE_HOUR - Date.now()) / 60000));
+            setStatus(`Достигнут лимит: не более 20 статей в час. Попробуйте через ${waitMin} мин.`, 'error');
             return;
           }
         }
@@ -6627,10 +6629,16 @@ const titleText = titleEl.innerText.trim();
                 const isBrandNewPost = !currentSlug;
         await db.collection('articles').doc(targetSlug).set(payload, { merge: true });
         const actor = getLoginName(currentUser);
-        if (isBrandNewPost) {
-          localStorage.setItem('tgtype_last_post_at', String(Date.now()));
+               if (isBrandNewPost) {
+          let hourPosts = [];
+          try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
+          const hourAgo = Date.now() - ONE_HOUR;
+          hourPosts = hourPosts.filter(ts => Number(ts) > hourAgo);
+          hourPosts.push(Date.now());
+          localStorage.setItem('tgtype_hour_posts_ts', JSON.stringify(hourPosts));
           writeSiteLog(actor ? `${actor}: Опубликована статья (/${targetSlug})` : `Опубликована статья (/${targetSlug})`);
         } else {
+
           writeSiteLog(actor ? `${actor}: Отредактирована статья (/${targetSlug})` : `Отредактирована статья (/${targetSlug})`);
         }
 
