@@ -4560,11 +4560,202 @@
         '</div>',
         '<div class="panel-section"><h4 class="panel-section-title" id="bansSectionTitle">Забаненные аккаунты и IP (0)</h4><div id="bansContainer"></div></div>'
       ].join('');
-
       storyEl.after(wrap);
       setStatus('');
       hideLoader();
-    async function loadBlogPage(skipAutoModal = false) {
+
+      const onlineBox = wrap.querySelector('#onlineBox');
+      const onlineBoxTitle = wrap.querySelector('#onlineBoxTitle');
+      const toggleOnlineBoxBtn = wrap.querySelector('#toggleOnlineBoxBtn');
+      const inlineOnlineBody = wrap.querySelector('#inlineOnlineBody');
+      const bansContainer = wrap.querySelector('#bansContainer');
+      const bansSectionTitle = wrap.querySelector('#bansSectionTitle');
+      const snowToggle = wrap.querySelector('#toggleSnowFeature');
+      const disableRegToggle = wrap.querySelector('#toggleDisableReg');
+      const disablePubToggle = wrap.querySelector('#toggleDisablePublish');
+
+      toggleOnlineBoxBtn.addEventListener('click', () => {
+        const collapsed = onlineBox.classList.toggle('is-collapsed');
+        state.userCollapsedChoice = collapsed;
+        toggleOnlineBoxBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
+      });
+
+      function renderLivePanel() {
+        const now = Date.now();
+        const weekAgoTs = now - 7 * 24 * 60 * 60 * 1000;
+        const monthAgoTs = now - 30 * 24 * 60 * 60 * 1000;
+
+        const totalArticlesCount = state.articlesDocs.length;
+        let todayArticlesCount = 0;
+        state.articlesDocs.forEach(a => {
+          const createdTs = Number(a?.createdAt || a?.updatedAt || 0);
+          if (createdTs >= dayStartTs) todayArticlesCount++;
+        });
+        wrap.querySelector('#statArticlesVal').innerHTML = todayArticlesCount > 0
+          ? totalArticlesCount + ' <span style="color:#28a745; font-size:18px;">(+' + todayArticlesCount + ')</span>'
+          : String(totalArticlesCount);
+
+        let regDay = 0, regWeek = 0, regMonth = 0;
+        const regAll = state.userDocs.length;
+        const userRegDateMap = {};
+        state.userDocs.forEach(u => {
+          const ts = Number(u?.createdAt || 0);
+          if (u && u.login && ts > 0) userRegDateMap[String(u.login).toLowerCase()] = ts;
+          if (ts >= dayStartTs) regDay++;
+          if (ts >= weekAgoTs) regWeek++;
+          if (ts >= monthAgoTs) regMonth++;
+        });
+        wrap.querySelector('#statRegDay').textContent = regDay;
+        wrap.querySelector('#statRegWeek').textContent = regWeek;
+        wrap.querySelector('#statRegMonth').textContent = regMonth;
+        wrap.querySelector('#statRegAll').textContent = regAll;
+
+        const activeInp = document.activeElement && inlineOnlineBody.contains(document.activeElement);
+        const onlineUsersList = [];
+        const dayVisitorsCount = state.presenceDocs.length;
+        state.presenceDocs.forEach(d => {
+          if (d && d.lastSeen && (now - d.lastSeen) <= 90 * 1000) onlineUsersList.push(d);
+        });
+        if (onlineUsersList.length === 0) {
+          onlineUsersList.push({
+            user: getLoginName(currentUser) || 'lordman',
+            path: '/panel',
+            ip: cachedClientIp || '—',
+            countryCode: cachedClientCountry || '',
+            userAgent: navigator.userAgent || '',
+            lastSeen: now
+          });
+        }
+        onlineUsersList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+        const onlineCount = onlineUsersList.length;
+        wrap.querySelector('#statDayVisitorsVal').textContent = Math.max(dayVisitorsCount, onlineCount);
+        onlineBoxTitle.textContent = 'Онлайн сейчас (' + onlineCount + ')';
+
+        const shouldCollapse = state.userCollapsedChoice !== null ? state.userCollapsedChoice : (onlineCount > 10);
+        onlineBox.classList.toggle('is-collapsed', shouldCollapse);
+        toggleOnlineBoxBtn.textContent = shouldCollapse ? 'Развернуть ▾' : 'Свернуть ▴';
+
+        if (!activeInp) {
+          inlineOnlineBody.innerHTML = '';
+          onlineUsersList.forEach(u => {
+            const tr = document.createElement('tr');
+            const rawUaStr = u.userAgent || '';
+            const rawUa = escapeHtml(rawUaStr || '—');
+            const rawPathStr = u.path || '/';
+            const rawPath = escapeHtml(rawPathStr);
+            const browserOsHtml = renderBrowserOsHtml(rawUaStr);
+            const ipHtml = renderIpWithFlagHtml(u.ip, u.countryCode);
+            const loginKey = String(u.user || '').toLowerCase();
+            const regTs = (loginKey && loginKey !== 'гость') ? userRegDateMap[loginKey] : 0;
+            const regStr = (loginKey === 'гость' || !loginKey) ? 'Гость' : (regTs ? formatRuDate(regTs) : '—');
+            tr.innerHTML = '<td><b>' + escapeHtml(u.user || 'Гость') + '</b></td><td title="' + rawPath + '"><div class="path-cell-wrap"><span class="path-short-txt" title="' + rawPath + '">' + rawPath + '</span><button type="button" class="path-copy-btn" title="Скопировать ссылку вкладки">' + COPY_ICON_SVG + '</button></div></td><td>' + ipHtml + '</td><td title="' + rawUa + '">' + browserOsHtml + '</td><td class="ua-cell" title="' + rawUa + '"><input type="text" readonly class="ua-raw-input" value="' + rawUa + '" title="' + rawUa + '"></td><td>' + regStr + '</td><td>' + formatRuDate(u.lastSeen) + '</td>';
+            tr.querySelector('.path-copy-btn')?.addEventListener('click', () => {
+              navigator.clipboard?.writeText(rawPathStr);
+              showToast('Вкладка скопирована');
+            });
+            const uaInp = tr.querySelector('.ua-raw-input');
+            if (uaInp) uaInp.addEventListener('click', () => uaInp.select());
+            inlineOnlineBody.appendChild(tr);
+          });
+        }
+
+        if (!snowToggle.disabled) snowToggle.checked = Boolean(state.cfg.snowButtonEnabled);
+        if (!disableRegToggle.disabled) disableRegToggle.checked = Boolean(state.cfg.disableRegistration);
+        if (!disablePubToggle.disabled) disablePubToggle.checked = Boolean(state.cfg.disableNewPosts);
+
+        const allBans = [...state.bannedUsers, ...state.bannedIps, ...state.bannedUas]
+          .filter(b => isBanStillActive(b))
+          .sort((a, b) => (b.bannedAt || 0) - (a.bannedAt || 0));
+
+        bansSectionTitle.textContent = 'Забаненные аккаунты и IP (' + allBans.length + ')';
+        if (allBans.length === 0) {
+          bansContainer.innerHTML = '<div style="font-size:13px; color:var(--muted);">Список блокировок пуст.</div>';
+        } else {
+          const ul = document.createElement('ul');
+          ul.className = 'ban-list';
+          allBans.forEach(b => {
+            const li = document.createElement('li');
+            li.className = 'ban-item';
+            let labelHtml = b.type === 'user'
+              ? 'Аккаунт: ' + escapeHtml(b.login || b.docId)
+              : (b.type === 'ip' ? 'IP-адрес: ' + renderIpWithFlagHtml(b.ip || b.docId, b.countryCode) : 'User-Agent: <span style="font-family:monospace; font-size:11.5px;">' + escapeHtml(b.userAgent || b.docId) + '</span>');
+            const reasonText = b.reason ? ' • Причина: ' + escapeHtml(b.reason) : '';
+            const expText = b.expiresAt ? ' • До: ' + formatRuDate(b.expiresAt) : ' • Навсегда';
+            li.innerHTML = '<div><div class="ban-title">' + labelHtml + '</div><div class="ban-meta">Забанен: ' + formatRuDate(b.bannedAt) + expText + reasonText + '</div></div><button type="button" class="mini-btn unban-btn">Разбанить</button>';
+            li.querySelector('.unban-btn').addEventListener('click', async e => {
+              const btn = e.target;
+              btn.disabled = true;
+              try {
+                const col = b.type === 'user' ? 'banned_users' : (b.type === 'ip' ? 'banned_ips' : 'banned_uas');
+                await db.collection(col).doc(b.docId).delete();
+                showToast('Блокировка снята');
+              } catch (err) {
+                alert('Ошибка разбана: ' + err.message);
+                btn.disabled = false;
+              }
+            });
+            ul.appendChild(li);
+          });
+          bansContainer.innerHTML = '';
+          bansContainer.appendChild(ul);
+        }
+      }
+
+      adminPanelUnsubs.push(
+        db.collection('settings').doc('global').onSnapshot(doc => { state.cfg = doc.exists ? doc.data() : {}; renderLivePanel(); }, err => setStatus('Ошибка подписки: ' + err.message, 'error')),
+        db.collection('presence').where('day', '==', todayKey).onSnapshot(snap => { state.presenceDocs = snap.docs.map(d => d.data()); renderLivePanel(); }, () => {}),
+        db.collection('users').onSnapshot(snap => { state.userDocs = snap.docs.map(d => d.data()); renderLivePanel(); }, () => {}),
+        db.collection('articles').onSnapshot(snap => { state.articlesDocs = snap.docs.map(d => d.data()); renderLivePanel(); }, () => {}),
+        db.collection('banned_users').onSnapshot(snap => { state.bannedUsers = snap.docs.map(d => ({ type: 'user', docId: d.id, ...d.data() })); renderLivePanel(); }, () => {}),
+        db.collection('banned_ips').onSnapshot(snap => { state.bannedIps = snap.docs.map(d => ({ type: 'ip', docId: d.id, ...d.data() })); renderLivePanel(); }, () => {}),
+        db.collection('banned_uas').onSnapshot(snap => { state.bannedUas = snap.docs.map(d => ({ type: 'ua', docId: d.id, ...d.data() })); renderLivePanel(); }, () => {})
+      );
+
+      adminPanelRefreshTimer = setInterval(renderLivePanel, 15000);
+
+      snowToggle.addEventListener('change', async () => {
+        const enabled = snowToggle.checked;
+        snowToggle.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({ snowButtonEnabled: enabled }, { merge: true });
+          localStorage.setItem('tgtype_snow_btn_enabled', enabled ? '1' : '0');
+          applySnowButtonVisibility(enabled);
+        } catch (err) {
+          snowToggle.checked = !enabled;
+          alert('Ошибка сохранения: ' + err.message);
+        } finally {
+          snowToggle.disabled = false;
+        }
+      });
+
+      disableRegToggle.addEventListener('change', async () => {
+        const val = disableRegToggle.checked;
+        disableRegToggle.disabled = true;
+        try {
+await db.collection('settings').doc('global').set({ disableRegistration: val }, { merge: true });
+          showToast(val ? 'Регистрация новых аккаунтов запрещена' : 'Регистрация снова разрешена', val);
+        } catch (err) {
+          disableRegToggle.checked = !val;
+          alert('Ошибка сохранения: ' + err.message);
+        } finally {
+          disableRegToggle.disabled = false;
+        }
+      });
+
+      disablePubToggle.addEventListener('change', async () => {
+        const val = disablePubToggle.checked;
+        disablePubToggle.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({ disableNewPosts: val }, { merge: true });
+          showToast(val ? 'Публикация новых статей запрещена' : 'Публикация новых статей снова разрешена', val);
+        } catch (err) {
+          disablePubToggle.checked = !val;
+          alert('Ошибка сохранения: ' + err.message);
+        } finally {
+          disablePubToggle.disabled = false;
+        }
+      });
+    }
       metaInfoEl.style.display = 'none';
       toolbarRow.style.display = 'none';
       storyEl.style.display = 'none';
