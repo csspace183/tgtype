@@ -2133,14 +2133,7 @@
       margin-left: 5px;
       vertical-align: middle;
     }
-        .banned-author-tag {
-      color: #d9534f;
-      font-weight: 700;
-    }
-    html.dark .banned-author-tag {
-      color: #ff6b6b;
-    }
-
+    .banned-author-tag {
            .users-dir-box {
       margin-top: 12px;
       border: 1px solid var(--border-light);
@@ -2513,7 +2506,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.8</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.9</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -6970,10 +6963,15 @@
           const loginKey = String(u.user || '').toLowerCase();
           const regTs = (loginKey && loginKey !== 'гость') ? userRegDateMap[loginKey] : 0;
           const regStr = (loginKey === 'гость' || !loginKey) ? 'Гость' : (regTs ? formatRuDate(regTs) : '—');
-
-                    const isSelfAdmin = loginKey === ADMIN_LOGIN;
+          const isSelfAdmin = loginKey === ADMIN_LOGIN;
+          const onlineTargetUid = u.uid || (loginKey && loginKey !== 'гость' ? userUidByLogin[loginKey] : '');
+          const isOnlineUserBanned = !isSelfAdmin && Boolean(
+            (onlineTargetUid && liveState.bannedUsers.some(b => b.docId === onlineTargetUid && isBanStillActive(b))) ||
+            (loginKey && loginKey !== 'гость' && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === loginKey && isBanStillActive(b)))
+          );
           tr.innerHTML = `
-            <td><b>${escapeHtml(u.user || 'Гость')}</b></td>
+            <td><span class="${isOnlineUserBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(u.user || 'Гость')}</b></span></td>
+
             <td title="${rawPath}">
               <div class="path-cell-wrap">
                 <span class="path-short-txt" title="${rawPath}">${rawPath}</span>
@@ -7295,15 +7293,24 @@
             const shotHtml = rep.screenshot && /^data:image\//i.test(rep.screenshot)
               ? `<div style="margin-top:6px;"><img class="report-log-shot" src="${rep.screenshot}" alt="Скриншот" title="Нажмите, чтобы увеличить" style="max-width:180px; max-height:95px; border-radius:6px; border:1px solid var(--border); cursor:zoom-in; display:block;"></div>`
               : '';
-            const senderLow = String(rep.sender || '').trim().toLowerCase();
+                        const senderLow = String(rep.sender || '').trim().toLowerCase();
             const isRepAdmin = senderLow === ADMIN_LOGIN;
+            const repMatchedUser = senderLow && senderLow !== 'гость'
+              ? liveState.userDocs.find(ud => String(ud.login || '').toLowerCase() === senderLow)
+              : null;
+            const repResolvedUid = rep.senderUid || repMatchedUser?.uid || (senderLow && senderLow !== 'гость' ? userUidByLogin[senderLow] : '');
+            const isRepSenderBanned = !isRepAdmin && Boolean(
+              (repResolvedUid && liveState.bannedUsers.some(b => b.docId === repResolvedUid && isBanStillActive(b))) ||
+              (senderLow && senderLow !== 'гость' && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === senderLow && isBanStillActive(b)))
+            );
             const canBanSender = !isRepAdmin && Boolean((senderLow && senderLow !== 'гость') || (rep.ip && rep.ip !== 'не определён'));
 
             li.innerHTML = `
               <span class="log-msg" style="min-width:0; flex:1; word-break:break-word;">
-                <b>${senderLabel}</b>${ipPart} → <a href="/${slugSafe}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">/${slugLabel}</a>: ${reasonLabel}
+                <span class="${isRepSenderBanned ? 'banned-author-tag' : ''}"><b>${senderLabel}</b></span>${ipPart} → <a href="/${slugSafe}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">/${slugLabel}</a>: ${reasonLabel}
                 ${shotHtml}
               </span>
+
               <span style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                 ${isRepAdmin ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : (canBanSender ? '<button type="button" class="online-ban-btn rep-ban-btn" title="Забанить отправителя">Бан ▾</button>' : '')}
                 <span class="log-time">${formatRuDate(rep.at)}</span>
