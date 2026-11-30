@@ -2266,43 +2266,63 @@
       opacity: 1;
       transform: translate(-50%, -50%) scale(1);
     }
-
     .btn-danger {
       position: relative;
       overflow: hidden;
       z-index: 1;
-      background: #d9534f;
-      color: #ffffff;
-      border: none;
-      transition: background-color 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+      background: var(--bg);
+      color: #d9534f;
+      border: 2px solid #d9534f;
+      transition: color 0.25s ease, border-color 0.25s ease, transform 0.12s ease, opacity 0.2s ease;
     }
     .btn-danger::before {
       content: "";
       position: absolute;
       inset: 0;
-      background: #b52b27;
-      transform: scaleX(0);
-      transform-origin: left center;
-      transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      background: #d9534f;
+      opacity: 0;
+      transition: opacity 0.35s ease;
       z-index: -1;
     }
     .btn-danger:hover:not(:disabled):not(.is-deleted) {
-      background: #c9302c;
+      background: #d9534f;
+      color: #ffffff;
     }
     .btn-danger:active:not(:disabled):not(.is-deleted) {
       transform: scale(0.97);
     }
     .btn-danger:disabled:not(.is-deleted) {
-      opacity: 0.52;
-      cursor: not-allowed;
+      opacity: 0.55;
+      cursor: wait;
     }
     .btn-danger.is-deleted {
       opacity: 1 !important;
+      color: #ffffff !important;
+      border-color: #d9534f !important;
       cursor: default;
       letter-spacing: 0.4px;
     }
     .btn-danger.is-deleted::before {
-      transform: scaleX(1);
+      opacity: 1;
+    }
+    #confirmModal {
+      transition: opacity 0.24s ease;
+    }
+    #confirmModal.is-closing {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .container.is-article-deleting {
+      opacity: 0;
+      transform: translateY(6px);
+      transition: opacity 0.32s ease, transform 0.32s ease;
+      pointer-events: none;
+    }
+    .post-item.is-row-deleting {
+      opacity: 0;
+      transform: translateX(8px);
+      transition: opacity 0.26s ease, transform 0.26s ease;
+      pointer-events: none;
     }
 
     .ban-list {
@@ -2410,7 +2430,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.8.7</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.8.8</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -2901,20 +2921,23 @@
         confirmModal.style.display = 'flex';
       });
     }
-
     function closeSiteConfirmModal(ans = false) {
       if (confirmModalOkBtn.classList.contains('is-deleted') && !ans) return;
       clearConfirmTimer();
       confirmOnExecute = null;
-      confirmModal.style.display = 'none';
-      confirmModalOkBtn.classList.remove('is-deleted');
-      confirmModalOkBtn.disabled = false;
-      confirmModalCancelBtn.disabled = false;
-      if (pendingConfirmResolve) {
-        const fn = pendingConfirmResolve;
-        pendingConfirmResolve = null;
-        fn(ans);
-      }
+      confirmModal.classList.add('is-closing');
+      setTimeout(() => {
+        confirmModal.style.display = 'none';
+        confirmModal.classList.remove('is-closing');
+        confirmModalOkBtn.classList.remove('is-deleted');
+        confirmModalOkBtn.disabled = false;
+        confirmModalCancelBtn.disabled = false;
+        if (pendingConfirmResolve) {
+          const fn = pendingConfirmResolve;
+          pendingConfirmResolve = null;
+          fn(ans);
+        }
+      }, 220);
     }
 
     confirmModalOkBtn.addEventListener('click', async () => {
@@ -3116,10 +3139,15 @@
         }
 
       );
-      if (deleted) {
-        window.location.href = '/';
+            if (deleted) {
+        const mainContainer = document.querySelector('.container');
+        if (mainContainer) mainContainer.classList.add('is-article-deleting');
+        setTimeout(() => {
+          window.location.href = '/';
+        }, 280);
       }
     });
+
     const scrollTopBtn = document.getElementById('scrollTopBtn');
 
     scrollTopBtn.addEventListener('click', () => {
@@ -4674,8 +4702,75 @@
         }
         return;
       }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount && sel.isCollapsed) {
+          const range = sel.getRangeAt(0);
+          let curNode = range.startContainer;
+          if (curNode === storyEl) {
+            curNode = storyEl.childNodes[range.startOffset] || storyEl.childNodes[range.startOffset - 1] || null;
+          }
+          let topBlock = curNode && curNode !== storyEl ? curNode : null;
+          while (topBlock && topBlock.parentNode !== storyEl) {
+            topBlock = topBlock.parentNode;
+          }
+          const isNonEditableBlock = el => el && el.nodeType === 1 && (
+            el.classList.contains('tg-code-block') ||
+            el.classList.contains('tg-ymusic-embed') ||
+            el.tagName === 'IMG' ||
+            el.tagName === 'FIGURE'
+          );
+
+          if (e.key === 'ArrowDown' && topBlock) {
+            const nextEl = topBlock.nextElementSibling;
+            if (isNonEditableBlock(nextEl)) {
+              const rect = range.getBoundingClientRect();
+              const blockRect = topBlock.getBoundingClientRect();
+              const onLastLine = !rect.height || (blockRect.bottom - rect.bottom <= 10);
+              if (onLastLine) {
+                e.preventDefault();
+                let targetAfter = nextEl.nextElementSibling;
+                if (!targetAfter || isNonEditableBlock(targetAfter)) {
+                  const p = document.createElement('p');
+                  p.innerHTML = '<br>';
+                  nextEl.after(p);
+                  targetAfter = p;
+                }
+                const newRange = document.createRange();
+                newRange.setStart(targetAfter, 0);
+                newRange.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(newRange);
+                return;
+              }
+            }
+          }
+
+          if (e.key === 'ArrowUp' && topBlock) {
+            const prevEl = topBlock.previousElementSibling;
+            if (isNonEditableBlock(prevEl)) {
+              const rect = range.getBoundingClientRect();
+              const blockRect = topBlock.getBoundingClientRect();
+              const onFirstLine = !rect.height || (rect.top - blockRect.top <= 10);
+              if (onFirstLine) {
+                e.preventDefault();
+                let targetBefore = prevEl.previousElementSibling;
+                if (!targetBefore || isNonEditableBlock(targetBefore)) {
+                  const p = document.createElement('p');
+                  p.innerHTML = '<br>';
+                  storyEl.insertBefore(p, prevEl);
+                  targetBefore = p;
+                }
+                placeCaretAtEnd(targetBefore);
+                return;
+              }
+            }
+          }
+        }
+      }
 
       if (e.key === 'Enter' && !e.shiftKey) {
+
         const sel = window.getSelection();
         const node = sel?.anchorNode;
         const lineEl = node?.nodeType === 3 ? node.parentElement : node;
@@ -7232,16 +7327,19 @@
               );
 
               if (!deleted) return;
+              li.classList.add('is-row-deleting');
+              setTimeout(() => {
+                const idx = posts.indexOf(post);
+                if (idx > -1) posts.splice(idx, 1);
+                if (posts.length === 0) {
+                  searchInput.remove();
+                  ul.remove();
+                  setStatus('Здесь пока пусто — вы ещё ничего не опубликовали.');
+                } else {
+                  renderList(searchInput.value);
+                }
+              }, 240);
 
-              const idx = posts.indexOf(post);
-              if (idx > -1) posts.splice(idx, 1);
-              if (posts.length === 0) {
-                searchInput.remove();
-                ul.remove();
-                setStatus('Здесь пока пусто — вы ещё ничего не опубликовали.');
-              } else {
-                renderList(searchInput.value);
-              }
             });
 
             ul.appendChild(li);
