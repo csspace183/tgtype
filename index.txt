@@ -2512,7 +2512,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.1.4</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.1.5</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -2731,14 +2731,23 @@
     <div class="modal-box" style="max-width:340px;">
       <h3>Пожаловаться</h3>
       <div id="reportModalTarget" style="font-size:12.5px; color:var(--muted); margin-bottom:12px; word-break:break-word;"></div>
-      <form id="reportForm">
-        <input type="text" id="reportReasonInput" maxlength="300" placeholder="Укажите причину (что не так?)">
+           <form id="reportForm">
+        <div style="display:flex; align-items:center; gap:6px; margin-bottom:10px;">
+          <input type="text" id="reportReasonInput" maxlength="300" placeholder="Причина или Ctrl+V для фото" style="margin-bottom:0; flex:1;">
+          <button type="button" id="reportAttachPhotoBtn" title="Прикрепить скриншот или фото" style="width:36px; height:36px; border-radius:6px; border:1px solid var(--border); background:var(--bg); color:var(--text); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; font-size:16px; padding:0;">📷</button>
+          <input type="file" id="reportPhotoFileInput" accept="image/*" style="display:none;">
+        </div>
+        <div id="reportShotPreviewWrap" style="display:none; position:relative; margin-bottom:10px; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--bg);">
+          <img id="reportShotPreviewImg" src="" alt="" style="display:block; width:100%; max-height:140px; object-fit:contain; cursor:zoom-in;">
+          <button type="button" id="removeReportShotBtn" title="Убрать скриншот" style="position:absolute; top:6px; right:6px; width:24px; height:24px; border-radius:50%; border:none; background:rgba(0,0,0,0.7); color:#fff; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center;">✕</button>
+        </div>
         <div id="reportModalErr" style="font-size:12px; color:#d9534f; margin-bottom:8px; min-height:16px;"></div>
         <div class="modal-btns">
           <button type="submit" id="submitReportBtn" class="btn-danger">Отправить</button>
           <button type="button" id="cancelReportModalBtn" class="btn-secondary">Отмена</button>
         </div>
       </form>
+
     </div>
   </div>
 
@@ -3406,11 +3415,54 @@
     const reportModal = document.getElementById('reportModal');
     const reportModalTarget = document.getElementById('reportModalTarget');
     const reportForm = document.getElementById('reportForm');
-    const reportReasonInput = document.getElementById('reportReasonInput');
+        const reportReasonInput = document.getElementById('reportReasonInput');
+    const reportAttachPhotoBtn = document.getElementById('reportAttachPhotoBtn');
+    const reportPhotoFileInput = document.getElementById('reportPhotoFileInput');
+    const reportShotPreviewWrap = document.getElementById('reportShotPreviewWrap');
+    const reportShotPreviewImg = document.getElementById('reportShotPreviewImg');
+    const removeReportShotBtn = document.getElementById('removeReportShotBtn');
     const reportModalErr = document.getElementById('reportModalErr');
     const submitReportBtn = document.getElementById('submitReportBtn');
     const cancelReportModalBtn = document.getElementById('cancelReportModalBtn');
     const viewsBadge = document.getElementById('viewsBadge');
+    let reportScreenshotDataUrl = '';
+
+    function clearReportScreenshot() {
+      reportScreenshotDataUrl = '';
+      if (reportShotPreviewImg) reportShotPreviewImg.src = '';
+      if (reportShotPreviewWrap) reportShotPreviewWrap.style.display = 'none';
+    }
+
+    function attachReportImageFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const MAX_W = 900;
+          let w = img.width;
+          let h = img.height;
+          if (w > MAX_W) {
+            h = Math.round(h * MAX_W / w);
+            w = MAX_W;
+          }
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          reportScreenshotDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          if (reportShotPreviewImg) reportShotPreviewImg.src = reportScreenshotDataUrl;
+          if (reportShotPreviewWrap) reportShotPreviewWrap.style.display = 'block';
+          reportModalErr.textContent = '';
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
     function updateReportButtonVisibility() {
       if (!reportArticleBtn) return;
       const isSystemPage = !currentSlug || ['blog', 'panel', 'changelog'].includes(currentSlug);
@@ -3423,6 +3475,40 @@
       reportModal.style.display = 'none';
       reportReasonInput.value = '';
       reportModalErr.textContent = '';
+      clearReportScreenshot();
+    }
+
+    if (reportAttachPhotoBtn && reportPhotoFileInput) {
+      reportAttachPhotoBtn.addEventListener('click', () => reportPhotoFileInput.click());
+      reportPhotoFileInput.addEventListener('change', e => {
+        const file = e.target.files && e.target.files.item(0);
+        if (file) attachReportImageFile(file);
+        reportPhotoFileInput.value = '';
+      });
+    }
+    if (removeReportShotBtn) {
+      removeReportShotBtn.addEventListener('click', clearReportScreenshot);
+    }
+    if (reportShotPreviewImg) {
+      reportShotPreviewImg.addEventListener('click', () => {
+        if (!reportScreenshotDataUrl) return;
+        lightboxImg.src = reportScreenshotDataUrl;
+        lightboxOverlay.classList.add('open');
+      });
+    }
+
+    if (reportModal) {
+      reportModal.addEventListener('paste', e => {
+        const cd = e.clipboardData || window.clipboardData;
+        const items = cd ? cd.items : [];
+        for (const item of items) {
+          if (item.kind === 'file' && item.type.indexOf('image') === 0) {
+            e.preventDefault();
+            attachReportImageFile(item.getAsFile());
+            return;
+          }
+        }
+      });
     }
 
     if (reportArticleBtn) {
@@ -3437,6 +3523,7 @@
         reportModalTarget.innerHTML = `Страница: <b>«${escapeHtml(cleanTitle)}»</b> (/${escapeHtml(currentSlug)})`;
         reportReasonInput.value = '';
         reportModalErr.textContent = '';
+        clearReportScreenshot();
         reportModal.style.display = 'flex';
         setTimeout(() => reportReasonInput.focus(), 30);
       });
@@ -3454,8 +3541,8 @@
         e.preventDefault();
         if (!db || !currentSlug) return;
         const reason = reportReasonInput.value.trim();
-        if (reason.length < 3) {
-          reportModalErr.textContent = 'Опишите причину (минимум 3 символа).';
+        if (reason.length < 3 && !reportScreenshotDataUrl) {
+          reportModalErr.textContent = 'Укажите причину (минимум 3 символа) или вставьте скриншот.';
           return;
         }
         reportModalErr.textContent = '';
@@ -3464,14 +3551,18 @@
           const net = await getClientNetworkInfo();
           const sender = currentUser ? getLoginName(currentUser) : 'Гость';
           const cleanTitle = titleEl.innerText.trim() || currentSlug;
-          await db.collection('reports').add({
+          const reportDoc = {
             slug: currentSlug,
             title: cleanTitle,
-            reason: reason,
+            reason: reason || 'Скриншот без текста',
             sender: sender,
             ip: net.ip || 'не определён',
             at: Date.now()
-          });
+          };
+          if (reportScreenshotDataUrl) {
+            reportDoc.screenshot = reportScreenshotDataUrl;
+          }
+          await db.collection('reports').add(reportDoc);
           localStorage.setItem('tgtype_reported_' + currentSlug, '1');
           closeReportModal();
           showToast('Жалоба отправлена администратору');
@@ -7117,9 +7208,7 @@
                 if (!disablePubToggle.disabled) disablePubToggle.checked = Boolean(liveState.cfg.disableNewPosts);
         if (!showBuildAllToggle.disabled) showBuildAllToggle.checked = Boolean(liveState.cfg.showBuildForAll);
         if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
-
-
-                // 4.2. Жалобы на публикации (всегда развёрнуто, новые сверху)
+        // 4.2. Жалобы на публикации (всегда развёрнуто, новые сверху)
         const sortedReports = [...liveState.reports].sort((a, b) => (b.at || 0) - (a.at || 0));
         reportsSectionTitle.textContent = sortedReports.length > 0 ? `Жалобы на публикации (${sortedReports.length})` : 'Жалобы на публикации';
         clearReportsBtn.style.display = sortedReports.length > 0 ? 'inline-block' : 'none';
@@ -7137,12 +7226,23 @@
             const senderLabel = escapeHtml(rep.sender || 'Гость');
             const ipPart = rep.ip && rep.ip !== 'не определён' ? ` • IP: ${escapeHtml(rep.ip)}` : '';
             const reasonLabel = escapeHtml(rep.reason || 'Без причины');
+            const shotHtml = rep.screenshot && /^data:image\//i.test(rep.screenshot)
+              ? `<div style="margin-top:6px;"><img class="report-log-shot" src="${rep.screenshot}" alt="Скриншот" title="Нажмите, чтобы увеличить" style="max-width:180px; max-height:95px; border-radius:6px; border:1px solid var(--border); cursor:zoom-in; display:block;"></div>`
+              : '';
             li.innerHTML = `
               <span class="log-msg">
                 <b>${senderLabel}</b>${ipPart} → <a href="/${slugSafe}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">/${slugLabel}</a>: ${reasonLabel}
+                ${shotHtml}
               </span>
               <span class="log-time">${formatRuDate(rep.at)}</span>
             `;
+            const shotImg = li.querySelector('.report-log-shot');
+            if (shotImg) {
+              shotImg.addEventListener('click', () => {
+                lightboxImg.src = shotImg.src;
+                lightboxOverlay.classList.add('open');
+              });
+            }
             ulReports.appendChild(li);
           });
           reportsContainer.innerHTML = '';
