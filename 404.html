@@ -2303,7 +2303,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                   <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.7.8</a>
+                   <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.7.9</a>
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -4195,24 +4195,8 @@
       const el = node?.nodeType === 3 ? node.parentElement : node;
       return el?.closest('blockquote, h3');
     }
-    function ensureLeadingParagraphBeforeMedia() {
-      if (isViewMode || storyEl.contentEditable !== 'true') return;
-      const firstNode = Array.from(storyEl.childNodes).find(n =>
-        n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0)
-      );
-      if (!firstNode || firstNode.nodeType !== Node.ELEMENT_NODE) return;
-      const tag = firstNode.tagName;
-      const isLeadingMedia =
-        tag === 'FIGURE' ||
-        tag === 'IMG' ||
-        firstNode.classList.contains('tg-ymusic-embed') ||
-        firstNode.classList.contains('tg-code-block') ||
-        Boolean(firstNode.querySelector && firstNode.querySelector('img, iframe') && firstNode.innerText.trim() === '');
-      if (isLeadingMedia) {
-        const p = document.createElement('p');
-        p.appendChild(document.createElement('br'));
-        storyEl.insertBefore(p, firstNode);
-      }
+      function ensureLeadingParagraphBeforeMedia() {
+      // Не создаём пустой отступ автоматически — строка появится только при клике выше первой картинки
     }
 
     function linkifyTextWithUrls(rawText) {
@@ -4350,9 +4334,27 @@
       updatePublishState();
       saveDraftToLocal();
     }
-
     // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
     storyEl.addEventListener('click', e => {
+      if (!isViewMode && e.target === storyEl) {
+        const firstMedia = storyEl.firstElementChild;
+        if (firstMedia && (firstMedia.tagName === 'IMG' || firstMedia.tagName === 'FIGURE' || firstMedia.classList.contains('tg-ymusic-embed') || firstMedia.classList.contains('tg-code-block'))) {
+          const rect = firstMedia.getBoundingClientRect();
+          if (e.clientY < rect.top) {
+            const p = document.createElement('p');
+            p.appendChild(document.createElement('br'));
+            storyEl.insertBefore(p, firstMedia);
+            const range = document.createRange();
+            range.setStart(p, 0);
+            range.collapse(true);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            return;
+          }
+        }
+      }
+
       const clickedImg = e.target.closest('img');
       if (clickedImg && storyEl.contains(clickedImg) && isViewMode) {
         e.preventDefault();
