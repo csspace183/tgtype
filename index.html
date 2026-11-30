@@ -2512,7 +2512,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.1.5</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.1.6</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -3510,15 +3510,9 @@
         }
       });
     }
-
-    if (reportArticleBtn) {
+        if (reportArticleBtn) {
       reportArticleBtn.addEventListener('click', () => {
         if (!currentSlug || !isViewMode) return;
-        const sentKey = 'tgtype_reported_' + currentSlug;
-        if (localStorage.getItem(sentKey)) {
-          showToast('Вы уже отправляли жалобу на эту страницу');
-          return;
-        }
         const cleanTitle = titleEl.innerText.trim() || currentSlug;
         reportModalTarget.innerHTML = `Страница: <b>«${escapeHtml(cleanTitle)}»</b> (/${escapeHtml(currentSlug)})`;
         reportReasonInput.value = '';
@@ -3562,10 +3556,17 @@
           if (reportScreenshotDataUrl) {
             reportDoc.screenshot = reportScreenshotDataUrl;
           }
+                    const lastReportAt = Number(localStorage.getItem('tgtype_last_report_at') || 0);
+          if (!isAdmin(currentUser) && Date.now() - lastReportAt < 10000) {
+            reportModalErr.textContent = 'Подождите несколько секунд перед повторной отправкой.';
+            submitReportBtn.disabled = false;
+            return;
+          }
           await db.collection('reports').add(reportDoc);
-          localStorage.setItem('tgtype_reported_' + currentSlug, '1');
+          localStorage.setItem('tgtype_last_report_at', String(Date.now()));
           closeReportModal();
           showToast('Жалоба отправлена администратору');
+
         } catch (err) {
           reportModalErr.textContent = 'Ошибка отправки: ' + err.message;
         } finally {
