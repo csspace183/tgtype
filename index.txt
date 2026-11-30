@@ -2457,7 +2457,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.7</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.8</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4899,28 +4899,38 @@
             }
           }
         }
+        // Снизу вверх: стрелка ↑ или ← после блока code / плеера (включая случай, когда плеер первый в статье)
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          let prevCandidate = null;
+          let canJumpUp = false;
 
-        // Снизу вверх: стрелка ↑ или ← после блока code / плеера (как на скрине с YouTube!)
-        if ((e.key === 'ArrowUp' || e.key === 'ArrowLeft') && topNode && !isSpecialBlock(topNode)) {
-          let prev = topNode.previousSibling;
-          while (prev && ((prev.nodeType === 3 && !prev.textContent.trim()) || prev.tagName === 'BR' || (prev.classList && prev.classList.contains('tg-edge-anchor')))) {
-            prev = prev.previousSibling;
-          }
-          if (isEdgeTargetBlock(prev)) {
+          if (range.startContainer === storyEl) {
+            prevCandidate = storyEl.childNodes[range.startOffset - 1] || null;
+            while (prevCandidate && ((prevCandidate.nodeType === 3 && !prevCandidate.textContent.trim()) || prevCandidate.tagName === 'BR' || (prevCandidate.classList && prevCandidate.classList.contains('tg-edge-anchor')))) {
+              prevCandidate = prevCandidate.previousSibling;
+            }
+            canJumpUp = true;
+          } else if (topNode && !isSpecialBlock(topNode)) {
+            prevCandidate = topNode.previousSibling;
+            while (prevCandidate && ((prevCandidate.nodeType === 3 && !prevCandidate.textContent.trim()) || prevCandidate.tagName === 'BR' || (prevCandidate.classList && prevCandidate.classList.contains('tg-edge-anchor')))) {
+              prevCandidate = prevCandidate.previousSibling;
+            }
             const isEmptyLine = topNode.tagName === 'BR' || !(topNode.textContent || '').trim();
             const rect = range.getBoundingClientRect();
             const nodeRect = topNode.nodeType === 1 ? topNode.getBoundingClientRect() : rect;
-            const isFirstLine = isEmptyLine || !rect.height || !nodeRect.height || (rect.top - nodeRect.top <= 16);
-            const atStartOfText = e.key === 'ArrowUp'
+            const isFirstLine = isEmptyLine || !rect.height || !nodeRect.height || (rect.top - nodeRect.top <= 18);
+            canJumpUp = e.key === 'ArrowUp'
               ? isFirstLine
               : (isEmptyLine || range.startOffset === 0);
-            if (atStartOfText) {
-              e.preventDefault();
-              placeCaretAtBlockEdge(prev);
-              return;
-            }
+          }
+
+          if (canJumpUp && isEdgeTargetBlock(prevCandidate)) {
+            e.preventDefault();
+            placeCaretAtBlockEdge(prevCandidate);
+            return;
           }
         }
+
       }
 
       if (e.key === 'Enter' && !e.shiftKey) {
