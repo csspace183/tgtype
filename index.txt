@@ -2469,7 +2469,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.7</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.8</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4150,14 +4150,83 @@
           saveDraftToLocal();
           return;
         }
-        storyEl.focus();
+               storyEl.focus();
+        const selBeforeColor = window.getSelection();
+        let savedCaret = null;
+        let lineRangeToColor = null;
+
+        if (selBeforeColor && selBeforeColor.rangeCount && selBeforeColor.isCollapsed) {
+          const curR = selBeforeColor.getRangeAt(0);
+          if (storyEl.contains(curR.startContainer)) {
+            savedCaret = { node: curR.startContainer, offset: curR.startOffset };
+            const startEl = curR.startContainer.nodeType === 3 ? curR.startContainer.parentElement : curR.startContainer;
+            let lineWrap = startEl?.closest('p, div, h3, blockquote, li');
+            if (!lineWrap || !storyEl.contains(lineWrap)) lineWrap = storyEl;
+
+            const isLineBreakBoundary = n => n && n.nodeType === 1 && (
+              n.tagName === 'BR' ||
+              ['P', 'DIV', 'H3', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'HR'].includes(n.tagName) ||
+              n.classList.contains('tg-code-block') ||
+              n.classList.contains('tg-ymusic-embed')
+            );
+
+            let topNode = curR.startContainer === lineWrap
+              ? (lineWrap.childNodes[curR.startOffset] || lineWrap.childNodes[curR.startOffset - 1] || null)
+              : curR.startContainer;
+            while (topNode && topNode.parentNode !== lineWrap) {
+              topNode = topNode.parentNode;
+            }
+
+            if (topNode && !isLineBreakBoundary(topNode)) {
+              let firstNode = topNode;
+              while (firstNode.previousSibling && !isLineBreakBoundary(firstNode.previousSibling)) {
+                firstNode = firstNode.previousSibling;
+              }
+              let lastNode = topNode;
+              while (lastNode.nextSibling && !isLineBreakBoundary(lastNode.nextSibling)) {
+                lastNode = lastNode.nextSibling;
+              }
+              lineRangeToColor = document.createRange();
+              lineRangeToColor.setStartBefore(firstNode);
+              lineRangeToColor.setEndAfter(lastNode);
+              if (lineRangeToColor.toString().trim().length > 0) {
+                selBeforeColor.removeAllRanges();
+                selBeforeColor.addRange(lineRangeToColor);
+              } else {
+                lineRangeToColor = null;
+              }
+            }
+          }
+        }
+
         document.execCommand('styleWithCSS', false, true);
         document.execCommand('foreColor', false, color);
         document.execCommand('styleWithCSS', false, false);
+
         const sel = window.getSelection();
-        const anchor = sel?.anchorNode?.parentElement?.closest('a') || sel?.focusNode?.parentElement?.closest('a');
-        if (anchor && storyEl.contains(anchor)) {
-          anchor.style.color = color === '#222222' ? '' : color;
+        if (lineRangeToColor && sel && sel.rangeCount) {
+          const coloredFrag = sel.getRangeAt(0).cloneContents();
+          if (coloredFrag.querySelector('a')) {
+            const r = sel.getRangeAt(0);
+            const common = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
+            common?.querySelectorAll('a').forEach(a => {
+              if (r.intersectsNode(a)) a.style.color = color === '#222222' ? '' : color;
+            });
+          }
+          if (savedCaret) {
+            try {
+              const restoreR = document.createRange();
+              restoreR.setStart(savedCaret.node, savedCaret.offset);
+              restoreR.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(restoreR);
+            } catch (e) {}
+          }
+        } else {
+          const anchor = sel?.anchorNode?.parentElement?.closest('a') || sel?.focusNode?.parentElement?.closest('a');
+          if (anchor && storyEl.contains(anchor)) {
+            anchor.style.color = color === '#222222' ? '' : color;
+          }
         }
 
         colorBar.style.backgroundColor = 'transparent';
