@@ -298,13 +298,34 @@
       pointer-events: none;
       transition: opacity 0.25s ease, transform 0.25s ease;
     }
-
     .publish-group {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 8px;
       flex-shrink: 0;
     }
+    #title.is-title-error:empty:before {
+      color: #d9534f;
+    }
+    .title-error-hint {
+      position: absolute;
+      top: calc(100% + 5px);
+      right: 0;
+      font-size: 12px;
+      font-weight: 500;
+      color: #d9534f;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-2px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    .title-error-hint.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
     .cancel-edit-btn {
       display: none;
       border-radius: 20px;
@@ -2282,7 +2303,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                   <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.7.3ф</a>
+                   <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.7.6</a>
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -2386,9 +2407,11 @@
             <button id="deleteArticleBtn" class="delete-article-btn" type="button" title="Удалить публикацию">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
             </button>
-            <button id="cancelEditBtn" class="cancel-edit-btn" type="button" title="Закрыть режим редактирования">ЗАКРЫТЬ</button>
-          </div>
+                      <button id="cancelEditBtn" class="cancel-edit-btn" type="button" title="Закрыть режим редактирования">ЗАКРЫТЬ</button>
+          <div id="titleErrorHint" class="title-error-hint">Введите заголовок</div>
         </div>
+      </div>
+
       </div>
     </div>
 
@@ -3429,12 +3452,19 @@
       titleSideLabel.classList.toggle('visible', hasText && canEdit);
     }
     updateTitleSideLabel();
+    const titleErrorHint = document.getElementById('titleErrorHint');
+    function clearTitleError() {
+      titleEl.classList.remove('is-title-error');
+      if (titleErrorHint) titleErrorHint.classList.remove('show');
+    }
 
     titleEl.addEventListener('input', () => {
+      if (titleEl.innerText.trim().length > 0) clearTitleError();
       updateTitleSideLabel();
       updatePublishState();
       saveDraftToLocal();
     });
+
     metaInfoEl.addEventListener('input', updatePublishState);
     function formatRuDate(timestamp) {
       if (!timestamp) return '—';
@@ -7230,10 +7260,14 @@
 
       if (!hasUnsavedChanges()) return;
 const titleText = titleEl.innerText.trim();
-      if (!titleText) {
-        alert('Введите заголовок!');
+            if (!titleText) {
+        titleEl.classList.add('is-title-error');
+        if (titleErrorHint) titleErrorHint.classList.add('show');
+        titleEl.focus();
         return;
       }
+      clearTitleError();
+
       if (!isAdmin(currentUser)) {
         const rawPayloadSize = (titleEl.innerHTML.length + storyEl.innerHTML.length) * 2;
         if (rawPayloadSize > 750 * 1024) {
