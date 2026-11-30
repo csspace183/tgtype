@@ -2457,7 +2457,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.2</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.3</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4652,7 +4652,6 @@
         lightboxOverlay.classList.add('open');
         return;
       }
-
       // Быстрый вход в режим редактирования по 1 клику в текст своей статьи
       if (isViewMode && currentSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
         const canEditHere = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
@@ -4660,32 +4659,8 @@
         const isJustClick = !selCheck || selCheck.isCollapsed;
         const isInteractiveTarget = e.target.closest('a, button, iframe, .tg-code-head, .tg-code-foot, .tg-ymusic-embed');
         if (canEditHere && isJustClick && !isInteractiveTarget) {
-          const clickX = e.clientX;
-          const clickY = e.clientY;
-          actionBtn.click();
-          setTimeout(() => {
-            if (!isViewMode) {
-              storyEl.focus();
-              try {
-                let caretRange = null;
-                if (document.caretRangeFromPoint) {
-                  caretRange = document.caretRangeFromPoint(clickX, clickY);
-                } else if (document.caretPositionFromPoint) {
-                  const pos = document.caretPositionFromPoint(clickX, clickY);
-                  if (pos) {
-                    caretRange = document.createRange();
-                    caretRange.setStart(pos.offsetNode, pos.offset);
-                    caretRange.collapse(true);
-                  }
-                }
-                if (caretRange && storyEl.contains(caretRange.startContainer)) {
-                  const s = window.getSelection();
-                  s.removeAllRanges();
-                  s.addRange(caretRange);
-                }
-              } catch (err) {}
-            }
-          }, 50);
+          e.preventDefault();
+          enterEditMode({ x: e.clientX, y: e.clientY });
           return;
         }
       }
@@ -7836,7 +7811,96 @@
       return text.toLowerCase().split('').map(c => map[c] || c).join('')
         .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'post-' + Date.now();
     }
+        async function enterEditMode(clickPoint = null) {
+      if (!isViewMode || !db || !currentUser) return;
+      if (actionBtn.classList.contains('is-saved') || actionBtn.classList.contains('is-saving')) return;
+
+      const savedScrollY = window.scrollY;
+      const storyTopBefore = storyEl.getBoundingClientRect().top;
+      actionBtn.blur();
+      isViewMode = false;
+      const inMiddle = savedScrollY > 95;
+
+      if (!inMiddle) {
+        toolbarRow.classList.add('is-collapsing');
+        cancelEditBtn.classList.add('is-hiding');
+        titleSideLabel.classList.add('is-hiding');
+        storyEl.classList.add('is-hiding-code-del');
+      }
+
+      setEditable(true, inMiddle);
+      setActionBtnText('ОПУБЛИКОВАТЬ');
+      captureInitialSnapshot();
+
+      if (inMiddle) {
+        const storyTopAfter = storyEl.getBoundingClientRect().top;
+        const diff = storyTopAfter - storyTopBefore;
+        if (Math.abs(diff) > 0.5) {
+          window.scrollBy({ top: diff, behavior: 'instant' });
+        }
+      } else {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            toolbarRow.classList.remove('is-collapsing');
+            cancelEditBtn.classList.remove('is-hiding');
+            titleSideLabel.classList.remove('is-hiding');
+            storyEl.classList.remove('is-hiding-code-del');
+          });
+        });
+      }
+
+      if (clickPoint) {
+        storyEl.focus();
+        try {
+          let caretRange = null;
+          if (document.caretRangeFromPoint) {
+            caretRange = document.caretRangeFromPoint(clickPoint.x, clickPoint.y);
+          } else if (document.caretPositionFromPoint) {
+            const pos = document.caretPositionFromPoint(clickPoint.x, clickPoint.y);
+            if (pos) {
+              caretRange = document.createRange();
+              caretRange.setStart(pos.offsetNode, pos.offset);
+              caretRange.collapse(true);
+            }
+          }
+          if (caretRange && storyEl.contains(caretRange.startContainer)) {
+            const s = window.getSelection();
+            s.removeAllRanges();
+            s.addRange(caretRange);
+          }
+        } catch (err) {}
+      }
+
+      if (currentSlug && !hasUnsavedChanges()) {
+        try {
+          const freshSnap = await db.collection('articles').doc(currentSlug).get();
+          if (freshSnap.exists && !isViewMode && !hasUnsavedChanges()) {
+            const fresh = freshSnap.data();
+            const freshTs = Number(fresh.updatedAt) || 0;
+            if (freshTs > currentArticleUpdatedAt) {
+              titleEl.innerHTML = fresh.title || '';
+              storyEl.innerHTML = fresh.story || '';
+              refreshAllCodeBlocks(false);
+              syncCodeEditableState();
+              currentArticleUpdatedAt = freshTs;
+              if (fresh.customMeta !== undefined) {
+                metaInfoEl.textContent = fresh.customMeta;
+              } else {
+                const rawAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
+                renderMeta(rawAuthor, freshTs);
+              }
+              document.title = titleEl.innerText || 'tgtype';
+              captureInitialSnapshot();
+              setStatus('Загружена более новая версия статьи из другой вкладки.', 'ok');
+              setTimeout(() => setStatus(''), 3000);
+            }
+          }
+        } catch (e) {}
+      }
+    }
+
     actionBtn.addEventListener('click', async () => {
+
       if (!db || !auth) return;
       if (actionBtn.classList.contains('is-saved')) return;
       if (!currentUser) {
@@ -7846,72 +7910,11 @@
         loginInput.focus();
         return;
       }
-
       if (isViewMode) {
-        if (currentSlug) {
-          actionBtn.disabled = true;
-          try {
-            const freshSnap = await db.collection('articles').doc(currentSlug).get();
-            if (freshSnap.exists) {
-              const fresh = freshSnap.data();
-              const freshTs = Number(fresh.updatedAt) || 0;
-              if (freshTs > currentArticleUpdatedAt) {
-                titleEl.innerHTML = fresh.title || '';
-                storyEl.innerHTML = fresh.story || '';
-                refreshAllCodeBlocks(true);
-                syncCodeEditableState();
-                currentArticleUpdatedAt = freshTs;
-                if (fresh.customMeta !== undefined) {
-                  metaInfoEl.textContent = fresh.customMeta;
-                } else {
-                  const rawAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
-                  renderMeta(rawAuthor, freshTs);
-                }
-                document.title = titleEl.innerText || 'tgtype';
-                setStatus('Загружена более новая версия статьи из другой вкладки.', 'ok');
-                setTimeout(() => setStatus(''), 3000);
-              }
-            }
-          } catch (e) {}
-          actionBtn.disabled = false;
-        }
-
-        const savedScrollY = window.scrollY;
-        const storyTopBefore = storyEl.getBoundingClientRect().top;
-        actionBtn.blur();
-        isViewMode = false;
-        const inMiddle = savedScrollY > 95;
-        if (!inMiddle) {
-          toolbarRow.classList.add('is-collapsing');
-          cancelEditBtn.classList.add('is-hiding');
-          titleSideLabel.classList.add('is-hiding');
-          storyEl.classList.add('is-hiding-code-del');
-        }
-        setEditable(true, inMiddle);
-        setActionBtnText('ОПУБЛИКОВАТЬ');
-        captureInitialSnapshot();
-        if (inMiddle) {
-          const storyTopAfter = storyEl.getBoundingClientRect().top;
-          const diff = storyTopAfter - storyTopBefore;
-          if (Math.abs(diff) > 0.5) {
-            window.scrollBy({ top: diff, behavior: 'instant' });
-          }
-        }
-
-        if (!inMiddle) {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              toolbarRow.classList.remove('is-collapsing');
-              cancelEditBtn.classList.remove('is-hiding');
-              titleSideLabel.classList.remove('is-hiding');
-              storyEl.classList.remove('is-hiding-code-del');
-            });
-          });
-        }
+        await enterEditMode();
         return;
       }
 
-      if (!hasUnsavedChanges()) return;
 const titleText = titleEl.innerText.trim();
                  if (!titleText) {
         clearTitleError();
