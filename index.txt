@@ -2303,7 +2303,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                   <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.7.8</a>
+                   <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.8.0</a>
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -4195,8 +4195,71 @@
       const el = node?.nodeType === 3 ? node.parentElement : node;
       return el?.closest('blockquote, h3');
     }
+      function ensureLeadingParagraphBeforeMedia() {
+      // Не создаём пустой отступ автоматически — строка появится только при клике выше первой картинки
+    }
+
+    function linkifyTextWithUrls(rawText) {
+      const urlRe = /(https?:\/\/[^\s<>"'()]+[^\s<>"'().,;:!?])/gi;
+      const frag = document.createDocumentFragment();
+      let lastIdx = 0;
+      let match;
+      while ((match = urlRe.exec(rawText)) !== null) {
+        if (match.index > lastIdx) {
+          frag.appendChild(document.createTextNode(rawText.slice(lastIdx, match.index)));
+        }
+        const url = match[0];
+        const a = document.createElement('a');
+        a.href = url;
+        a.textContent = url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        frag.appendChild(a);
+        lastIdx = match.index + url.length;
+      }
+      if (lastIdx < rawText.length) {
+        frag.appendChild(document.createTextNode(rawText.slice(lastIdx)));
+      }
+      return frag;
+    }
+
+    function autoLinkifyTrailingWordInEditor() {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+      const range = sel.getRangeAt(0);
+      const node = range.startContainer;
+      if (node.nodeType !== Node.TEXT_NODE) return;
+      if (node.parentElement && node.parentElement.closest('a, .tg-code-block, code, pre')) return;
+      const textBefore = node.textContent.slice(0, range.startOffset);
+      const m = textBefore.match(/(https?:\/\/[^\s<>"'()]+[^\s<>"'().,;:!?])([\s\u00A0])$/);
+      if (!m) return;
+      const url = m[1];
+      const spaceChar = m[2];
+      const urlStart = textBefore.length - url.length - spaceChar.length;
+      const afterText = node.textContent.slice(range.startOffset);
+      const beforePart = textBefore.slice(0, urlStart);
+
+      const parent = node.parentNode;
+      if (beforePart) parent.insertBefore(document.createTextNode(beforePart), node);
+      const a = document.createElement('a');
+      a.href = url;
+      a.textContent = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      parent.insertBefore(a, node);
+      const trailingNode = document.createTextNode(spaceChar + afterText);
+      parent.insertBefore(trailingNode, node);
+      parent.removeChild(node);
+
+      const nextRange = document.createRange();
+      nextRange.setStart(trailingNode, spaceChar.length);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+    }
 
     function exitHeadingOrQuote() {
+
       document.execCommand('insertParagraph', false, null);
       document.execCommand('formatBlock', false, 'P');
       if (document.queryCommandState('bold')) {
@@ -4271,9 +4334,27 @@
       updatePublishState();
       saveDraftToLocal();
     }
-
     // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
     storyEl.addEventListener('click', e => {
+      if (!isViewMode && e.target === storyEl) {
+        const firstMedia = storyEl.firstElementChild;
+        if (firstMedia && (firstMedia.tagName === 'IMG' || firstMedia.tagName === 'FIGURE' || firstMedia.classList.contains('tg-ymusic-embed') || firstMedia.classList.contains('tg-code-block'))) {
+          const rect = firstMedia.getBoundingClientRect();
+          if (e.clientY < rect.top) {
+            const p = document.createElement('p');
+            p.appendChild(document.createElement('br'));
+            storyEl.insertBefore(p, firstMedia);
+            const range = document.createRange();
+            range.setStart(p, 0);
+            range.collapse(true);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            return;
+          }
+        }
+      }
+
       const clickedImg = e.target.closest('img');
       if (clickedImg && storyEl.contains(clickedImg) && isViewMode) {
         e.preventDefault();
@@ -4449,8 +4530,11 @@
         saveDraftToLocal();
         return;
       }
+      autoLinkifyTrailingWordInEditor();
+      ensureLeadingParagraphBeforeMedia();
 
       if (resetAfterBlockBreak) {
+
         resetAfterBlockBreak = false;
 
         const sel = window.getSelection();
@@ -4655,13 +4739,36 @@
           return;
         }
       }
-
       if (text) {
-        document.execCommand('insertText', false, text);
+        const cleanText = text.replace(/\r\n/g, '\n');
+        if (/https?:\/\/[^\s<>"'()]+/i.test(cleanText)) {
+          const sel = window.getSelection();
+          if (sel && sel.rangeCount) {
+            const range = sel.getRangeAt(0);
+            range.deleteContents();
+            const lines = cleanText.split('\n');
+            lines.forEach((line, idx) => {
+              if (idx > 0) range.insertNode(document.createElement('br'));
+              const frag = linkifyTextWithUrls(line);
+              const last = frag.lastChild;
+              range.insertNode(frag);
+              if (last) {
+                range.setStartAfter(last);
+                range.collapse(true);
+              }
+            });
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        } else {
+          document.execCommand('insertText', false, text);
+        }
+        ensureLeadingParagraphBeforeMedia();
         updatePublishState();
         saveDraftToLocal();
       }
     });
+
     function compressAndInsertImage(file) {
       if (!file) return;
       const reader = new FileReader();
@@ -4682,12 +4789,13 @@
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-
           const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
           storyEl.focus();
           document.execCommand('insertHTML', false, `<img src="${dataUrl}"><br>`);
+          ensureLeadingParagraphBeforeMedia();
           updatePublishState();
           saveDraftToLocal();
+
         };
         img.src = event.target.result;
       };
@@ -7148,13 +7256,16 @@
           if (Math.abs(diff) > 0.5) {
             window.scrollBy({ top: diff, behavior: 'instant' });
           }
-        } else {
+                } else {
           actionBtn.classList.add('is-fading-in');
           deleteArticleBtn.classList.add('is-fading-in');
           setTimeout(() => {
             actionBtn.classList.remove('is-fading-in');
             deleteArticleBtn.classList.remove('is-fading-in');
           }, 360);
+        }
+        if (!restoreInitial && pendingReloadAfterSave) {
+          window.location.reload();
         }
       }, inMiddleClose ? 110 : 210);
 
@@ -7166,10 +7277,12 @@
       finishEditingTransition(true);
     });
 
-    function setEditable(canEdit, animateOpen = false) {
+        function setEditable(canEdit, animateOpen = false) {
       titleEl.contentEditable = Boolean(canEdit);
       storyEl.contentEditable = Boolean(canEdit);
+      if (canEdit) ensureLeadingParagraphBeforeMedia();
       syncCodeEditableState();
+
       cancelEditBtn.style.display = (canEdit && currentSlug) ? 'inline-flex' : 'none';
       if (canEdit) deleteArticleBtn.classList.remove('can-delete');
       toolbarRow.classList.toggle('view-mode', !canEdit);
@@ -7403,7 +7516,20 @@ const titleText = titleEl.innerText.trim();
         updatePublishState();
       }
     });
+        // Сохранение / публикация по Ctrl + S или Cmd + S в режиме редактирования
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы' || e.code === 'KeyS')) {
+        if (!isViewMode && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
+          e.preventDefault();
+          if (!actionBtn.disabled) {
+            actionBtn.click();
+          }
+        }
+      }
+    });
+
     // Бесшумная автосинхронизация между всеми открытыми вкладками одной статьи
+
     async function syncLatestArticleSilently() {
       if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || lockedPrivateArticle) return;
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
@@ -7438,10 +7564,10 @@ const titleText = titleEl.innerText.trim();
     });
     window.addEventListener('focus', syncLatestArticleSilently);
     setInterval(syncLatestArticleSilently, 2500);
-
     // Автоматическая перезагрузка страницы после выката новой версии на GitHub Pages
     const initialBuildLabel = (document.getElementById('siteVerBadge')?.textContent || '').trim();
     let updateNotified = false;
+    let pendingReloadAfterSave = false;
     async function checkSiteBuildUpdate() {
       if (!initialBuildLabel || document.visibilityState !== 'visible') return;
       try {
@@ -7454,13 +7580,17 @@ const titleText = titleEl.innerText.trim();
           const isEditingUnsaved = !isViewMode && pathSlug !== 'blog' && pathSlug !== 'panel' && hasUnsavedChanges();
           if (!isEditingUnsaved) {
             window.location.reload();
-          } else if (!updateNotified) {
-            updateNotified = true;
-            showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`);
+          } else {
+            pendingReloadAfterSave = true;
+            if (!updateNotified) {
+              updateNotified = true;
+              showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`);
+            }
           }
         }
       } catch (e) {}
     }
+
     setInterval(checkSiteBuildUpdate, 12000);
 
   </script>
