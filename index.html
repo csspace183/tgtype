@@ -2303,7 +2303,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                   <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.7.9</a>
+                   <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.8.0</a>
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -7256,13 +7256,16 @@
           if (Math.abs(diff) > 0.5) {
             window.scrollBy({ top: diff, behavior: 'instant' });
           }
-        } else {
+                } else {
           actionBtn.classList.add('is-fading-in');
           deleteArticleBtn.classList.add('is-fading-in');
           setTimeout(() => {
             actionBtn.classList.remove('is-fading-in');
             deleteArticleBtn.classList.remove('is-fading-in');
           }, 360);
+        }
+        if (!restoreInitial && pendingReloadAfterSave) {
+          window.location.reload();
         }
       }, inMiddleClose ? 110 : 210);
 
@@ -7561,10 +7564,10 @@ const titleText = titleEl.innerText.trim();
     });
     window.addEventListener('focus', syncLatestArticleSilently);
     setInterval(syncLatestArticleSilently, 2500);
-
     // Автоматическая перезагрузка страницы после выката новой версии на GitHub Pages
     const initialBuildLabel = (document.getElementById('siteVerBadge')?.textContent || '').trim();
     let updateNotified = false;
+    let pendingReloadAfterSave = false;
     async function checkSiteBuildUpdate() {
       if (!initialBuildLabel || document.visibilityState !== 'visible') return;
       try {
@@ -7577,13 +7580,17 @@ const titleText = titleEl.innerText.trim();
           const isEditingUnsaved = !isViewMode && pathSlug !== 'blog' && pathSlug !== 'panel' && hasUnsavedChanges();
           if (!isEditingUnsaved) {
             window.location.reload();
-          } else if (!updateNotified) {
-            updateNotified = true;
-            showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`);
+          } else {
+            pendingReloadAfterSave = true;
+            if (!updateNotified) {
+              updateNotified = true;
+              showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`);
+            }
           }
         }
       } catch (e) {}
     }
+
     setInterval(checkSiteBuildUpdate, 12000);
 
   </script>
