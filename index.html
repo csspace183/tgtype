@@ -1089,13 +1089,15 @@
       align-items: center;
       gap: 8px;
     }
-    .tg-code-lang {
+        .tg-code-lang {
       font-size: 14px;
       font-weight: 700;
       color: var(--text);
       outline: none;
       min-width: 40px;
+      white-space: nowrap;
     }
+
     .tg-code-tag-wrap {
       display: inline-flex;
       align-items: center;
@@ -4666,6 +4668,15 @@
       }
     });
     storyEl.addEventListener('keydown', e => {
+      const activeHeadField = e.target.closest('.tg-code-lang, .tg-code-tag');
+      if (activeHeadField && storyEl.contains(activeHeadField) && e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        const codeTarget = activeHeadField.closest('.tg-code-block')?.querySelector('code');
+        if (codeTarget) codeTarget.focus();
+        return;
+      }
+
       const activeCode = e.target.closest('.tg-code-block code');
       if (activeCode && storyEl.contains(activeCode)) {
         if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A' || e.key === 'ф' || e.key === 'Ф')) {
@@ -4702,7 +4713,9 @@
         }
         return;
       }
-            if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+
+      const ZWSP = String.fromCharCode(8203);
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const sel = window.getSelection();
         if (sel && sel.rangeCount && sel.isCollapsed) {
           const range = sel.getRangeAt(0);
@@ -4713,16 +4726,16 @@
             el.tagName === 'FIGURE'
           );
 
-          // Находим ближайший верхнеуровневый узел в #story
           let topNode = range.startContainer === storyEl
             ? (storyEl.childNodes[range.startOffset] || storyEl.childNodes[range.startOffset - 1] || null)
             : range.startContainer;
           while (topNode && topNode.parentNode !== storyEl) {
             topNode = topNode.parentNode;
           }
+
           if (e.key === 'ArrowDown' && topNode && !isSpecialBlock(topNode)) {
             let next = topNode.nextSibling;
-            while (next && ((next.nodeType === 3 && !next.textContent.replace(/\u200B/g, '').trim()) || next.tagName === 'BR')) {
+            while (next && ((next.nodeType === 3 && !next.textContent.split(ZWSP).join('').trim()) || next.tagName === 'BR')) {
               next = next.nextSibling;
             }
             if (isSpecialBlock(next)) {
@@ -4732,8 +4745,8 @@
               if (isLastLine) {
                 e.preventDefault();
                 let anchorText = next.previousSibling;
-                if (!anchorText || anchorText.nodeType !== 3 || anchorText.textContent !== '\u200B') {
-                  anchorText = document.createTextNode('\u200B');
+                if (!anchorText || anchorText.nodeType !== 3 || anchorText.textContent !== ZWSP) {
+                  anchorText = document.createTextNode(ZWSP);
                   storyEl.insertBefore(anchorText, next);
                 }
                 const edgeRange = document.createRange();
@@ -4747,17 +4760,18 @@
           }
 
           if (e.key === 'ArrowUp') {
-            // Если курсор уже стоит на левой границе блока — стрелка вверх поднимает его на строку выше
-            if (isSpecialBlock(topNode)) {
+            const atZwsp = range.startContainer.nodeType === 3 && range.startContainer.textContent === ZWSP && range.startContainer.parentNode === storyEl;
+            const targetUpBlock = atZwsp ? range.startContainer.nextSibling : (isSpecialBlock(topNode) ? topNode : null);
+            if (targetUpBlock) {
               e.preventDefault();
-              let prev = topNode.previousSibling;
-              while (prev && prev.nodeType === 3 && !prev.textContent.trim()) {
+              let prev = (atZwsp ? range.startContainer : targetUpBlock).previousSibling;
+              while (prev && prev.nodeType === 3 && !prev.textContent.split(ZWSP).join('').trim()) {
                 prev = prev.previousSibling;
               }
               if (!prev || isSpecialBlock(prev)) {
                 const p = document.createElement('p');
                 p.innerHTML = '<br>';
-                storyEl.insertBefore(p, topNode);
+                storyEl.insertBefore(p, atZwsp ? range.startContainer : targetUpBlock);
                 prev = p;
               }
               if (prev.nodeType === 1 && prev.tagName !== 'BR') {
@@ -4774,12 +4788,13 @@
           }
         }
       }
+
       if (e.key === 'Backspace') {
         const sel = window.getSelection();
         if (sel && sel.rangeCount && sel.isCollapsed) {
           const range = sel.getRangeAt(0);
           let targetBlock = null;
-          if (range.startContainer.nodeType === 3 && range.startContainer.textContent === '\u200B' && range.startContainer.parentNode === storyEl) {
+          if (range.startContainer.nodeType === 3 && range.startContainer.textContent === ZWSP && range.startContainer.parentNode === storyEl) {
             targetBlock = range.startContainer.nextSibling;
           } else if (range.startContainer === storyEl) {
             targetBlock = storyEl.childNodes[range.startOffset] || null;
@@ -4792,7 +4807,7 @@
           }
           if (targetBlock && targetBlock.nodeType === 1 && (targetBlock.classList.contains('tg-code-block') || targetBlock.classList.contains('tg-ymusic-embed'))) {
             let prev = targetBlock.previousSibling;
-            if (prev && prev.nodeType === 3 && prev.textContent === '\u200B') {
+            if (prev && prev.nodeType === 3 && prev.textContent === ZWSP) {
               prev = prev.previousSibling;
             }
             if (prev) {
@@ -4804,15 +4819,15 @@
                 if (!prev.textContent) prev.remove();
               } else {
                 const prevText = prev.textContent || '';
-                if (!prevText.trim() && !prev.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                if (!prevText.split(ZWSP).join('').trim() && !prev.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
                   prev.remove();
                 } else {
                   placeCaretAtEnd(prev);
                 }
               }
               let anchorText = targetBlock.previousSibling;
-              if (!anchorText || anchorText.nodeType !== 3 || anchorText.textContent !== '\u200B') {
-                anchorText = document.createTextNode('\u200B');
+              if (!anchorText || anchorText.nodeType !== 3 || anchorText.textContent !== ZWSP) {
+                anchorText = document.createTextNode(ZWSP);
                 storyEl.insertBefore(anchorText, targetBlock);
               }
               const stayRange = document.createRange();
@@ -4827,7 +4842,6 @@
           }
         }
       }
-
       if (e.key === 'Enter' && !e.shiftKey) {
 
         const sel = window.getSelection();
