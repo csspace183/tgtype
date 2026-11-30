@@ -2512,7 +2512,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.1</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.2</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -3547,14 +3547,18 @@
           const net = await getClientNetworkInfo();
           const sender = currentUser ? getLoginName(currentUser) : 'Гость';
           const cleanTitle = titleEl.innerText.trim() || currentSlug;
-          const reportDoc = {
+                    const reportDoc = {
             slug: currentSlug,
             title: cleanTitle,
             reason: reason || 'Скриншот без текста',
             sender: sender,
+            senderUid: currentUser ? currentUser.uid : '',
             ip: net.ip || 'не определён',
+            countryCode: net.countryCode || '',
+            userAgent: navigator.userAgent || '',
             at: Date.now()
           };
+
           if (reportScreenshotDataUrl) {
             reportDoc.screenshot = reportScreenshotDataUrl;
           }
@@ -7149,7 +7153,6 @@
             const lastSeenHtml = isUOnline
               ? '<span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>'
               : formatRuDate(u.lastLoginAt || u.createdAt);
-
             const tr = document.createElement('tr');
             tr.innerHTML = `
               <td><span class="${isUBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(uLogin)}</b></span></td>
@@ -7159,7 +7162,7 @@
               <td>${postsCnt}</td>
               <td>${formatRuDate(u.createdAt)}</td>
               <td>${lastSeenHtml}</td>
-              <td>${uLoginLow === ADMIN_LOGIN ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : (u.uid ? `<button type="button" class="online-ban-btn udir-ban-btn" style="${isUBanned ? 'color:#28a745; border-color:#28a745;' : ''}">${isUBanned ? 'Разбанить' : 'Забанить'}</button>` : '—')}</td>
+              <td>${uLoginLow === ADMIN_LOGIN ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : '<button type="button" class="online-ban-btn udir-ban-btn">Бан ▾</button>'}</td>
             `;
 
             const uaInp = tr.querySelector('.ua-raw-input');
@@ -7167,9 +7170,44 @@
 
             const banDirBtn = tr.querySelector('.udir-ban-btn');
             if (banDirBtn) {
-              banDirBtn.addEventListener('click', async () => {
-                banDirBtn.disabled = true;
-                try {
+              banDirBtn.addEventListener('click', e => {
+                e.stopPropagation();
+                const rect = banDirBtn.getBoundingClientRect();
+                const hasAcc = Boolean(u.uid && uLoginLow !== ADMIN_LOGIN);
+                const hasIp = Boolean(u.ip && u.ip !== 'не определён' && u.ip !== '—');
+                const hasUa = Boolean(rawUaStr);
+
+                floatingModMenu.innerHTML = `
+                  <div class="access-dropdown-header">Модерация пользователя</div>
+                  ${hasAcc ? `
+                  <button type="button" class="access-option fm-udir-ban-user">
+                    <span class="access-opt-text">
+                      <div class="access-opt-title">${isUBanned ? 'Разбанить аккаунт' : 'Забанить аккаунт'}</div>
+                      <div class="access-opt-desc">${escapeHtml(uLogin)}</div>
+                    </span>
+                  </button>` : ''}
+                  ${hasIp ? `
+                  <button type="button" class="access-option fm-udir-ban-ip">
+                    <span class="access-opt-text">
+                      <div class="access-opt-title">Забанить IP</div>
+                      <div class="access-opt-desc">${renderIpWithFlagHtml(u.ip, u.countryCode || '')}</div>
+                    </span>
+                  </button>` : ''}
+                  ${hasUa ? `
+                  <button type="button" class="access-option fm-udir-ban-ua">
+                    <span class="access-opt-text">
+                      <div class="access-opt-title">Забанить User-Agent</div>
+                      <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(rawUaStr))}</div>
+                    </span>
+                  </button>` : ''}
+                `;
+
+                floatingModMenu.style.top = Math.min(window.innerHeight - 190, rect.bottom + 6) + 'px';
+                floatingModMenu.style.left = Math.max(12, Math.min(window.innerWidth - 252, rect.right - 240)) + 'px';
+                floatingModMenu.classList.add('open');
+
+                floatingModMenu.querySelector('.fm-udir-ban-user')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
                   if (isUBanned) {
                     await db.collection('banned_users').doc(u.uid).delete();
                     const modActor = getLoginName(currentUser);
@@ -7177,10 +7215,7 @@
                     showToast(`Аккаунт ${uLogin} разбанен`);
                   } else {
                     const res = await openBanReasonModal('Забанить аккаунт', `Пользователь: <b>${escapeHtml(uLogin)}</b>`);
-                    if (res === null) {
-                      banDirBtn.disabled = false;
-                      return;
-                    }
+                    if (res === null) return;
                     const nowTs = Date.now();
                     await db.collection('banned_users').doc(u.uid).set({
                       uid: u.uid,
@@ -7193,12 +7228,45 @@
                     writeSiteLog(modActor ? `${modActor}: Забанен аккаунт ${uLogin}${res.reason ? ' (' + res.reason + ')' : ''}` : `Забанен аккаунт ${uLogin}`);
                     showToast(`Аккаунт ${uLogin} забанен`, true);
                   }
-                } catch (err) {
-                  alert('Ошибка: ' + err.message);
-                  banDirBtn.disabled = false;
-                }
+                });
+
+                floatingModMenu.querySelector('.fm-udir-ban-ip')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  const res = await openBanReasonModal('Забанить IP-адрес', `IP: <b>${renderIpWithFlagHtml(u.ip, u.countryCode || '')}</b>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_ips').doc(ipToDocKey(u.ip)).set({
+                    ip: u.ip,
+                    countryCode: u.countryCode || '',
+                    login: uLogin,
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  const modActor = getLoginName(currentUser);
+                  writeSiteLog(modActor ? `${modActor}: Забанен IP ${u.ip} (${uLogin})${res.reason ? ' (' + res.reason + ')' : ''}` : `Забанен IP ${u.ip}`);
+                  showToast(`IP ${u.ip} забанен`, true);
+                });
+
+                floatingModMenu.querySelector('.fm-udir-ban-ua')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  const res = await openBanReasonModal('Забанить User-Agent', `User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(rawUaStr)}</span>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_uas').doc(uaToDocKey(rawUaStr)).set({
+                    userAgent: rawUaStr,
+                    login: uLogin,
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  const modActor = getLoginName(currentUser);
+                  writeSiteLog(modActor ? `${modActor}: Забанен User-Agent (${uLogin})` : 'Забанен User-Agent');
+                  showToast('User-Agent забанен', true);
+                });
               });
             }
+
             usersDirBody.appendChild(tr);
           });
         }
@@ -7298,9 +7366,10 @@
               repBanBtn.addEventListener('click', e => {
                 e.stopPropagation();
                 const rect = repBanBtn.getBoundingClientRect();
-                const targetUid = senderLow && senderLow !== 'гость' ? userUidByLogin[senderLow] : '';
+                                const targetUid = rep.senderUid || (senderLow && senderLow !== 'гость' ? userUidByLogin[senderLow] : '');
                 const hasAcc = Boolean(targetUid && senderLow !== ADMIN_LOGIN);
                 const hasIp = Boolean(rep.ip && rep.ip !== 'не определён');
+                const hasUa = Boolean(rep.userAgent);
 
                 floatingModMenu.innerHTML = `
                   <div class="access-dropdown-header">Модерация отправителя</div>
@@ -7315,10 +7384,18 @@
                   <button type="button" class="access-option fm-rep-ban-ip">
                     <span class="access-opt-text">
                       <div class="access-opt-title">Забанить IP</div>
-                      <div class="access-opt-desc">${escapeHtml(rep.ip)}</div>
+                      <div class="access-opt-desc">${renderIpWithFlagHtml(rep.ip, rep.countryCode || '')}</div>
+                    </span>
+                  </button>` : ''}
+                  ${hasUa ? `
+                  <button type="button" class="access-option fm-rep-ban-ua">
+                    <span class="access-opt-text">
+                      <div class="access-opt-title">Забанить User-Agent</div>
+                      <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(rep.userAgent))}</div>
                     </span>
                   </button>` : ''}
                 `;
+
                 floatingModMenu.style.top = Math.min(window.innerHeight - 160, rect.bottom + 6) + 'px';
                 floatingModMenu.style.left = Math.max(12, Math.min(window.innerWidth - 252, rect.right - 240)) + 'px';
                 floatingModMenu.classList.add('open');
@@ -7353,9 +7430,26 @@
                     bannedAt: nowTs,
                     expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                   });
-                  const modActor = getLoginName(currentUser);
+                                    const modActor = getLoginName(currentUser);
                   writeSiteLog(modActor ? `${modActor}: Забанен IP ${rep.ip} (${rep.sender || 'Гость'})${res.reason ? ' (' + res.reason + ')' : ''}` : `Забанен IP ${rep.ip}`);
                   showToast(`IP ${rep.ip} забанен`, true);
+                });
+
+                floatingModMenu.querySelector('.fm-rep-ban-ua')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  const res = await openBanReasonModal('Забанить User-Agent', `User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(rep.userAgent)}</span>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_uas').doc(uaToDocKey(rep.userAgent)).set({
+                    userAgent: rep.userAgent,
+                    login: rep.sender || 'Гость',
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  const modActor = getLoginName(currentUser);
+                  writeSiteLog(modActor ? `${modActor}: Забанен User-Agent (${rep.sender || 'Гость'})` : 'Забанен User-Agent');
+                  showToast('User-Agent забанен', true);
                 });
               });
             }
