@@ -2512,7 +2512,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.2</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.3</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -7366,13 +7366,24 @@
               repBanBtn.addEventListener('click', e => {
                 e.stopPropagation();
                 const rect = repBanBtn.getBoundingClientRect();
-                                const targetUid = rep.senderUid || (senderLow && senderLow !== 'гость' ? userUidByLogin[senderLow] : '');
+                                const matchedUserDoc = senderLow && senderLow !== 'гость'
+                  ? liveState.userDocs.find(ud => String(ud.login || '').toLowerCase() === senderLow)
+                  : null;
+                const matchedPresenceDoc = liveState.presenceDocs.find(pd =>
+                  (senderLow && senderLow !== 'гость' && String(pd.user || '').toLowerCase() === senderLow) ||
+                  (rep.ip && rep.ip !== 'не определён' && pd.ip === rep.ip)
+                );
+
+                const targetUid = rep.senderUid || matchedUserDoc?.uid || matchedPresenceDoc?.uid || (senderLow && senderLow !== 'гость' ? userUidByLogin[senderLow] : '');
+                const resolvedCc = rep.countryCode || matchedUserDoc?.countryCode || matchedPresenceDoc?.countryCode || '';
+                const resolvedUa = rep.userAgent || matchedUserDoc?.userAgent || matchedPresenceDoc?.userAgent || '';
+
                 const hasAcc = Boolean(targetUid && senderLow !== ADMIN_LOGIN);
                 const hasIp = Boolean(rep.ip && rep.ip !== 'не определён');
-                const hasUa = Boolean(rep.userAgent);
+                const hasUa = Boolean(resolvedUa);
 
                 floatingModMenu.innerHTML = `
-                  <div class="access-dropdown-header">Модерация отправителя</div>
+                  <div class="access-dropdown-header">Модерация пользователя</div>
                   ${hasAcc ? `
                   <button type="button" class="access-option fm-rep-ban-user">
                     <span class="access-opt-text">
@@ -7384,19 +7395,19 @@
                   <button type="button" class="access-option fm-rep-ban-ip">
                     <span class="access-opt-text">
                       <div class="access-opt-title">Забанить IP</div>
-                      <div class="access-opt-desc">${renderIpWithFlagHtml(rep.ip, rep.countryCode || '')}</div>
+                      <div class="access-opt-desc">${renderIpWithFlagHtml(rep.ip, resolvedCc)}</div>
                     </span>
                   </button>` : ''}
                   ${hasUa ? `
                   <button type="button" class="access-option fm-rep-ban-ua">
                     <span class="access-opt-text">
                       <div class="access-opt-title">Забанить User-Agent</div>
-                      <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(rep.userAgent))}</div>
+                      <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(resolvedUa))}</div>
                     </span>
                   </button>` : ''}
                 `;
 
-                floatingModMenu.style.top = Math.min(window.innerHeight - 160, rect.bottom + 6) + 'px';
+                floatingModMenu.style.top = Math.min(window.innerHeight - 190, rect.bottom + 6) + 'px';
                 floatingModMenu.style.left = Math.max(12, Math.min(window.innerWidth - 252, rect.right - 240)) + 'px';
                 floatingModMenu.classList.add('open');
 
@@ -7415,6 +7426,41 @@
                   const modActor = getLoginName(currentUser);
                   writeSiteLog(modActor ? `${modActor}: Забанен аккаунт ${rep.sender}${res.reason ? ' (' + res.reason + ')' : ''}` : `Забанен аккаунт ${rep.sender}`);
                   showToast(`Аккаунт ${rep.sender} забанен`, true);
+                });
+
+                floatingModMenu.querySelector('.fm-rep-ban-ip')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  const res = await openBanReasonModal('Забанить IP-адрес', `IP: <b>${renderIpWithFlagHtml(rep.ip, resolvedCc)}</b>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_ips').doc(ipToDocKey(rep.ip)).set({
+                    ip: rep.ip,
+                    countryCode: resolvedCc,
+                    login: rep.sender || 'Гость',
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  const modActor = getLoginName(currentUser);
+                  writeSiteLog(modActor ? `${modActor}: Забанен IP ${rep.ip} (${rep.sender || 'Гость'})${res.reason ? ' (' + res.reason + ')' : ''}` : `Забанен IP ${rep.ip}`);
+                  showToast(`IP ${rep.ip} забанен`, true);
+                });
+
+                floatingModMenu.querySelector('.fm-rep-ban-ua')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  const res = await openBanReasonModal('Забанить User-Agent', `User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(resolvedUa)}</span>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_uas').doc(uaToDocKey(resolvedUa)).set({
+                    userAgent: resolvedUa,
+                    login: rep.sender || 'Гость',
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  const modActor = getLoginName(currentUser);
+                  writeSiteLog(modActor ? `${modActor}: Забанен User-Agent (${rep.sender || 'Гость'})` : 'Забанен User-Agent');
+                  showToast('User-Agent забанен', true);
                 });
 
                 floatingModMenu.querySelector('.fm-rep-ban-ip')?.addEventListener('click', async () => {
