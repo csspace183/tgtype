@@ -1460,10 +1460,39 @@
       cursor: pointer;
       transition: 0.15s ease;
     }
-    .views-badge:hover {
+        .views-badge:hover {
       border-color: var(--text);
       color: var(--text);
     }
+    .footer-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .report-article-btn {
+      display: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      flex-shrink: 0;
+      transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s ease, background-color 0.15s ease;
+    }
+    .report-article-btn.is-visible {
+      display: inline-flex;
+    }
+    .report-article-btn:hover {
+      border-color: #d9534f;
+      color: #d9534f;
+      transform: scale(1.06);
+    }
+
     /* Список /blog */
     .blog-search {
       width: 100%; box-sizing: border-box; padding: 9px 14px; margin: 10px 0 15px;
@@ -2483,7 +2512,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.1.2</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.1.3</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -2631,11 +2660,17 @@
         <button id="authBtn" type="button">Войти</button>
         <a href="/start" id="faqLink">Справка</a>
       </div>
-      <button id="viewsBadge" class="views-badge" type="button" title="Нажмите, чтобы посмотреть статистику просмотров">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-        <span id="viewsCount">0</span>
-      </button>
+           <div class="footer-right">
+        <button id="reportArticleBtn" class="report-article-btn" type="button" title="Пожаловаться">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+        </button>
+        <button id="viewsBadge" class="views-badge" type="button" title="Нажмите, чтобы посмотреть статистику просмотров">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span id="viewsCount">0</span>
+        </button>
+      </div>
     </div>
+
   </div>
     <div id="maintOverlay" class="maint-overlay">
     <div class="maint-box">
@@ -2692,8 +2727,23 @@
       </form>
     </div>
   </div>
+  <div id="reportModal" class="modal-bg">
+    <div class="modal-box" style="max-width:340px;">
+      <h3>Пожаловаться</h3>
+      <div id="reportModalTarget" style="font-size:12.5px; color:var(--muted); margin-bottom:12px; word-break:break-word;"></div>
+      <form id="reportForm">
+        <input type="text" id="reportReasonInput" maxlength="300" placeholder="Укажите причину (что не так?)">
+        <div id="reportModalErr" style="font-size:12px; color:#d9534f; margin-bottom:8px; min-height:16px;"></div>
+        <div class="modal-btns">
+          <button type="submit" id="submitReportBtn" class="btn-danger">Отправить</button>
+          <button type="button" id="cancelReportModalBtn" class="btn-secondary">Отмена</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <div id="confirmModal" class="modal-bg">
+
     <div class="modal-box" style="max-width:340px;">
       <h3 id="confirmModalTitle">Подтвердите действие</h3>
       <div id="confirmModalText" style="font-size:13.5px; color:var(--muted); margin-bottom:16px; line-height:1.45;"></div>
@@ -3352,7 +3402,89 @@
     const toolbar = document.getElementById('toolbar');
     const statusEl = document.getElementById('status');
     const authBtn = document.getElementById('authBtn');
+        const reportArticleBtn = document.getElementById('reportArticleBtn');
+    const reportModal = document.getElementById('reportModal');
+    const reportModalTarget = document.getElementById('reportModalTarget');
+    const reportForm = document.getElementById('reportForm');
+    const reportReasonInput = document.getElementById('reportReasonInput');
+    const reportModalErr = document.getElementById('reportModalErr');
+    const submitReportBtn = document.getElementById('submitReportBtn');
+    const cancelReportModalBtn = document.getElementById('cancelReportModalBtn');
     const viewsBadge = document.getElementById('viewsBadge');
+
+    function updateReportButtonVisibility() {
+      if (!reportArticleBtn) return;
+      const isSystemPage = !currentSlug || ['blog', 'panel', 'changelog', 'start'].includes(currentSlug);
+      const isOwnerOrAdmin = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
+      const canReport = Boolean(isViewMode && !lockedPrivateArticle && !isSystemPage && !isOwnerOrAdmin);
+      reportArticleBtn.classList.toggle('is-visible', canReport);
+    }
+
+    function closeReportModal() {
+      if (!reportModal) return;
+      reportModal.style.display = 'none';
+      reportReasonInput.value = '';
+      reportModalErr.textContent = '';
+    }
+
+    if (reportArticleBtn) {
+      reportArticleBtn.addEventListener('click', () => {
+        if (!currentSlug || !isViewMode) return;
+        const sentKey = 'tgtype_reported_' + currentSlug;
+        if (localStorage.getItem(sentKey)) {
+          showToast('Вы уже отправляли жалобу на эту страницу');
+          return;
+        }
+        const cleanTitle = titleEl.innerText.trim() || currentSlug;
+        reportModalTarget.innerHTML = `Страница: <b>«${escapeHtml(cleanTitle)}»</b> (/${escapeHtml(currentSlug)})`;
+        reportReasonInput.value = '';
+        reportModalErr.textContent = '';
+        reportModal.style.display = 'flex';
+        setTimeout(() => reportReasonInput.focus(), 30);
+      });
+    }
+
+    if (cancelReportModalBtn) cancelReportModalBtn.addEventListener('click', closeReportModal);
+    if (reportModal) {
+      reportModal.addEventListener('click', e => {
+        if (e.target === reportModal) closeReportModal();
+      });
+    }
+
+    if (reportForm) {
+      reportForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!db || !currentSlug) return;
+        const reason = reportReasonInput.value.trim();
+        if (reason.length < 3) {
+          reportModalErr.textContent = 'Опишите причину (минимум 3 символа).';
+          return;
+        }
+        reportModalErr.textContent = '';
+        submitReportBtn.disabled = true;
+        try {
+          const net = await getClientNetworkInfo();
+          const sender = currentUser ? getLoginName(currentUser) : 'Гость';
+          const cleanTitle = titleEl.innerText.trim() || currentSlug;
+          await db.collection('reports').add({
+            slug: currentSlug,
+            title: cleanTitle,
+            reason: reason,
+            sender: sender,
+            ip: net.ip || 'не определён',
+            at: Date.now()
+          });
+          localStorage.setItem('tgtype_reported_' + currentSlug, '1');
+          closeReportModal();
+          showToast('Жалоба отправлена администратору');
+        } catch (err) {
+          reportModalErr.textContent = 'Ошибка отправки: ' + err.message;
+        } finally {
+          submitReportBtn.disabled = false;
+        }
+      });
+    }
+
     const viewsCountEl = document.getElementById('viewsCount');
     const viewsModal = document.getElementById('viewsModal');
     const viewsModalTitle = document.getElementById('viewsModalTitle');
@@ -5997,9 +6129,11 @@
         }
       }
     });
-        function updateEditVisibility() {
+            function updateEditVisibility() {
+      updateReportButtonVisibility();
       if (!isViewMode) {
         actionBtn.style.display = 'inline-block';
+
         articleAccessWrap.classList.remove('can-manage-access');
         deleteArticleBtn.classList.remove('can-delete');
         toolbarRow.classList.remove('hidden', 'view-mode');
@@ -6105,9 +6239,13 @@
         articles: false,
         bannedUsers: false,
         bannedIps: false,
-        bannedUas: false,
-        logs: false
+        bannedUas: [],
+        logs: [],
+        reports: [],
+        logsExpanded: false,
+
       };
+
       const isAllInitialLoaded = () => Object.values(loadedFlags).every(Boolean);
 
       const liveState = {
@@ -6332,10 +6470,18 @@
           </div>
 
         </div>
+        <div class="panel-section">
+          <div class="panel-section-head">
+            <h4 class="panel-section-title" id="reportsSectionTitle">Жалобы на публикации</h4>
+            <button type="button" id="clearReportsBtn" class="panel-online-btn" style="display:none;">Очистить</button>
+          </div>
+          <div id="reportsContainer"></div>
+        </div>
 
         <div class="panel-section">
           <div class="panel-section-head">
             <h4 class="panel-section-title" id="logsSectionTitle">Журнал событий</h4>
+
             <div style="display:flex; align-items:center; gap:6px;">
               <button type="button" id="downloadLogsBtn" class="panel-online-btn" style="display:none;">Скачать</button>
               <button type="button" id="clearLogsBtn" class="panel-online-btn" style="display:none;">Очистить</button>
@@ -6454,7 +6600,24 @@
         window.removeEventListener('online', onNetStatusChange);
         window.removeEventListener('offline', onNetStatusChange);
       };
-            const logsContainer = wrap.querySelector('#logsContainer');
+            const reportsContainer = wrap.querySelector('#reportsContainer');
+      const reportsSectionTitle = wrap.querySelector('#reportsSectionTitle');
+      const clearReportsBtn = wrap.querySelector('#clearReportsBtn');
+
+      clearReportsBtn.addEventListener('click', async () => {
+        if (!liveState.reports.length) return;
+        clearReportsBtn.disabled = true;
+        try {
+          await Promise.all(liveState.reports.map(item => db.collection('reports').doc(item.docId).delete()));
+          showToast('Список жалоб очищен');
+        } catch (err) {
+          alert('Ошибка очистки жалоб: ' + err.message);
+        } finally {
+          clearReportsBtn.disabled = false;
+        }
+      });
+
+      const logsContainer = wrap.querySelector('#logsContainer');
       const logsSectionTitle = wrap.querySelector('#logsSectionTitle');
       const downloadLogsBtn = wrap.querySelector('#downloadLogsBtn');
       const clearLogsBtn = wrap.querySelector('#clearLogsBtn');
@@ -6959,7 +7122,38 @@
         if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
 
 
+                // 4.2. Жалобы на публикации (всегда развёрнуто, новые сверху)
+        const sortedReports = [...liveState.reports].sort((a, b) => (b.at || 0) - (a.at || 0));
+        reportsSectionTitle.textContent = sortedReports.length > 0 ? `Жалобы на публикации (${sortedReports.length})` : 'Жалобы на публикации';
+        clearReportsBtn.style.display = sortedReports.length > 0 ? 'inline-block' : 'none';
+
+        if (sortedReports.length === 0) {
+          reportsContainer.innerHTML = '<div style="font-size:13px; color:var(--muted);">Жалоб пока нет.</div>';
+        } else {
+          const ulReports = document.createElement('ul');
+          ulReports.className = 'logs-list is-expanded';
+          sortedReports.forEach(rep => {
+            const li = document.createElement('li');
+            li.className = 'log-item';
+            const slugSafe = encodeURIComponent(rep.slug || '');
+            const slugLabel = escapeHtml(rep.slug || '—');
+            const senderLabel = escapeHtml(rep.sender || 'Гость');
+            const ipPart = rep.ip && rep.ip !== 'не определён' ? ` • IP: ${escapeHtml(rep.ip)}` : '';
+            const reasonLabel = escapeHtml(rep.reason || 'Без причины');
+            li.innerHTML = `
+              <span class="log-msg">
+                <b>${senderLabel}</b>${ipPart} → <a href="/${slugSafe}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">/${slugLabel}</a>: ${reasonLabel}
+              </span>
+              <span class="log-time">${formatRuDate(rep.at)}</span>
+            `;
+            ulReports.appendChild(li);
+          });
+          reportsContainer.innerHTML = '';
+          reportsContainer.appendChild(ulReports);
+        }
+
         // 4.5. Журнал событий (5 последних, раскрывается до 25)
+
         const sortedLogs = [...liveState.logs].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 25);
         logsSectionTitle.textContent = sortedLogs.length > 0 ? `Журнал событий (${sortedLogs.length})` : 'Журнал событий';
         downloadLogsBtn.style.display = sortedLogs.length > 0 ? 'inline-block' : 'none';
@@ -7132,11 +7326,16 @@
           loadedFlags.bannedUas = true;
           renderLivePanel();
         }, () => { loadedFlags.bannedUas = true; renderLivePanel(); }),
-        db.collection('logs').orderBy('at', 'desc').limit(25).onSnapshot(snap => {
+               db.collection('logs').orderBy('at', 'desc').limit(25).onSnapshot(snap => {
           liveState.logs = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
           loadedFlags.logs = true;
           renderLivePanel();
-        }, () => { loadedFlags.logs = true; renderLivePanel(); })
+        }, () => { loadedFlags.logs = true; renderLivePanel(); }),
+        db.collection('reports').orderBy('at', 'desc').limit(50).onSnapshot(snap => {
+          liveState.reports = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+          loadedFlags.reports = true;
+          renderLivePanel();
+        }, () => { loadedFlags.reports = true; renderLivePanel(); })
       );
 
       // Периодическая перепроверка таймаута онлайна (2 минуты), если вкладки закрылись молча
