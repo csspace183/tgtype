@@ -2457,7 +2457,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.3</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.4</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4317,6 +4317,100 @@
         storyEl.focus();
         const cmd = btn.dataset.cmd;
         const arg = btn.dataset.arg || null;
+               const isolateCurrentLineForBlock = (sel) => {
+          if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+          const range = sel.getRangeAt(0);
+          const node = range.startContainer;
+          if (!node || !storyEl.contains(node)) return null;
+          const el = node.nodeType === 3 ? node.parentElement : node;
+          if (el?.closest('.tg-code-block, .tg-ymusic-embed')) return null;
+
+          let container = el?.closest('p, div, h3, blockquote, li');
+          if (!container || !storyEl.contains(container)) container = storyEl;
+
+          // Если в контейнере нет <br> и это не корень #story — строка уже отдельная
+          const hasBr = Boolean(container.querySelector('br'));
+          if (!hasBr && container !== storyEl) {
+            return container;
+          }
+
+          // Разрезаем строку строго по ближайшим <br> (или границам соседних блочных тегов) слева и справа от курсора
+          const isBoundary = n => n && n.nodeType === 1 && (
+            n.tagName === 'BR' ||
+            ['P', 'DIV', 'H3', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'HR'].includes(n.tagName) ||
+            n.classList.contains('tg-code-block') ||
+            n.classList.contains('tg-ymusic-embed')
+          );
+
+          let topInCont = node === container
+            ? (container.childNodes[range.startOffset] || container.childNodes[range.startOffset - 1] || null)
+            : node;
+          while (topInCont && topInCont.parentNode !== container) {
+            topInCont = topInCont.parentNode;
+          }
+
+          // Если курсор стоит прямо после <br>
+          if (node === container && range.startOffset > 0 && container.childNodes[range.startOffset - 1]?.tagName === 'BR') {
+            const brBefore = container.childNodes[range.startOffset - 1];
+            const lineP = document.createElement('p');
+            let afterNode = brBefore.nextSibling;
+            while (afterNode && !isBoundary(afterNode)) {
+              const next = afterNode.nextSibling;
+              lineP.appendChild(afterNode);
+              afterNode = next;
+            }
+            if (afterNode && afterNode.tagName === 'BR') afterNode.remove();
+            if (!lineP.childNodes.length) lineP.innerHTML = '<br>';
+            brBefore.replaceWith(lineP);
+            const r = document.createRange();
+            r.setStart(lineP, 0);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            return lineP;
+          }
+
+          if (!topInCont || isBoundary(topInCont)) return null;
+
+          const lineNodes = [topInCont];
+          let prev = topInCont.previousSibling;
+          while (prev && !isBoundary(prev)) {
+            lineNodes.unshift(prev);
+            prev = prev.previousSibling;
+          }
+          let next = topInCont.nextSibling;
+          while (next && !isBoundary(next)) {
+            lineNodes.push(next);
+            next = next.nextSibling;
+          }
+
+          // Если строка и так занимает весь отдельный контейнер без <br>
+          if (!prev && !next && container !== storyEl) {
+            return container;
+          }
+
+          const savedContainer = range.startContainer;
+          const savedOffset = range.startOffset;
+
+          const lineP = document.createElement('p');
+          container.insertBefore(lineP, lineNodes[0]);
+          lineNodes.forEach(n => lineP.appendChild(n));
+
+          // Убираем разделительные <br> вокруг выделенной строки, чтобы не плодить лишние пустые строки
+          if (prev && prev.tagName === 'BR') prev.remove();
+          if (next && next.tagName === 'BR') next.remove();
+
+          try {
+            const restored = document.createRange();
+            restored.setStart(savedContainer, savedOffset);
+            restored.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(restored);
+          } catch (e) {}
+
+          return lineP;
+        };
+
         if (cmd === 'formatBlock' && arg) {
           const sel = window.getSelection();
           if (!sel || !sel.rangeCount) return;
@@ -4329,12 +4423,14 @@
           const existingBlock = el?.closest(targetTag);
 
           if (existingBlock && storyEl.contains(existingBlock)) {
+            const isolated = sel.isCollapsed ? isolateCurrentLineForBlock(sel) : existingBlock;
+            const targetToUnwrap = isolated || existingBlock;
             const p = document.createElement('p');
-            p.innerHTML = existingBlock.innerHTML || '<br>';
-            existingBlock.replaceWith(p);
+            p.innerHTML = targetToUnwrap.innerHTML || '<br>';
+            targetToUnwrap.replaceWith(p);
             placeCaretAtEnd(p);
           } else {
-            let lineBlock = el?.closest('p, div, h3, blockquote, li');
+            let lineBlock = sel.isCollapsed ? isolateCurrentLineForBlock(sel) : (el?.closest('p, div, h3, blockquote, li'));
             if (lineBlock === storyEl) lineBlock = null;
 
             if (lineBlock && storyEl.contains(lineBlock)) {
@@ -4362,6 +4458,25 @@
             }
           }
 
+          updateActiveFormatButtons();
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+
+        if (cmd === 'insertUnorderedList') {
+          const sel = window.getSelection();
+          const wasCollapsed = sel && sel.isCollapsed;
+          if (wasCollapsed) {
+            isolateCurrentLineForBlock(sel);
+          }
+          document.execCommand(cmd, false, arg);
+          if (wasCollapsed) {
+            const curNode = window.getSelection()?.anchorNode;
+            const curEl = curNode?.nodeType === 3 ? curNode.parentElement : curNode;
+            const li = curEl?.closest('li');
+            if (li && storyEl.contains(li)) placeCaretAtEnd(li);
+          }
           updateActiveFormatButtons();
           updatePublishState();
           saveDraftToLocal();
