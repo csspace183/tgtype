@@ -2133,8 +2133,18 @@
       margin-left: 5px;
       vertical-align: middle;
     }
-    .banned-author-tag {
-           .users-dir-box {
+       .banned-author-tag {
+      color: #d9534f !important;
+      text-decoration: line-through;
+      text-decoration-color: currentColor;
+      text-decoration-thickness: 1.5px;
+      font-weight: 700;
+    }
+    html.dark .banned-author-tag {
+      color: #ff6b6b !important;
+    }
+    .users-dir-box {
+
       margin-top: 12px;
       border: 1px solid var(--border-light);
       border-radius: 10px;
@@ -2506,7 +2516,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.9</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.0</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -7112,9 +7122,11 @@
           const lk = String(uObj.login || (uObj.uid === currentUser?.uid ? getLoginName(currentUser) : '')).trim().toLowerCase();
           return Boolean(lk && onlineLoginLookup.has(lk));
         };
-
-        const bannedUidLookup = new Set(liveState.bannedUsers.filter(b => isBanStillActive(b)).map(b => b.docId));
+        const activeBannedUsersList = liveState.bannedUsers.filter(b => isBanStillActive(b));
+        const bannedUidLookup = new Set(activeBannedUsersList.map(b => b.docId));
+        const bannedLoginLookup = new Set(activeBannedUsersList.map(b => String(b.login || '').trim().toLowerCase()).filter(Boolean));
         const uQuery = (usersDirSearch.value || '').trim().toLowerCase();
+
         const sortedUsers = [...liveState.userDocs].sort((a, b) => {
           const aOn = isUserNowOnline(a) ? 1 : 0;
           const bOn = isUserNowOnline(b) ? 1 : 0;
@@ -7137,7 +7149,8 @@
           filteredUsers.forEach(u => {
             const uLogin = u.login || (u.uid === currentUser?.uid ? getLoginName(currentUser) : '—');
             const uLoginLow = String(uLogin).toLowerCase();
-            const isUBanned = u.uid && bannedUidLookup.has(u.uid);
+                        const isUBanned = Boolean((u.uid && bannedUidLookup.has(u.uid)) || (uLoginLow && bannedLoginLookup.has(uLoginLow)));
+
             const isUOnline = isUserNowOnline(u);
             const postsCnt = (u.uid && articlesCountByUid[u.uid]) || articlesCountByLogin[uLoginLow] || 0;
             const rawUaStr = u.userAgent || '';
