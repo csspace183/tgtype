@@ -2512,7 +2512,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.6</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.2.7</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -3464,13 +3464,11 @@
       };
       reader.readAsDataURL(file);
     }
-
     function updateReportButtonVisibility() {
       if (!reportArticleBtn) return;
-      const isSystemPage = !currentSlug || ['blog', 'panel', 'changelog'].includes(currentSlug);
-      const canReport = Boolean(isViewMode && !lockedPrivateArticle && !isSystemPage);
-      reportArticleBtn.classList.toggle('is-visible', canReport);
+      reportArticleBtn.classList.add('is-visible');
     }
+    updateReportButtonVisibility();
 
     function closeReportModal() {
       if (!reportModal) return;
@@ -3512,11 +3510,12 @@
         }
       });
     }
-        if (reportArticleBtn) {
+          if (reportArticleBtn) {
       reportArticleBtn.addEventListener('click', () => {
-        if (!currentSlug || !isViewMode) return;
-        const cleanTitle = titleEl.innerText.trim() || currentSlug;
-        reportModalTarget.innerHTML = `Страница: <b>«${escapeHtml(cleanTitle)}»</b> (/${escapeHtml(currentSlug)})`;
+        const activeSlug = currentSlug || pathSlug || '';
+        const routeDisplay = activeSlug ? `/${activeSlug}` : '/';
+        const cleanTitle = titleEl.innerText.trim() || (activeSlug ? activeSlug : 'Главная (новая запись)');
+        reportModalTarget.innerHTML = `Страница: <b>«${escapeHtml(cleanTitle)}»</b> (${escapeHtml(routeDisplay)})`;
         reportReasonInput.value = '';
         reportModalErr.textContent = '';
         clearReportScreenshot();
@@ -3531,11 +3530,11 @@
         if (e.target === reportModal) closeReportModal();
       });
     }
-
     if (reportForm) {
       reportForm.addEventListener('submit', async e => {
         e.preventDefault();
-        if (!db || !currentSlug) return;
+        if (!db) return;
+        const activeSlug = currentSlug || pathSlug || '';
         const reason = reportReasonInput.value.trim();
         if (reason.length < 3 && !reportScreenshotDataUrl) {
           reportModalErr.textContent = 'Укажите причину (минимум 3 символа) или вставьте скриншот.';
@@ -3546,10 +3545,11 @@
         try {
           const net = await getClientNetworkInfo();
           const sender = currentUser ? getLoginName(currentUser) : 'Гость';
-          const cleanTitle = titleEl.innerText.trim() || currentSlug;
-                    const reportDoc = {
-            slug: currentSlug,
+          const cleanTitle = titleEl.innerText.trim() || (activeSlug || 'Главная');
+          const reportDoc = {
+            slug: activeSlug,
             title: cleanTitle,
+
             reason: reason || 'Скриншот без текста',
             sender: sender,
             senderUid: currentUser ? currentUser.uid : '',
