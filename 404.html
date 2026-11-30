@@ -4195,8 +4195,87 @@
       const el = node?.nodeType === 3 ? node.parentElement : node;
       return el?.closest('blockquote, h3');
     }
+    function ensureLeadingParagraphBeforeMedia() {
+      if (isViewMode || storyEl.contentEditable !== 'true') return;
+      const firstNode = Array.from(storyEl.childNodes).find(n =>
+        n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0)
+      );
+      if (!firstNode || firstNode.nodeType !== Node.ELEMENT_NODE) return;
+      const tag = firstNode.tagName;
+      const isLeadingMedia =
+        tag === 'FIGURE' ||
+        tag === 'IMG' ||
+        firstNode.classList.contains('tg-ymusic-embed') ||
+        firstNode.classList.contains('tg-code-block') ||
+        Boolean(firstNode.querySelector && firstNode.querySelector('img, iframe') && firstNode.innerText.trim() === '');
+      if (isLeadingMedia) {
+        const p = document.createElement('p');
+        p.appendChild(document.createElement('br'));
+        storyEl.insertBefore(p, firstNode);
+      }
+    }
+
+    function linkifyTextWithUrls(rawText) {
+      const urlRe = /(https?:\/\/[^\s<>"'()]+[^\s<>"'().,;:!?])/gi;
+      const frag = document.createDocumentFragment();
+      let lastIdx = 0;
+      let match;
+      while ((match = urlRe.exec(rawText)) !== null) {
+        if (match.index > lastIdx) {
+          frag.appendChild(document.createTextNode(rawText.slice(lastIdx, match.index)));
+        }
+        const url = match[0];
+        const a = document.createElement('a');
+        a.href = url;
+        a.textContent = url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        frag.appendChild(a);
+        lastIdx = match.index + url.length;
+      }
+      if (lastIdx < rawText.length) {
+        frag.appendChild(document.createTextNode(rawText.slice(lastIdx)));
+      }
+      return frag;
+    }
+
+    function autoLinkifyTrailingWordInEditor() {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+      const range = sel.getRangeAt(0);
+      const node = range.startContainer;
+      if (node.nodeType !== Node.TEXT_NODE) return;
+      if (node.parentElement && node.parentElement.closest('a, .tg-code-block, code, pre')) return;
+      const textBefore = node.textContent.slice(0, range.startOffset);
+      const m = textBefore.match(/(https?:\/\/[^\s<>"'()]+[^\s<>"'().,;:!?])([\s\u00A0])$/);
+      if (!m) return;
+      const url = m[1];
+      const spaceChar = m[2];
+      const urlStart = textBefore.length - url.length - spaceChar.length;
+      const afterText = node.textContent.slice(range.startOffset);
+      const beforePart = textBefore.slice(0, urlStart);
+
+      const parent = node.parentNode;
+      if (beforePart) parent.insertBefore(document.createTextNode(beforePart), node);
+      const a = document.createElement('a');
+      a.href = url;
+      a.textContent = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      parent.insertBefore(a, node);
+      const trailingNode = document.createTextNode(spaceChar + afterText);
+      parent.insertBefore(trailingNode, node);
+      parent.removeChild(node);
+
+      const nextRange = document.createRange();
+      nextRange.setStart(trailingNode, spaceChar.length);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+    }
 
     function exitHeadingOrQuote() {
+
       document.execCommand('insertParagraph', false, null);
       document.execCommand('formatBlock', false, 'P');
       if (document.queryCommandState('bold')) {
@@ -4449,8 +4528,11 @@
         saveDraftToLocal();
         return;
       }
+      autoLinkifyTrailingWordInEditor();
+      ensureLeadingParagraphBeforeMedia();
 
       if (resetAfterBlockBreak) {
+
         resetAfterBlockBreak = false;
 
         const sel = window.getSelection();
@@ -4655,13 +4737,36 @@
           return;
         }
       }
-
       if (text) {
-        document.execCommand('insertText', false, text);
+        const cleanText = text.replace(/\r\n/g, '\n');
+        if (/https?:\/\/[^\s<>"'()]+/i.test(cleanText)) {
+          const sel = window.getSelection();
+          if (sel && sel.rangeCount) {
+            const range = sel.getRangeAt(0);
+            range.deleteContents();
+            const lines = cleanText.split('\n');
+            lines.forEach((line, idx) => {
+              if (idx > 0) range.insertNode(document.createElement('br'));
+              const frag = linkifyTextWithUrls(line);
+              const last = frag.lastChild;
+              range.insertNode(frag);
+              if (last) {
+                range.setStartAfter(last);
+                range.collapse(true);
+              }
+            });
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        } else {
+          document.execCommand('insertText', false, text);
+        }
+        ensureLeadingParagraphBeforeMedia();
         updatePublishState();
         saveDraftToLocal();
       }
     });
+
     function compressAndInsertImage(file) {
       if (!file) return;
       const reader = new FileReader();
@@ -4682,12 +4787,13 @@
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-
           const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
           storyEl.focus();
           document.execCommand('insertHTML', false, `<img src="${dataUrl}"><br>`);
+          ensureLeadingParagraphBeforeMedia();
           updatePublishState();
           saveDraftToLocal();
+
         };
         img.src = event.target.result;
       };
@@ -7166,10 +7272,12 @@
       finishEditingTransition(true);
     });
 
-    function setEditable(canEdit, animateOpen = false) {
+        function setEditable(canEdit, animateOpen = false) {
       titleEl.contentEditable = Boolean(canEdit);
       storyEl.contentEditable = Boolean(canEdit);
+      if (canEdit) ensureLeadingParagraphBeforeMedia();
       syncCodeEditableState();
+
       cancelEditBtn.style.display = (canEdit && currentSlug) ? 'inline-flex' : 'none';
       if (canEdit) deleteArticleBtn.classList.remove('can-delete');
       toolbarRow.classList.toggle('view-mode', !canEdit);
@@ -7403,7 +7511,20 @@ const titleText = titleEl.innerText.trim();
         updatePublishState();
       }
     });
+        // Сохранение / публикация по Ctrl + S или Cmd + S в режиме редактирования
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы' || e.code === 'KeyS')) {
+        if (!isViewMode && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
+          e.preventDefault();
+          if (!actionBtn.disabled) {
+            actionBtn.click();
+          }
+        }
+      }
+    });
+
     // Бесшумная автосинхронизация между всеми открытыми вкладками одной статьи
+
     async function syncLatestArticleSilently() {
       if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || lockedPrivateArticle) return;
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
