@@ -1169,7 +1169,8 @@
       justify-content: flex-start;
       gap: 16px;
     }
-    .site-ver-badge {
+        .site-ver-badge {
+      position: relative;
       display: none;
       font-size: 12px;
       font-weight: 600;
@@ -1182,6 +1183,18 @@
     .site-ver-badge:hover {
       opacity: 0.8;
       text-decoration: underline;
+    }
+    .site-ver-badge.has-unread::after {
+      content: "";
+      position: absolute;
+      top: -2px;
+      right: -5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #ff4d4f;
+      box-shadow: 0 0 0 1.5px var(--bg);
+      pointer-events: none;
     }
     body.is-admin-user .site-ver-badge,
     body.show-ver-for-all .site-ver-badge {
@@ -2469,7 +2482,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.9</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.1.0</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -3436,13 +3449,23 @@
     if (localStorage.getItem('tgtype_snow_btn_enabled') === '1') {
       applySnowButtonVisibility(true);
     }
-        const siteVerBadge = document.getElementById('siteVerBadge');
+         const siteVerBadge = document.getElementById('siteVerBadge');
+    const SEEN_BUILD_KEY = 'tgtype_seen_build';
     if (localStorage.getItem('tgtype_show_build_all') === '1') {
       document.body.classList.add('show-ver-for-all');
     }
     if (siteVerBadge) {
+      const curVerLabel = siteVerBadge.textContent.trim();
+      const curPathClean = window.location.pathname.replace(/^\/+|\/+$/g, '');
+      if (curPathClean === 'changelog') {
+        localStorage.setItem(SEEN_BUILD_KEY, curVerLabel);
+      } else if (localStorage.getItem(SEEN_BUILD_KEY) !== curVerLabel) {
+        siteVerBadge.classList.add('has-unread');
+      }
       siteVerBadge.addEventListener('click', e => {
         e.preventDefault();
+        localStorage.setItem(SEEN_BUILD_KEY, curVerLabel);
+        siteVerBadge.classList.remove('has-unread');
         window.location.href = (currentUser && isAdmin(currentUser)) ? '/panel' : '/changelog';
       });
     }
