@@ -1039,6 +1039,30 @@
       color: var(--text) !important;
     }
     /* Блок кода / промпта: карточка с заголовком, превью в несколько строк и нижней панелью */
+        @keyframes tgEdgeCaretBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    #story .tg-code-block.is-edge-caret::before {
+      content: "";
+      position: absolute;
+      left: -6px;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--text);
+      animation: tgEdgeCaretBlink 1.05s infinite;
+      pointer-events: none;
+    }
+    .tg-edge-anchor {
+      display: inline-block;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+      opacity: 0;
+      outline: none;
+    }
+
     #story .tg-code-block {
       position: relative;
       margin: 18px 0;
@@ -1048,6 +1072,7 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
       transition: box-shadow 0.15s ease, border-color 0.15s ease;
     }
+
     html.dark #story .tg-code-block {
       border-color: #363940;
     }
@@ -2432,7 +2457,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.3</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.4</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4577,7 +4602,9 @@
       saveDraftToLocal();
     }
     // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
-    storyEl.addEventListener('click', e => {
+        storyEl.addEventListener('click', e => {
+      storyEl.querySelectorAll('.tg-code-block.is-edge-caret').forEach(b => b.classList.remove('is-edge-caret'));
+
       if (!isViewMode && e.target === storyEl) {
         const firstMedia = storyEl.firstElementChild;
         if (firstMedia && (firstMedia.tagName === 'IMG' || firstMedia.tagName === 'FIGURE' || firstMedia.classList.contains('tg-ymusic-embed') || firstMedia.classList.contains('tg-code-block'))) {
@@ -4713,77 +4740,162 @@
         }
         return;
       }
-
       const ZWSP = String.fromCharCode(8203);
-      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const isSpecialBlock = el => el && el.nodeType === 1 && (
+        el.classList.contains('tg-code-block') ||
+        el.classList.contains('tg-ymusic-embed') ||
+        el.tagName === 'IMG' ||
+        el.tagName === 'FIGURE'
+      );
+      const clearEdgeCaret = () => {
+        storyEl.querySelectorAll('.tg-code-block.is-edge-caret').forEach(b => b.classList.remove('is-edge-caret'));
+      };
+      const placeCaretAtBlockEdge = (blockEl) => {
         const sel = window.getSelection();
-        if (sel && sel.rangeCount && sel.isCollapsed) {
-          const range = sel.getRangeAt(0);
-          const isSpecialBlock = el => el && el.nodeType === 1 && (
-            el.classList.contains('tg-code-block') ||
-            el.classList.contains('tg-ymusic-embed') ||
-            el.tagName === 'IMG' ||
-            el.tagName === 'FIGURE'
-          );
+        if (!sel || !blockEl) return;
+        clearEdgeCaret();
+        let anchor = blockEl.previousSibling;
+        if (!anchor || anchor.nodeType !== 1 || !anchor.classList || !anchor.classList.contains('tg-edge-anchor')) {
+          anchor = document.createElement('span');
+          anchor.className = 'tg-edge-anchor';
+          anchor.textContent = ZWSP;
+          storyEl.insertBefore(anchor, blockEl);
+        }
+        if (blockEl.classList.contains('tg-code-block')) {
+          blockEl.classList.add('is-edge-caret');
+        }
+        const r = document.createRange();
+        r.setStart(anchor.firstChild || anchor, 1);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      };
+      const getEdgeAnchoredBlock = (sel) => {
+        if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+        const n = sel.getRangeAt(0).startContainer;
+        const el = n.nodeType === 3 ? n.parentElement : n;
+        const anchor = el && el.closest ? el.closest('.tg-edge-anchor') : null;
+        if (anchor && anchor.parentNode === storyEl) return anchor.nextElementSibling;
+        return null;
+      };
 
+      const selNow = window.getSelection();
+      const edgeBlockNow = getEdgeAnchoredBlock(selNow);
+
+      if (edgeBlockNow) {
+        if (e.key === 'Backspace') {
+          e.preventDefault();
+          const anchorEl = edgeBlockNow.previousElementSibling;
+          let prev = anchorEl ? anchorEl.previousSibling : edgeBlockNow.previousSibling;
+          while (prev && prev.nodeType === 3 && !prev.textContent.split(ZWSP).join('').trim()) {
+            const toDel = prev;
+            prev = prev.previousSibling;
+            toDel.remove();
+          }
+          if (prev) {
+            if (prev.nodeType === 3) {
+              prev.textContent = prev.textContent.slice(0, -1);
+              if (!prev.textContent) prev.remove();
+            } else {
+              const pTxt = prev.textContent || '';
+              if (!pTxt.split(ZWSP).join('').trim() && !prev.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                prev.remove();
+              } else {
+                clearEdgeCaret();
+                placeCaretAtEnd(prev);
+                updatePublishState();
+                saveDraftToLocal();
+                return;
+              }
+            }
+          }
+          placeCaretAtBlockEdge(edgeBlockNow);
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          clearEdgeCaret();
+          const anchorEl = edgeBlockNow.previousElementSibling;
+          let prev = anchorEl ? anchorEl.previousSibling : edgeBlockNow.previousSibling;
+          while (prev && prev.nodeType === 3 && !prev.textContent.split(ZWSP).join('').trim()) {
+            prev = prev.previousSibling;
+          }
+          if (!prev || isSpecialBlock(prev)) {
+            const p = document.createElement('p');
+            p.innerHTML = '<br>';
+            storyEl.insertBefore(p, anchorEl || edgeBlockNow);
+            prev = p;
+          }
+          if (prev.nodeType === 1 && prev.tagName !== 'BR') {
+            placeCaretAtEnd(prev);
+          } else {
+            const r = document.createRange();
+            r.setStartBefore(prev);
+            r.collapse(true);
+            selNow.removeAllRanges();
+            selNow.addRange(r);
+          }
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          clearEdgeCaret();
+          let after = edgeBlockNow.nextElementSibling;
+          if (!after || isSpecialBlock(after)) {
+            const p = document.createElement('p');
+            p.innerHTML = '<br>';
+            edgeBlockNow.after(p);
+            after = p;
+          }
+          const r = document.createRange();
+          r.setStart(after, 0);
+          r.collapse(true);
+          selNow.removeAllRanges();
+          selNow.addRange(r);
+          return;
+        }
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          clearEdgeCaret();
+          const anchorEl = edgeBlockNow.previousElementSibling;
+          const p = document.createElement('p');
+          p.textContent = e.key;
+          storyEl.insertBefore(p, anchorEl || edgeBlockNow);
+          e.preventDefault();
+          placeCaretAtEnd(p);
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+      }
+
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowRight') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (selNow && selNow.rangeCount && selNow.isCollapsed && !edgeBlockNow) {
+          const range = selNow.getRangeAt(0);
           let topNode = range.startContainer === storyEl
             ? (storyEl.childNodes[range.startOffset] || storyEl.childNodes[range.startOffset - 1] || null)
             : range.startContainer;
           while (topNode && topNode.parentNode !== storyEl) {
             topNode = topNode.parentNode;
           }
-
-          if (e.key === 'ArrowDown' && topNode && !isSpecialBlock(topNode)) {
+          if (topNode && !isSpecialBlock(topNode)) {
             let next = topNode.nextSibling;
-            while (next && ((next.nodeType === 3 && !next.textContent.split(ZWSP).join('').trim()) || next.tagName === 'BR')) {
+            while (next && ((next.nodeType === 3 && !next.textContent.split(ZWSP).join('').trim()) || next.tagName === 'BR' || (next.classList && next.classList.contains('tg-edge-anchor')))) {
               next = next.nextSibling;
             }
             if (isSpecialBlock(next)) {
               const rect = range.getBoundingClientRect();
               const nodeRect = topNode.nodeType === 1 ? topNode.getBoundingClientRect() : rect;
-              const isLastLine = !rect.height || !nodeRect.height || (nodeRect.bottom - rect.bottom <= 12);
-              if (isLastLine) {
+              const isLastLine = !rect.height || !nodeRect.height || (nodeRect.bottom - rect.bottom <= 14);
+              const atEndOfText = e.key === 'ArrowDown'
+                ? isLastLine
+                : (range.startContainer.nodeType === 3 ? range.startOffset >= range.startContainer.textContent.length : true);
+              if (atEndOfText) {
                 e.preventDefault();
-                let anchorText = next.previousSibling;
-                if (!anchorText || anchorText.nodeType !== 3 || anchorText.textContent !== ZWSP) {
-                  anchorText = document.createTextNode(ZWSP);
-                  storyEl.insertBefore(anchorText, next);
-                }
-                const edgeRange = document.createRange();
-                edgeRange.setStart(anchorText, 1);
-                edgeRange.collapse(true);
-                sel.removeAllRanges();
-                sel.addRange(edgeRange);
+                placeCaretAtBlockEdge(next);
                 return;
               }
-            }
-          }
-
-          if (e.key === 'ArrowUp') {
-            const atZwsp = range.startContainer.nodeType === 3 && range.startContainer.textContent === ZWSP && range.startContainer.parentNode === storyEl;
-            const targetUpBlock = atZwsp ? range.startContainer.nextSibling : (isSpecialBlock(topNode) ? topNode : null);
-            if (targetUpBlock) {
-              e.preventDefault();
-              let prev = (atZwsp ? range.startContainer : targetUpBlock).previousSibling;
-              while (prev && prev.nodeType === 3 && !prev.textContent.split(ZWSP).join('').trim()) {
-                prev = prev.previousSibling;
-              }
-              if (!prev || isSpecialBlock(prev)) {
-                const p = document.createElement('p');
-                p.innerHTML = '<br>';
-                storyEl.insertBefore(p, atZwsp ? range.startContainer : targetUpBlock);
-                prev = p;
-              }
-              if (prev.nodeType === 1 && prev.tagName !== 'BR') {
-                placeCaretAtEnd(prev);
-              } else {
-                const upRange = document.createRange();
-                upRange.setStartBefore(prev);
-                upRange.collapse(true);
-                sel.removeAllRanges();
-                sel.addRange(upRange);
-              }
-              return;
             }
           }
         }
