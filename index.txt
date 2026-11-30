@@ -2457,7 +2457,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.8</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.9</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4899,26 +4899,37 @@
             }
           }
         }
-        // Снизу вверх: стрелка ↑ или ← после блока code / плеера (включая случай, когда плеер первый в статье)
+               // Снизу вверх: стрелка ↑ или ← после блока code / плеера (пропускаем любые пустые узлы)
         if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          const isEmptySpacerNode = n => {
+            if (!n) return false;
+            if (n.nodeType === 3) return !n.textContent.replace(/[\u200B\u00A0\s]/g, '');
+            if (n.nodeType === 1) {
+              if (isSpecialBlock(n)) return false;
+              const txt = (n.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
+              return !txt && !n.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed');
+            }
+            return true;
+          };
+
           let prevCandidate = null;
           let canJumpUp = false;
 
           if (range.startContainer === storyEl) {
             prevCandidate = storyEl.childNodes[range.startOffset - 1] || null;
-            while (prevCandidate && ((prevCandidate.nodeType === 3 && !prevCandidate.textContent.trim()) || prevCandidate.tagName === 'BR' || (prevCandidate.classList && prevCandidate.classList.contains('tg-edge-anchor')))) {
+            while (prevCandidate && isEmptySpacerNode(prevCandidate)) {
               prevCandidate = prevCandidate.previousSibling;
             }
             canJumpUp = true;
           } else if (topNode && !isSpecialBlock(topNode)) {
             prevCandidate = topNode.previousSibling;
-            while (prevCandidate && ((prevCandidate.nodeType === 3 && !prevCandidate.textContent.trim()) || prevCandidate.tagName === 'BR' || (prevCandidate.classList && prevCandidate.classList.contains('tg-edge-anchor')))) {
+            while (prevCandidate && isEmptySpacerNode(prevCandidate)) {
               prevCandidate = prevCandidate.previousSibling;
             }
-            const isEmptyLine = topNode.tagName === 'BR' || !(topNode.textContent || '').trim();
+            const isEmptyLine = isEmptySpacerNode(topNode);
             const rect = range.getBoundingClientRect();
             const nodeRect = topNode.nodeType === 1 ? topNode.getBoundingClientRect() : rect;
-            const isFirstLine = isEmptyLine || !rect.height || !nodeRect.height || (rect.top - nodeRect.top <= 18);
+            const isFirstLine = isEmptyLine || !rect.height || !nodeRect.height || (rect.top - nodeRect.top <= 22);
             canJumpUp = e.key === 'ArrowUp'
               ? isFirstLine
               : (isEmptyLine || range.startOffset === 0);
