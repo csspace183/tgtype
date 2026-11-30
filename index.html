@@ -2430,7 +2430,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.8.9</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.0</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4756,6 +4756,49 @@
                 placeCaretAtEnd(targetBefore);
                 return;
               }
+            }
+          }
+        }
+      }
+      if (e.key === 'Backspace') {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount && sel.isCollapsed) {
+          const range = sel.getRangeAt(0);
+          let targetBlock = null;
+          if (range.startContainer === storyEl) {
+            targetBlock = storyEl.childNodes[range.startOffset] || null;
+          } else if (range.startOffset === 0) {
+            let n = range.startContainer;
+            while (n && n.parentNode !== storyEl && n === n.parentNode.firstChild) {
+              n = n.parentNode;
+            }
+            if (n && n.parentNode === storyEl) targetBlock = n;
+          }
+          if (targetBlock && targetBlock.nodeType === 1 && (targetBlock.classList.contains('tg-code-block') || targetBlock.classList.contains('tg-ymusic-embed'))) {
+            const prev = targetBlock.previousSibling;
+            if (prev) {
+              e.preventDefault();
+              if (prev.nodeType === 3) {
+                if (prev.textContent.length > 0) {
+                  prev.textContent = prev.textContent.slice(0, -1);
+                }
+                if (!prev.textContent) prev.remove();
+              } else {
+                const prevText = prev.textContent || '';
+                if (!prevText.trim() && !prev.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  prev.remove();
+                } else {
+                  placeCaretAtEnd(prev);
+                }
+              }
+              const stayRange = document.createRange();
+              stayRange.setStartBefore(targetBlock);
+              stayRange.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(stayRange);
+              updatePublishState();
+              saveDraftToLocal();
+              return;
             }
           }
         }
