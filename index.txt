@@ -1511,13 +1511,41 @@
       text-align: left;
     }
     .access-dropdown.open { display: block; }
-    .access-dropdown-header {
-      padding: 12px 14px 10px;
+        .access-dropdown-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px 9px;
       font-size: 13px;
       font-weight: 700;
       color: var(--text);
       border-bottom: 1px solid var(--border-light);
     }
+    .access-header-copy {
+      background: none;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+    .access-header-copy:hover {
+      border-color: var(--border);
+      background: var(--hover-bg);
+      color: var(--text);
+    }
+    .access-header-copy.is-copied {
+      color: #28a745;
+    }
+
     .access-option {
       display: flex;
       align-items: center;
@@ -2382,7 +2410,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.8.4</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.8.5</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -2488,8 +2516,14 @@
               <button id="articleAccessBtn" class="article-access-btn" type="button" title="Открытый доступ">
                 <svg id="articleAccessIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
               </button>
-              <div id="articleAccessDropdown" class="access-dropdown article-access-dropdown">
-                <div class="access-dropdown-header">Параметры доступа</div>
+                              <div id="articleAccessDropdown" class="access-dropdown article-access-dropdown">
+                  <div class="access-dropdown-header">
+                    <span>Параметры доступа</span>
+                    <button type="button" id="copyArticleLinkInMenuBtn" class="access-header-copy" title="Скопировать ссылку на статью">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    </button>
+                  </div>
+
                 <button class="access-option" type="button" data-article-private="false">
                   <span class="access-opt-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg></span>
                   <span class="access-opt-text">
@@ -2702,18 +2736,36 @@
             await db.collection('articles').doc(currentSlug).update({ isPrivate: nextState });
             currentArticleIsPrivate = nextState;
             updateArticleAccessButtonUI();
-            const actor = getLoginName(currentUser);
-            const accessMsg = nextState ? `Закрыт доступ к статье (/${currentSlug})` : `Открыт доступ к статье (/${currentSlug})`;
-            writeSiteLog(actor ? `${actor}: ${accessMsg}` : accessMsg);
-            showToast(nextState ? 'Ограниченный доступ включён' : 'Открытый доступ включён');
+                          const actor = getLoginName(currentUser);
+              const accessMsg = nextState ? `Закрыт доступ к статье (/${currentSlug})` : `Открыт доступ к статье (/${currentSlug})`;
+              writeSiteLog(actor ? `${actor}: ${accessMsg}` : accessMsg);
+              showToast(nextState ? 'Доступ закрыт' : 'Доступ открыт', nextState);
+
           } catch (err) {
             alert('Ошибка изменения доступа: ' + err.message);
-          } finally {
-            articleAccessBtn.disabled = false;
-          }
+                     } finally {
+              articleAccessBtn.disabled = false;
+            }
+          });
         });
-      });
-    }
+
+        const copyArticleLinkInMenuBtn = document.getElementById('copyArticleLinkInMenuBtn');
+        if (copyArticleLinkInMenuBtn) {
+          copyArticleLinkInMenuBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            const shareUrl = `${window.location.origin}/${currentSlug}`;
+            navigator.clipboard?.writeText(shareUrl);
+            const origSvg = copyArticleLinkInMenuBtn.innerHTML;
+            copyArticleLinkInMenuBtn.classList.add('is-copied');
+            copyArticleLinkInMenuBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+            showToast('Ссылка скопирована');
+            setTimeout(() => {
+              copyArticleLinkInMenuBtn.classList.remove('is-copied');
+              copyArticleLinkInMenuBtn.innerHTML = origSvg;
+            }, 1400);
+          });
+        }
+      }
 
         const tgToast = document.getElementById('tgToast');
     let toastTimer = null;
