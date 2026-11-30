@@ -4317,7 +4317,118 @@
         storyEl.focus();
         const cmd = btn.dataset.cmd;
         const arg = btn.dataset.arg || null;
-const ul = document.createElement('ul');
+
+        if (cmd === 'formatBlock' && arg) {
+          const sel = window.getSelection();
+          if (!sel || !sel.rangeCount) return;
+          const node = sel.anchorNode;
+          if (!node || !storyEl.contains(node)) return;
+          const el = node.nodeType === 3 ? node.parentElement : node;
+          if (el?.closest('.tg-code-block')) return;
+
+          const targetTag = arg.toLowerCase();
+          const existingBlock = el?.closest(targetTag);
+
+          if (!sel.isCollapsed) {
+            const range = sel.getRangeAt(0);
+            const selectedText = range.toString().trim();
+            if (!selectedText) return;
+
+            if (existingBlock && storyEl.contains(existingBlock) && existingBlock.innerText.trim() === selectedText) {
+              const p = document.createElement('p');
+              p.innerHTML = existingBlock.innerHTML || '<br>';
+              existingBlock.replaceWith(p);
+              placeCaretAtEnd(p);
+            } else {
+              const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
+              const extracted = range.extractContents();
+              newEl.appendChild(extracted);
+
+              while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
+              while (newEl.lastChild && newEl.lastChild.tagName === 'BR') newEl.lastChild.remove();
+
+              const parentBlock = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('p, div, h3, blockquote');
+              if (parentBlock && parentBlock !== storyEl && storyEl.contains(parentBlock)) {
+                const afterRange = document.createRange();
+                afterRange.setStart(range.startContainer, range.startOffset);
+                afterRange.setEndAfter(parentBlock.lastChild || parentBlock);
+                const tailFrag = afterRange.extractContents();
+                while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
+                while (parentBlock.lastChild && parentBlock.lastChild.tagName === 'BR') parentBlock.lastChild.remove();
+
+                parentBlock.after(newEl);
+                if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  const tailP = document.createElement('p');
+                  tailP.appendChild(tailFrag);
+                  newEl.after(tailP);
+                }
+                if (!parentBlock.textContent.trim() && !parentBlock.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  parentBlock.remove();
+                }
+              } else {
+                range.insertNode(newEl);
+              }
+              placeCaretAtEnd(newEl);
+            }
+
+            updateActiveFormatButtons();
+            updatePublishState();
+            saveDraftToLocal();
+            return;
+          }
+
+          if (existingBlock && storyEl.contains(existingBlock)) {
+            const p = document.createElement('p');
+            p.innerHTML = existingBlock.innerHTML || '<br>';
+            existingBlock.replaceWith(p);
+            placeCaretAtEnd(p);
+          } else {
+            let lineBlock = el?.closest('p, div, h3, blockquote, li');
+            if (lineBlock === storyEl) lineBlock = null;
+
+            if (lineBlock && storyEl.contains(lineBlock)) {
+              const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
+              newEl.innerHTML = lineBlock.innerHTML || '<br>';
+              if (lineBlock.tagName === 'LI') {
+                lineBlock.innerHTML = '';
+                lineBlock.appendChild(newEl);
+              } else {
+                lineBlock.replaceWith(newEl);
+              }
+              placeCaretAtEnd(newEl);
+            } else {
+              const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
+              newEl.innerHTML = '<br>';
+              const range = sel.getRangeAt(0);
+              range.insertNode(newEl);
+              placeCaretAtEnd(newEl);
+            }
+          }
+
+          updateActiveFormatButtons();
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+
+        if (cmd === 'insertUnorderedList') {
+          const sel = window.getSelection();
+          if (!sel || !sel.rangeCount) return;
+          const wasCollapsed = sel.isCollapsed;
+
+          if (!wasCollapsed) {
+            const range = sel.getRangeAt(0);
+            const parentBlock = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('p, div');
+            if (parentBlock && parentBlock !== storyEl && storyEl.contains(parentBlock) && parentBlock.querySelector('br')) {
+              const extracted = range.extractContents();
+              const afterRange = document.createRange();
+              afterRange.setStart(range.startContainer, range.startOffset);
+              afterRange.setEndAfter(parentBlock.lastChild || parentBlock);
+              const tailFrag = afterRange.extractContents();
+              while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
+              while (parentBlock.lastChild && parentBlock.lastChild.tagName === 'BR') parentBlock.lastChild.remove();
+
+              const ul = document.createElement('ul');
               let curLi = document.createElement('li');
               Array.from(extracted.childNodes).forEach(child => {
                 if (child.nodeType === 1 && child.tagName === 'BR') {
@@ -4368,93 +4479,6 @@ const ul = document.createElement('ul');
             if (li && storyEl.contains(li)) placeCaretAtEnd(li);
           }
           updateActiveFormatButtons();
-          updatePublishState();
-          saveDraftToLocal();
-          return;
-        }
-                  if (curLi.textContent.trim() || curLi.querySelector('img, a')) {
-                    ul.appendChild(curLi);
-                    curLi = document.createElement('li');
-                  }
-                } else if (child.nodeType === 1 && ['P', 'DIV', 'LI'].includes(child.tagName)) {
-                  if (curLi.textContent.trim() || curLi.querySelector('img, a')) {
-                    ul.appendChild(curLi);
-                    curLi = document.createElement('li');
-                  }
-                  const li = document.createElement('li');
-                  li.innerHTML = child.innerHTML;
-                  if (li.textContent.trim() || li.querySelector('img, a')) ul.appendChild(li);
-                } else {
-                  curLi.appendChild(child);
-                }
-              });
-              if (curLi.textContent.trim() || curLi.querySelector('img, a')) {
-                ul.appendChild(curLi);
-              }
-
-              if (ul.children.length > 0) {
-                parentBlock.after(ul);
-                if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-                  const tailP = document.createElement('p');
-                  tailP.appendChild(tailFrag);
-                  ul.after(tailP);
-                }
-                if (!parentBlock.textContent.trim() && !parentBlock.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-                  parentBlock.remove();
-                }
-                placeCaretAtEnd(ul.lastElementChild);
-                updateActiveFormatButtons();
-                updatePublishState();
-                saveDraftToLocal();
-                return;
-              }
-            }
-          } else {
-            isolateCurrentLineForBlock(sel);
-          }
-
-          document.execCommand(cmd, false, arg);
-          if (wasCollapsed) {
-            const curNode = window.getSelection()?.anchorNode;
-            const curEl = curNode?.nodeType === 3 ? curNode.parentElement : curNode;
-            const li = curEl?.closest('li');
-            if (li && storyEl.contains(li)) placeCaretAtEnd(li);
-          }
-          updateActiveFormatButtons();
-          updatePublishState();
-          saveDraftToLocal();
-          return;
-        }
-
-        if (cmd === 'insertUnorderedList') {
-          const sel = window.getSelection();
-          const wasCollapsed = sel && sel.isCollapsed;
-          if (wasCollapsed) {
-            isolateCurrentLineForBlock(sel);
-          }
-          document.execCommand(cmd, false, arg);
-          if (wasCollapsed) {
-            const curNode = window.getSelection()?.anchorNode;
-            const curEl = curNode?.nodeType === 3 ? curNode.parentElement : curNode;
-            const li = curEl?.closest('li');
-            if (li && storyEl.contains(li)) placeCaretAtEnd(li);
-          }
-          updateActiveFormatButtons();
-          updatePublishState();
-          saveDraftToLocal();
-          return;
-        }
-
-        if (cmd === 'insertUnorderedList') {
-          const sel = window.getSelection();
-          const wasCollapsed = sel && sel.isCollapsed;
-          document.execCommand(cmd, false, arg);
-          if (wasCollapsed) {
-            const curNode = window.getSelection()?.anchorNode;
-            const curEl = curNode?.nodeType === 3 ? curNode.parentElement : curNode;
-            const li = curEl?.closest('li');
-            if (li && storyEl.contains(li)) placeCaretAtEnd(li);
-          }
           updatePublishState();
           saveDraftToLocal();
           return;
