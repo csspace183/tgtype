@@ -2457,7 +2457,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.4</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.0.5</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4410,7 +4410,6 @@
 
           return lineP;
         };
-
         if (cmd === 'formatBlock' && arg) {
           const sel = window.getSelection();
           if (!sel || !sel.rangeCount) return;
@@ -4422,15 +4421,65 @@
           const targetTag = arg.toLowerCase();
           const existingBlock = el?.closest(targetTag);
 
+          if (!sel.isCollapsed) {
+            // Режим выделения: применяем строго к выделенному фрагменту, не задевая невыделенные строки
+            const range = sel.getRangeAt(0);
+            const selectedText = range.toString().trim();
+            if (!selectedText) return;
+
+            if (existingBlock && storyEl.contains(existingBlock) && existingBlock.innerText.trim() === selectedText) {
+              const p = document.createElement('p');
+              p.innerHTML = existingBlock.innerHTML || '<br>';
+              existingBlock.replaceWith(p);
+              placeCaretAtEnd(p);
+            } else {
+              const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
+              const extracted = range.extractContents();
+              newEl.appendChild(extracted);
+
+              // Убираем пустые <br> на стыках, чтобы выделенный блок встал ровно
+              while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
+              while (newEl.lastChild && newEl.lastChild.tagName === 'BR') newEl.lastChild.remove();
+
+              const parentBlock = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('p, div, h3, blockquote');
+              if (parentBlock && parentBlock !== storyEl && storyEl.contains(parentBlock)) {
+                const afterRange = document.createRange();
+                afterRange.setStart(range.startContainer, range.startOffset);
+                afterRange.setEndAfter(parentBlock.lastChild || parentBlock);
+                const tailFrag = afterRange.extractContents();
+                while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
+                while (parentBlock.lastChild && parentBlock.lastChild.tagName === 'BR') parentBlock.lastChild.remove();
+
+                parentBlock.after(newEl);
+                if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  const tailP = document.createElement('p');
+                  tailP.appendChild(tailFrag);
+                  newEl.after(tailP);
+                }
+                if (!parentBlock.textContent.trim() && !parentBlock.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  parentBlock.remove();
+                }
+              } else {
+                range.insertNode(newEl);
+              }
+              placeCaretAtEnd(newEl);
+            }
+
+            updateActiveFormatButtons();
+            updatePublishState();
+            saveDraftToLocal();
+            return;
+          }
+
           if (existingBlock && storyEl.contains(existingBlock)) {
-            const isolated = sel.isCollapsed ? isolateCurrentLineForBlock(sel) : existingBlock;
+            const isolated = isolateCurrentLineForBlock(sel);
             const targetToUnwrap = isolated || existingBlock;
             const p = document.createElement('p');
             p.innerHTML = targetToUnwrap.innerHTML || '<br>';
             targetToUnwrap.replaceWith(p);
             placeCaretAtEnd(p);
           } else {
-            let lineBlock = sel.isCollapsed ? isolateCurrentLineForBlock(sel) : (el?.closest('p, div, h3, blockquote, li'));
+            let lineBlock = isolateCurrentLineForBlock(sel);
             if (lineBlock === storyEl) lineBlock = null;
 
             if (lineBlock && storyEl.contains(lineBlock)) {
@@ -4445,19 +4494,89 @@
               placeCaretAtEnd(newEl);
             } else {
               const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
-              if (!sel.isCollapsed) {
-                const range = sel.getRangeAt(0);
-                newEl.appendChild(range.extractContents());
-                range.insertNode(newEl);
-              } else {
-                newEl.innerHTML = '<br>';
-                const range = sel.getRangeAt(0);
-                range.insertNode(newEl);
-              }
+              newEl.innerHTML = '<br>';
+              const range = sel.getRangeAt(0);
+              range.insertNode(newEl);
               placeCaretAtEnd(newEl);
             }
           }
 
+          updateActiveFormatButtons();
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+
+        if (cmd === 'insertUnorderedList') {
+          const sel = window.getSelection();
+          if (!sel || !sel.rangeCount) return;
+          const wasCollapsed = sel.isCollapsed;
+
+          if (!wasCollapsed) {
+            // Если выделено несколько строк через <br> — превращаем каждую строку выделения в отдельный пункт списка
+            const range = sel.getRangeAt(0);
+            const parentBlock = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('p, div');
+            if (parentBlock && parentBlock !== storyEl && storyEl.contains(parentBlock) && parentBlock.querySelector('br')) {
+              const extracted = range.extractContents();
+              const afterRange = document.createRange();
+              afterRange.setStart(range.startContainer, range.startOffset);
+              afterRange.setEndAfter(parentBlock.lastChild || parentBlock);
+              const tailFrag = afterRange.extractContents();
+              while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
+              while (parentBlock.lastChild && parentBlock.lastChild.tagName === 'BR') parentBlock.lastChild.remove();
+
+              const ul = document.createElement('ul');
+              let curLi = document.createElement('li');
+              Array.from(extracted.childNodes).forEach(child => {
+                if (child.nodeType === 1 && child.tagName === 'BR') {
+                  if (curLi.textContent.trim() || curLi.querySelector('img, a')) {
+                    ul.appendChild(curLi);
+                    curLi = document.createElement('li');
+                  }
+                } else if (child.nodeType === 1 && ['P', 'DIV', 'LI'].includes(child.tagName)) {
+                  if (curLi.textContent.trim() || curLi.querySelector('img, a')) {
+                    ul.appendChild(curLi);
+                    curLi = document.createElement('li');
+                  }
+                  const li = document.createElement('li');
+                  li.innerHTML = child.innerHTML;
+                  if (li.textContent.trim() || li.querySelector('img, a')) ul.appendChild(li);
+                } else {
+                  curLi.appendChild(child);
+                }
+              });
+              if (curLi.textContent.trim() || curLi.querySelector('img, a')) {
+                ul.appendChild(curLi);
+              }
+
+              if (ul.children.length > 0) {
+                parentBlock.after(ul);
+                if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  const tailP = document.createElement('p');
+                  tailP.appendChild(tailFrag);
+                  ul.after(tailP);
+                }
+                if (!parentBlock.textContent.trim() && !parentBlock.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  parentBlock.remove();
+                }
+                placeCaretAtEnd(ul.lastElementChild);
+                updateActiveFormatButtons();
+                updatePublishState();
+                saveDraftToLocal();
+                return;
+              }
+            }
+          } else {
+            isolateCurrentLineForBlock(sel);
+          }
+
+          document.execCommand(cmd, false, arg);
+          if (wasCollapsed) {
+            const curNode = window.getSelection()?.anchorNode;
+            const curEl = curNode?.nodeType === 3 ? curNode.parentElement : curNode;
+            const li = curEl?.closest('li');
+            if (li && storyEl.contains(li)) placeCaretAtEnd(li);
+          }
           updateActiveFormatButtons();
           updatePublishState();
           saveDraftToLocal();
