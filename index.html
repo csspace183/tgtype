@@ -2430,7 +2430,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.1</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v0.9.3</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -4720,10 +4720,9 @@
           while (topNode && topNode.parentNode !== storyEl) {
             topNode = topNode.parentNode;
           }
-
           if (e.key === 'ArrowDown' && topNode && !isSpecialBlock(topNode)) {
             let next = topNode.nextSibling;
-            while (next && ((next.nodeType === 3 && !next.textContent.trim()) || next.tagName === 'BR')) {
+            while (next && ((next.nodeType === 3 && !next.textContent.replace(/\u200B/g, '').trim()) || next.tagName === 'BR')) {
               next = next.nextSibling;
             }
             if (isSpecialBlock(next)) {
@@ -4732,8 +4731,13 @@
               const isLastLine = !rect.height || !nodeRect.height || (nodeRect.bottom - rect.bottom <= 12);
               if (isLastLine) {
                 e.preventDefault();
+                let anchorText = next.previousSibling;
+                if (!anchorText || anchorText.nodeType !== 3 || anchorText.textContent !== '\u200B') {
+                  anchorText = document.createTextNode('\u200B');
+                  storyEl.insertBefore(anchorText, next);
+                }
                 const edgeRange = document.createRange();
-                edgeRange.setStartBefore(next);
+                edgeRange.setStart(anchorText, 1);
                 edgeRange.collapse(true);
                 sel.removeAllRanges();
                 sel.addRange(edgeRange);
@@ -4770,13 +4774,14 @@
           }
         }
       }
-
       if (e.key === 'Backspace') {
         const sel = window.getSelection();
         if (sel && sel.rangeCount && sel.isCollapsed) {
           const range = sel.getRangeAt(0);
           let targetBlock = null;
-          if (range.startContainer === storyEl) {
+          if (range.startContainer.nodeType === 3 && range.startContainer.textContent === '\u200B' && range.startContainer.parentNode === storyEl) {
+            targetBlock = range.startContainer.nextSibling;
+          } else if (range.startContainer === storyEl) {
             targetBlock = storyEl.childNodes[range.startOffset] || null;
           } else if (range.startOffset === 0) {
             let n = range.startContainer;
@@ -4786,7 +4791,10 @@
             if (n && n.parentNode === storyEl) targetBlock = n;
           }
           if (targetBlock && targetBlock.nodeType === 1 && (targetBlock.classList.contains('tg-code-block') || targetBlock.classList.contains('tg-ymusic-embed'))) {
-            const prev = targetBlock.previousSibling;
+            let prev = targetBlock.previousSibling;
+            if (prev && prev.nodeType === 3 && prev.textContent === '\u200B') {
+              prev = prev.previousSibling;
+            }
             if (prev) {
               e.preventDefault();
               if (prev.nodeType === 3) {
@@ -4802,8 +4810,13 @@
                   placeCaretAtEnd(prev);
                 }
               }
+              let anchorText = targetBlock.previousSibling;
+              if (!anchorText || anchorText.nodeType !== 3 || anchorText.textContent !== '\u200B') {
+                anchorText = document.createTextNode('\u200B');
+                storyEl.insertBefore(anchorText, targetBlock);
+              }
               const stayRange = document.createRange();
-              stayRange.setStartBefore(targetBlock);
+              stayRange.setStart(anchorText, 1);
               stayRange.collapse(true);
               sel.removeAllRanges();
               sel.addRange(stayRange);
