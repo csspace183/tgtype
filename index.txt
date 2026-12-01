@@ -2513,7 +2513,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.2</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.3</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -7034,7 +7034,7 @@
             u.ip && u.ip !== 'не определён' && u.ip !== '—' &&
             liveState.bannedIps.some(b => (b.docId === ipToDocKey(u.ip) || b.ip === u.ip) && isBanStillActive(b))
           );
-          const isOnlineUaBanned = !isSelfAdmin && Boolean(
+                    const isOnlineUaBanned = !isSelfAdmin && Boolean(
             rawUaStr &&
             liveState.bannedUas.some(b => b.docId === uaToDocKey(rawUaStr) && isBanStillActive(b))
           );
@@ -7043,6 +7043,11 @@
           if (isOnlineIpBanned) onlineBanTags.push('ip');
           if (isOnlineUaBanned) onlineBanTags.push('u.agent');
           const prevBannedSuffixHtml = buildBanTagsSuffix(onlineBanTags);
+          const buildOnlineTargetTags = (extraTag = '') => {
+            const list = [...onlineBanTags];
+            if (extraTag && !list.includes(extraTag)) list.push(extraTag);
+            return list;
+          };
           tr.innerHTML = `
             <td><span class="${isOnlineUserBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(u.user || 'Гость')}</b></span>${prevBannedSuffixHtml}</td>
 
@@ -7126,24 +7131,53 @@
                 writeSiteLog(modActor ? `${modActor}: Забанен аккаунт ${u.user}${res.reason ? ' (' + res.reason + ')' : ''}` : `Забанен аккаунт ${u.user}`);
                 showToast(`Аккаунт ${u.user} забанен`, true);
               });
-              floatingModMenu.querySelector('.fm-ban-ip')?.addEventListener('click', async () => {
+                           floatingModMenu.querySelector('.fm-ban-ip')?.addEventListener('click', async () => {
                 closeFloatingModMenu();
                 const res = await openBanReasonModal('Забанить IP-адрес', `IP: <b>${renderIpWithFlagHtml(u.ip, u.countryCode)}</b>`);
                 if (res === null) return;
                 const nowTs = Date.now();
                 const targetOwner = u.user || 'Гость';
+                const targetTags = buildOnlineTargetTags('ip');
                 await db.collection('banned_ips').doc(ipToDocKey(u.ip)).set({
                   ip: u.ip,
                   countryCode: u.countryCode || '',
                   login: targetOwner,
+                  targetUid: onlineTargetUid || '',
+                  lastBannedAccount: resolvedPrevBanned || '',
+                  userAgent: rawUaStr || '',
                   reason: res.reason,
                   bannedAt: nowTs,
                   expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                 });
                 const modActor = getLoginName(currentUser);
-                const logMsg = `Забанен IP ${u.ip} (${targetOwner})${res.reason ? ' (' + res.reason + ')' : ''}`;
+                const targetLabel = targetTags.length ? `${targetOwner} (${targetTags.join(', ')})` : targetOwner;
+                const logMsg = `Забанен IP ${u.ip} [${targetLabel}]${res.reason ? ' (' + res.reason + ')' : ''}`;
                 writeSiteLog(modActor ? `${modActor}: ${logMsg}` : logMsg);
                 showToast(`IP ${u.ip} забанен`, true);
+              });
+
+              floatingModMenu.querySelector('.fm-ban-ua')?.addEventListener('click', async () => {
+                closeFloatingModMenu();
+                const res = await openBanReasonModal('Забанить User-Agent', `User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(rawUaStr)}</span>`);
+                if (res === null) return;
+                const nowTs = Date.now();
+                const targetOwner = u.user || 'Гость';
+                const targetTags = buildOnlineTargetTags('u.agent');
+                await db.collection('banned_uas').doc(uaToDocKey(rawUaStr)).set({
+                  userAgent: rawUaStr,
+                  login: targetOwner,
+                  targetUid: onlineTargetUid || '',
+                  lastBannedAccount: resolvedPrevBanned || '',
+                  ip: u.ip || '',
+                  reason: res.reason,
+                  bannedAt: nowTs,
+                  expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                });
+                const modActor = getLoginName(currentUser);
+                const targetLabel = targetTags.length ? `${targetOwner} (${targetTags.join(', ')})` : targetOwner;
+                const logMsg = `Забанен User-Agent [${targetLabel}]${res.reason ? ' (' + res.reason + ')' : ''}`;
+                writeSiteLog(modActor ? `${modActor}: ${logMsg}` : logMsg);
+                showToast('User-Agent забанен', true);
               });
 
               floatingModMenu.querySelector('.fm-ban-ua')?.addEventListener('click', async () => {
@@ -7669,7 +7703,13 @@
                 msgHtml = `${actorPart}${buildBanTagsSuffix(logTags)}${msgHtml.slice(colonIdx)}`;
               }
             }
-
+            msgHtml = msgHtml.replace(/\[([^\]]+)\]/g, (_, inner) => {
+              const m = inner.match(/^([^(]+?)(?:\s*\(([^)]+)\))?$/);
+              if (!m) return escapeHtml(inner);
+              const baseName = m[1].trim();
+              const tags = m[2] ? m[2].split(',').map(s => s.trim()).filter(Boolean) : [];
+              return `<b>${escapeHtml(baseName)}</b>${buildBanTagsSuffix(tags)}`;
+            });
             if (!/Удалена статья/.test(rawText)) {
               msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]+)\)/gi, '(<a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть статью в новой вкладке">/$1</a>)');
             }
@@ -7716,10 +7756,41 @@
           allBans.forEach(b => {
             const li = document.createElement('li');
             li.className = 'ban-item';
-                        let labelHtml = '';
-            const ownerTag = b.login ? ` <span style="color:var(--muted); font-weight:400;">(${escapeHtml(b.login)})</span>` : '';
+                                   let labelHtml = '';
+            const banOwnerName = String(b.login || '').trim();
+            const banOwnerLow = banOwnerName.toLowerCase();
+            const matchedSessForBan = liveState.presenceDocs.find(p =>
+              (b.ip && p.ip === b.ip) ||
+              (b.userAgent && p.userAgent === b.userAgent) ||
+              (banOwnerLow && banOwnerLow !== 'гость' && String(p.user || '').toLowerCase() === banOwnerLow)
+            );
+            const matchedUserForBan = liveState.userDocs.find(ud =>
+              (b.targetUid && ud.uid === b.targetUid) ||
+              (banOwnerLow && banOwnerLow !== 'гость' && String(ud.login || '').toLowerCase() === banOwnerLow)
+            );
+            const resolvedBanPrevAcc = String(b.lastBannedAccount || matchedSessForBan?.lastBannedAccount || matchedUserForBan?.lastBannedAccount || '').trim();
+            const resolvedBanIp = String(b.ip || matchedSessForBan?.ip || matchedUserForBan?.ip || '').trim();
+            const resolvedBanUa = String(b.userAgent || matchedSessForBan?.userAgent || matchedUserForBan?.userAgent || '').trim();
+
+            const banSubTags = [];
+            if (resolvedBanPrevAcc && resolvedBanPrevAcc.toLowerCase() !== banOwnerLow) {
+              banSubTags.push(resolvedBanPrevAcc);
+            }
+            if (resolvedBanIp && resolvedBanIp !== 'не определён' && resolvedBanIp !== '—' &&
+              liveState.bannedIps.some(x => (x.docId === ipToDocKey(resolvedBanIp) || x.ip === resolvedBanIp) && isBanStillActive(x))) {
+              banSubTags.push('ip');
+            }
+            if (resolvedBanUa &&
+              liveState.bannedUas.some(x => x.docId === uaToDocKey(resolvedBanUa) && isBanStillActive(x))) {
+              banSubTags.push('u.agent');
+            }
+            const banSubTagsHtml = buildBanTagsSuffix(banSubTags);
+            const ownerTag = banOwnerName
+              ? ` <span style="color:var(--muted); font-weight:400;">— ${escapeHtml(banOwnerName)}${banSubTagsHtml}</span>`
+              : '';
+
             if (b.type === 'user') {
-              labelHtml = `Аккаунт: ${escapeHtml(b.login || b.docId)}`;
+              labelHtml = `Аккаунт: <span class="banned-author-tag">${escapeHtml(b.login || b.docId)}</span>${banSubTagsHtml}`;
             } else if (b.type === 'ip') {
               labelHtml = `IP-адрес: ${renderIpWithFlagHtml(b.ip || b.docId, b.countryCode)}${ownerTag}`;
             } else {
