@@ -5893,22 +5893,30 @@
                const pingPresence = async () => {
           if (!db) return;
           const net = await getClientNetworkInfo();
-          const uLogin = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
+                    const uLogin = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
           const uUid = auth && auth.currentUser ? auth.currentUser.uid : '';
-          const rememberedPrev = getLastBannedAccount();
+          let rememberedPrev = getLastBannedAccount();
+          if (rememberedPrev) {
+            try {
+              const bCheck = await db.collection('banned_users').where('login', '==', rememberedPrev).limit(1).get();
+              const stillBanned = !bCheck.empty && bCheck.docs.some(d => isBanStillActive(d.data()));
+              if (!stillBanned) {
+                localStorage.removeItem('tgtype_last_banned_acc');
+                rememberedPrev = '';
+              }
+            } catch (e) {}
+          }
           const presencePatch = {
             lastSeen: Date.now(),
             day: todayKey,
             uid: uUid,
             user: uLogin || 'Гость',
+            lastBannedAccount: rememberedPrev,
             path: window.location.pathname || '/',
             ip: net.ip,
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
           };
-          if (rememberedPrev) {
-            presencePatch.lastBannedAccount = rememberedPrev;
-          }
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
 
         };
@@ -7262,8 +7270,10 @@
           filteredUsers.forEach(u => {
             const uLogin = u.login || (u.uid === currentUser?.uid ? getLoginName(currentUser) : '—');
             const uLoginLow = String(uLogin).toLowerCase();
-                        const isUBanned = Boolean((u.uid && bannedUidLookup.has(u.uid)) || (uLoginLow && bannedLoginLookup.has(uLoginLow)));
-
+            const isUBanned = uLoginLow !== ADMIN_LOGIN && Boolean(
+              (u.uid && bannedUidLookup.has(u.uid)) ||
+              (uLoginLow && uLoginLow !== '—' && bannedLoginLookup.has(uLoginLow))
+            );
             const isUOnline = isUserNowOnline(u);
             const postsCnt = (u.uid && articlesCountByUid[u.uid]) || articlesCountByLogin[uLoginLow] || 0;
             const rawUaStr = u.userAgent || '';
@@ -7807,18 +7817,22 @@
             const li = document.createElement('li');
             li.className = 'ban-item';
                                    let labelHtml = '';
-            const banOwnerName = String(b.login || '').trim();
+                        const banOwnerName = String(b.login || '').trim();
             const banOwnerLow = banOwnerName.toLowerCase();
             const matchedSessForBan = liveState.presenceDocs.find(p =>
-              (b.ip && p.ip === b.ip) ||
-              (b.userAgent && p.userAgent === b.userAgent) ||
-              (banOwnerLow && banOwnerLow !== 'гость' && String(p.user || '').toLowerCase() === banOwnerLow)
+              (b.type === 'ip' && b.ip && p.ip === b.ip) ||
+              (b.type === 'ua' && b.userAgent && p.userAgent === b.userAgent) ||
+              (b.type === 'user' && banOwnerLow && banOwnerLow !== 'гость' && String(p.user || '').toLowerCase() === banOwnerLow)
             );
             const matchedUserForBan = liveState.userDocs.find(ud =>
               (b.targetUid && ud.uid === b.targetUid) ||
               (banOwnerLow && banOwnerLow !== 'гость' && String(ud.login || '').toLowerCase() === banOwnerLow)
             );
-            const resolvedBanPrevAcc = String(b.lastBannedAccount || matchedSessForBan?.lastBannedAccount || matchedUserForBan?.lastBannedAccount || '').trim();
+            const rawPrevAcc = String(b.lastBannedAccount || matchedSessForBan?.lastBannedAccount || matchedUserForBan?.lastBannedAccount || '').trim();
+            const resolvedBanPrevAcc = (rawPrevAcc && liveState.bannedUsers.some(x => String(x.login || '').toLowerCase() === rawPrevAcc.toLowerCase() && isBanStillActive(x)))
+              ? rawPrevAcc
+              : '';
+
             const resolvedBanIp = String(b.ip || matchedSessForBan?.ip || matchedUserForBan?.ip || '').trim();
             const resolvedBanUa = String(b.userAgent || matchedSessForBan?.userAgent || matchedUserForBan?.userAgent || '').trim();
 
