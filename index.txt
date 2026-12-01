@@ -6648,19 +6648,57 @@
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
     let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
     let maxArticleSizeKb = Math.min(980, Math.max(50, Number(localStorage.getItem('tgtype_max_article_kb') || 750) || 750));
+    function insertImageNodeWithoutTrailingLine(src) {
+      storyEl.focus();
+      const wrap = document.createElement('div');
+      wrap.className = 'tg-img-block';
+      wrap.setAttribute('contenteditable', 'false');
+      const imgEl = document.createElement('img');
+      imgEl.src = src;
+      wrap.appendChild(imgEl);
+
+      const edgeState = getEdgeCaretState();
+      if (edgeState && edgeState.block && storyEl.contains(edgeState.block)) {
+        if (edgeState.side === 'before') {
+          edgeState.block.before(wrap);
+        } else {
+          edgeState.block.after(wrap);
+        }
+      } else {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          let topNode = range.startContainer === storyEl
+            ? (storyEl.childNodes[range.startOffset] || storyEl.childNodes[range.startOffset - 1] || null)
+            : range.startContainer;
+          while (topNode && topNode.parentNode !== storyEl) topNode = topNode.parentNode;
+
+          if (topNode && topNode.nodeType === 1 && !isSpecialBlock(topNode) && !isEdgeTargetBlock(topNode) && !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '') && !topNode.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed, .tg-img-block')) {
+            topNode.replaceWith(wrap);
+          } else {
+            range.insertNode(wrap);
+          }
+        } else {
+          storyEl.appendChild(wrap);
+        }
+      }
+
+      while (wrap.nextSibling && wrap.nextSibling.nodeType === 1 && wrap.nextSibling.tagName === 'BR') {
+        wrap.nextSibling.remove();
+      }
+      placeCaretAtBlockEdge(wrap, 'after');
+      updatePublishState();
+      saveDraftToLocal();
+    }
 
     function compressAndInsertImage(file) {
       if (!file) return;
       const reader = new FileReader();
       reader.onload = event => {
         const rawResult = event.target.result;
-               if (!imgCompressEnabled) {
-          storyEl.focus();
-          document.execCommand('insertHTML', false, `<img src="${rawResult}"><br>`);
-          wrapStandaloneImagesInEditor();
-          ensureLeadingParagraphBeforeMedia();
-          updatePublishState();
-          saveDraftToLocal();
+        if (!imgCompressEnabled) {
+          insertImageNodeWithoutTrailingLine(rawResult);
           return;
         }
         const img = new Image();
@@ -6680,12 +6718,7 @@
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
           const dataUrl = canvas.toDataURL('image/jpeg', imgCompressQuality / 100);
-          storyEl.focus();
-          document.execCommand('insertHTML', false, `<img src="${dataUrl}"><br>`);
-          wrapStandaloneImagesInEditor();
-          ensureLeadingParagraphBeforeMedia();
-          updatePublishState();
-          saveDraftToLocal();
+          insertImageNodeWithoutTrailingLine(dataUrl);
         };
 
         img.src = rawResult;
