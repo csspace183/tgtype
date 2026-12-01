@@ -2069,17 +2069,17 @@
     .ua-raw-input:focus {
       border-color: var(--text);
     }
-       .path-cell-wrap {
+    .path-cell-wrap {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      max-width: 185px;
+      max-width: 225px;
     }
     .path-short-txt {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 156px;
+      max-width: 196px;
       display: inline-block;
     }
 
@@ -2514,7 +2514,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.4</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.5</a>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -5952,9 +5952,12 @@
           }
                     const knownPrev = getLastKnownAccount();
           const basePath = window.location.pathname || '/';
-          const isAuthModalOpen = Boolean(authModal && authModal.style.display === 'flex');
+                  const isAuthModalOpen = Boolean(authModal && authModal.style.display === 'flex');
+          const typedLogin = isAuthModalOpen ? cleanLogin(loginInput.value) : '';
+          const activeAttemptLogin = typedLogin || (window.lastAuthAttemptLogin || '');
+          const authLabelBase = isRegMode ? 'Регистрация' : 'Вход';
           const authModalSuffix = isAuthModalOpen
-            ? (isRegMode ? ' (Регистрация)' : ' (Вход)')
+            ? (activeAttemptLogin ? ` (${authLabelBase}: ${activeAttemptLogin})` : ` (${authLabelBase})`)
             : '';
           const hasAuthAttemptError = isAuthModalOpen && Boolean(window.lastAuthAttemptFailed);
           const presencePatch = {
@@ -5966,7 +5969,8 @@
             lastKnownAccount: knownPrev,
             path: basePath + authModalSuffix,
             authFailed: hasAuthAttemptError,
-            authFailedLogin: hasAuthAttemptError ? (window.lastAuthAttemptLogin || '') : '',
+            authFailedLogin: activeAttemptLogin,
+
             ip: net.ip,
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
@@ -6258,12 +6262,20 @@
     function cleanLogin(raw) {
       return raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
     }
+        let loginPresenceDebounce = null;
+    loginInput.addEventListener('input', () => {
+      if (loginPresenceDebounce) clearTimeout(loginPresenceDebounce);
+      loginPresenceDebounce = setTimeout(() => {
+        if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
+      }, 450);
+    });
     loginInput.addEventListener('keydown', e => {
       if (e.key === 'Enter') {
         e.preventDefault();
         passInput.focus();
       }
     });
+
     authForm.addEventListener('submit', async (e) => {
 
       e.preventDefault();
@@ -7313,8 +7325,8 @@
             if (extraTag && !list.includes(extraTag)) list.push(extraTag);
             return list;
           };
-          let pathDisplayHtml = rawPath;
-          const authSuffixMatch = rawPathStr.match(/^(.*?)(\s\((?:Вход|Регистрация)\))$/);
+                    let pathDisplayHtml = rawPath;
+          const authSuffixMatch = rawPathStr.match(/^(.*?)(\s\((?:Вход|Регистрация)(?::\s*[^)]+)?\))$/);
           if (authSuffixMatch) {
             const basePart = escapeHtml(authSuffixMatch[1]);
             const tagPart = escapeHtml(authSuffixMatch[2]);
