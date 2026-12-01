@@ -4776,16 +4776,61 @@
             saveDraftToLocal();
             return;
           }
-                       if (existingBlock && storyEl.contains(existingBlock)) {
+                    const getCaretCharOffset = (root) => {
+            const s = window.getSelection();
+            if (!s || !s.rangeCount) return 0;
+            const r = s.getRangeAt(0);
+            if (!root.contains(r.startContainer)) return 0;
+            const pre = document.createRange();
+            pre.selectNodeContents(root);
+            pre.setEnd(r.startContainer, r.startOffset);
+            return pre.toString().length;
+          };
+
+          const restoreCaretCharOffset = (root, targetOffset) => {
+            const s = window.getSelection();
+            if (!s) return;
+            let passed = 0;
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+            let txtNode;
+            while ((txtNode = walker.nextNode())) {
+              const len = txtNode.nodeValue.length;
+              if (passed + len >= targetOffset) {
+                const r = document.createRange();
+                r.setStart(txtNode, Math.max(0, targetOffset - passed));
+                r.collapse(true);
+                s.removeAllRanges();
+                s.addRange(r);
+                return;
+              }
+              passed += len;
+            }
+            placeCaretAtEnd(root);
+          };
+
+          const getInheritedColor = (startNode, stopEl) => {
+            let cur = startNode && startNode.nodeType === 3 ? startNode.parentElement : startNode;
+            while (cur && cur !== storyEl) {
+              if (cur.style && cur.style.color) return cur.style.color;
+              if (cur.getAttribute && cur.getAttribute('color')) return cur.getAttribute('color');
+              if (cur === stopEl) break;
+              cur = cur.parentElement;
+            }
+            return '';
+          };
+
+          if (existingBlock && storyEl.contains(existingBlock)) {
+            const caretInBlock = getCaretCharOffset(existingBlock);
             const prevSib = existingBlock.previousElementSibling;
             const nextSib = existingBlock.nextElementSibling;
-            const canMergeWithNeighbor = (elNode) => elNode && ['P', 'DIV'].includes(elNode.tagName) && elNode.innerText.trim().length > 0;
+            const canMergeWithNeighbor = (elNode) => elNode && ['P', 'DIV'].includes(elNode.tagName) && elNode.innerText.trim().length > 0 && !elNode.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed');
 
             if (canMergeWithNeighbor(prevSib) || canMergeWithNeighbor(nextSib)) {
               const innerFrag = document.createDocumentFragment();
               while (existingBlock.firstChild) innerFrag.appendChild(existingBlock.firstChild);
 
               if (canMergeWithNeighbor(prevSib)) {
+                const baseOffset = prevSib.innerText.length;
                 prevSib.appendChild(document.createElement('br'));
                 prevSib.appendChild(innerFrag);
                 existingBlock.remove();
@@ -4794,19 +4839,19 @@
                   while (nextSib.firstChild) prevSib.appendChild(nextSib.firstChild);
                   nextSib.remove();
                 }
-                placeCaretAtEnd(prevSib);
+                restoreCaretCharOffset(prevSib, baseOffset + caretInBlock);
               } else {
                 const firstChildOfNext = nextSib.firstChild;
                 nextSib.insertBefore(document.createElement('br'), firstChildOfNext);
                 nextSib.insertBefore(innerFrag, nextSib.firstChild);
                 existingBlock.remove();
-                placeCaretAtEnd(nextSib);
+                restoreCaretCharOffset(nextSib, caretInBlock);
               }
             } else {
               const p = document.createElement('p');
               p.innerHTML = existingBlock.innerHTML || '<br>';
               existingBlock.replaceWith(p);
-              placeCaretAtEnd(p);
+              restoreCaretCharOffset(p, caretInBlock);
             }
           } else {
             const curRange = sel.getRangeAt(0);
@@ -4816,14 +4861,29 @@
 
             if (targetContainer.querySelector('br') && typeof sel.modify === 'function') {
               const origRange = curRange.cloneRange();
+              const inheritedColor = getInheritedColor(origRange.startContainer, targetContainer);
               sel.modify('move', 'backward', 'lineboundary');
+              const lineStartRange = sel.getRangeAt(0).cloneRange();
+              const preCaret = document.createRange();
+              preCaret.setStart(lineStartRange.startContainer, lineStartRange.startOffset);
+              preCaret.setEnd(origRange.startContainer, origRange.startOffset);
+              const caretOffsetInLine = preCaret.toString().length;
+
               sel.modify('extend', 'forward', 'lineboundary');
               const lineRange = sel.getRangeAt(0).cloneRange();
               const pickedText = lineRange.toString().trim();
 
               if (pickedText && pickedText !== targetContainer.innerText.trim()) {
                 const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
-                newEl.appendChild(lineRange.extractContents());
+                const extractedLine = lineRange.extractContents();
+                if (inheritedColor && !extractedLine.querySelector('[style*="color"], font[color]')) {
+                  const colorSpan = document.createElement('span');
+                  colorSpan.style.color = inheritedColor;
+                  colorSpan.appendChild(extractedLine);
+                  newEl.appendChild(colorSpan);
+                } else {
+                  newEl.appendChild(extractedLine);
+                }
                 while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
                 while (newEl.lastChild && newEl.lastChild.tagName === 'BR') newEl.lastChild.remove();
 
@@ -4853,7 +4913,7 @@
                   }
                 }
 
-                placeCaretAtEnd(newEl);
+                restoreCaretCharOffset(newEl, caretOffsetInLine);
                 updateActiveFormatButtons();
                 updatePublishState();
                 saveDraftToLocal();
@@ -4865,6 +4925,7 @@
             }
 
             if (lineBlock && storyEl.contains(lineBlock)) {
+              const caretInLine = getCaretCharOffset(lineBlock);
               const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
               newEl.innerHTML = lineBlock.innerHTML || '<br>';
               if (lineBlock.tagName === 'LI') {
@@ -4873,7 +4934,7 @@
               } else {
                 lineBlock.replaceWith(newEl);
               }
-              placeCaretAtEnd(newEl);
+              restoreCaretCharOffset(newEl, caretInLine);
             } else {
               const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
               newEl.innerHTML = '<br>';
