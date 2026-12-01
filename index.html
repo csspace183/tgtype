@@ -6448,12 +6448,11 @@
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 40);
           const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
-                    const srcCodeEl = node.querySelector('code');
+                              const srcCodeEl = node.querySelector('code');
           const hasRichInsideCode = Boolean(srcCodeEl && srcCodeEl.querySelector('b, strong, i, em, u, s, strike, del, font, a, span[style*="color"]'));
           const rawCode = srcCodeEl?.textContent || '';
 
           const safeBlock = document.createElement('div');
-
           safeBlock.className = 'tg-code-block' + (wasCollapsed ? ' is-collapsed' : '');
           safeBlock.setAttribute('contenteditable', 'false');
 
@@ -6477,13 +6476,29 @@
               <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
             </div>
           `;
-                   const langOut = safeBlock.querySelector('.tg-code-lang');
-          langOut.textContent = detectedLang || 'code';
-          if (langRaw) langOut.dataset.customTitle = '1';
-          safeBlock.querySelector('code').textContent = rawCode;
+          const langOut = safeBlock.querySelector('.tg-code-lang');
+          langOut.textContent = rawLang || 'code';
+          if (isCustomTitle) langOut.dataset.customTitle = '1';
+
+          const tagOut = safeBlock.querySelector('.tg-code-tag');
+          tagOut.textContent = rawTag;
+          if (rawTagColor && /^#[0-9a-f]{3,6}$|^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i.test(rawTagColor.trim())) {
+            tagOut.style.color = rawTagColor.trim();
+            safeBlock.querySelector('.tg-code-tag-wrap').style.color = rawTagColor.trim();
+          }
+
+          const codeOut = safeBlock.querySelector('code');
+          if (hasRichInsideCode && srcCodeEl) {
+            const richDiv = document.createElement('div');
+            for (const ch of Array.from(srcCodeEl.childNodes)) {
+              const cleaned = cleanNode(ch);
+              if (cleaned) richDiv.appendChild(cleaned);
+            }
+            codeOut.innerHTML = richDiv.innerHTML;
+          } else {
+            codeOut.textContent = rawCode;
+          }
           return safeBlock;
-
-
         }
 
         // Сохраняем встроенные плееры при переносе между заметками
@@ -6540,17 +6555,7 @@
           const langOut = safeBlock.querySelector('.tg-code-lang');
           langOut.textContent = detectedLang || 'code';
           if (langRaw) langOut.dataset.customTitle = '1';
-                    const codeOut = safeBlock.querySelector('code');
-          if (hasRichInsideCode && srcCodeEl) {
-            const richDiv = document.createElement('div');
-            for (const ch of Array.from(srcCodeEl.childNodes)) {
-              const cleaned = cleanNode(ch);
-              if (cleaned) richDiv.appendChild(cleaned);
-            }
-            codeOut.innerHTML = richDiv.innerHTML;
-          } else {
-            codeOut.textContent = rawCode;
-          }
+          safeBlock.querySelector('code').textContent = rawCode;
           return safeBlock;
 
         }
