@@ -2254,8 +2254,8 @@
       margin: 0;
       padding: 0;
     }
-    .logs-list.is-expanded {
-      max-height: 320px;
+        .logs-list.is-expanded {
+      max-height: 560px;
       overflow-y: auto;
       padding-right: 4px;
     }
@@ -6785,11 +6785,12 @@
         bannedUsers: [],
         bannedIps: [],
         bannedUas: [],
-        logs: [],
+                logs: [],
         reports: [],
-                logsExpanded: false,
+        logsVisibleCount: 5,
         logsFullHeight: false,
         userCollapsedOverride: null
+
 
       };
 
@@ -7272,9 +7273,11 @@
             docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
             await batch.commit();
           }
-          liveState.logs = [];
-          liveState.logsExpanded = false;
+                    liveState.logs = [];
+          liveState.logsVisibleCount = 5;
+          liveState.logsFullHeight = false;
           renderLivePanel();
+
           showToast('Журнал событий очищен');
         } catch (err) {
           alert('Ошибка очистки логов: ' + err.message);
@@ -8240,9 +8243,11 @@
         if (sortedLogs.length === 0) {
           logsContainer.innerHTML = '<div style="font-size:13px; color:var(--muted);">Событий пока нет.</div>';
         } else {
-          const visibleLogs = liveState.logsExpanded ? sortedLogs : sortedLogs.slice(0, 5);
+                    const effectiveCount = Math.min(sortedLogs.length, liveState.logsVisibleCount);
+          const visibleLogs = sortedLogs.slice(0, effectiveCount);
           const ulLogs = document.createElement('ul');
-          ulLogs.className = 'logs-list' + (liveState.logsExpanded && !liveState.logsFullHeight ? ' is-expanded' : '');
+          ulLogs.className = 'logs-list' + (effectiveCount > 5 && !liveState.logsFullHeight ? ' is-expanded' : '');
+
 
                     visibleLogs.forEach(item => {
             const li = document.createElement('li');
@@ -8320,24 +8325,50 @@
 
           logsContainer.innerHTML = '';
           logsContainer.appendChild(ulLogs);
-          if (sortedLogs.length > 5) {
+                    if (sortedLogs.length > 5) {
+            const remainingCount = sortedLogs.length - effectiveCount;
             const actionsDiv = document.createElement('div');
             actionsDiv.className = 'logs-actions';
             actionsDiv.style.justifyContent = 'flex-start';
-            const toggleMoreBtn = document.createElement('button');
-            toggleMoreBtn.type = 'button';
-            toggleMoreBtn.className = 'panel-online-btn';
-            toggleMoreBtn.textContent = liveState.logsExpanded
-              ? 'Свернуть до 5 ▴'
-              : `Показать ещё (${sortedLogs.length - 5}) ▾`;
-            toggleMoreBtn.addEventListener('click', () => {
-              liveState.logsExpanded = !liveState.logsExpanded;
-              if (!liveState.logsExpanded) liveState.logsFullHeight = false;
-              renderLivePanel();
-            });
-            actionsDiv.appendChild(toggleMoreBtn);
+            actionsDiv.style.flexWrap = 'wrap';
 
-            if (liveState.logsExpanded) {
+            if (remainingCount > 0) {
+              const stepNext = Math.min(25, remainingCount);
+              const toggleMoreBtn = document.createElement('button');
+              toggleMoreBtn.type = 'button';
+              toggleMoreBtn.className = 'panel-online-btn';
+              toggleMoreBtn.textContent = `Показать ещё ${stepNext} ▾`;
+              toggleMoreBtn.addEventListener('click', () => {
+                liveState.logsVisibleCount = Math.min(sortedLogs.length, effectiveCount + 25);
+                renderLivePanel();
+              });
+              actionsDiv.appendChild(toggleMoreBtn);
+
+              if (remainingCount > stepNext) {
+                const showAllBtn = document.createElement('button');
+                showAllBtn.type = 'button';
+                showAllBtn.className = 'panel-online-btn';
+                showAllBtn.textContent = `Показать все (${remainingCount}) ▾`;
+                showAllBtn.addEventListener('click', () => {
+                  liveState.logsVisibleCount = sortedLogs.length;
+                  renderLivePanel();
+                });
+                actionsDiv.appendChild(showAllBtn);
+              }
+            }
+
+            if (effectiveCount > 5) {
+              const collapseBtn = document.createElement('button');
+              collapseBtn.type = 'button';
+              collapseBtn.className = 'panel-online-btn';
+              collapseBtn.textContent = 'Свернуть до 5 ▴';
+              collapseBtn.addEventListener('click', () => {
+                liveState.logsVisibleCount = 5;
+                liveState.logsFullHeight = false;
+                renderLivePanel();
+              });
+              actionsDiv.appendChild(collapseBtn);
+
               const fullHeightBtn = document.createElement('button');
               fullHeightBtn.type = 'button';
               fullHeightBtn.className = 'panel-online-btn';
@@ -8351,6 +8382,7 @@
 
             logsContainer.appendChild(actionsDiv);
           }
+
 
         }
 
