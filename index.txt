@@ -1077,7 +1077,6 @@
     #story .tg-ymusic-embed.is-edge-caret iframe {
       border-radius: 10px;
     }
-
     #story .tg-code-block {
       position: relative;
       margin: 18px 0;
@@ -1085,8 +1084,11 @@
       border: 1px solid var(--code-border);
       background: var(--code-bg);
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-weight: 400;
+      text-align: left;
       transition: box-shadow 0.15s ease, border-color 0.15s ease;
     }
+
         #story .tg-code-block.is-selected-block {
       border-color: #1a73e8 !important;
     }
@@ -4657,7 +4659,7 @@
         }
       }
     });
-    document.addEventListener('copy', e => {
+        document.addEventListener('copy', e => {
       const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
       const sel = window.getSelection();
       const insideStory = (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) || selectedBlocks.length > 0;
@@ -4668,14 +4670,21 @@
       if (sel && sel.rangeCount && !sel.isCollapsed) {
         wrap.appendChild(sel.getRangeAt(0).cloneContents());
       }
+      // Удаляем обрезанные куски карточек из выделения и заменяем их на целые карточки без дубликатов
+      wrap.querySelectorAll('.tg-code-block').forEach(partial => partial.remove());
       selectedBlocks.forEach(b => {
-        const alreadyInWrap = Array.from(wrap.querySelectorAll('.tg-code-block')).some(wb => wb.innerText === b.innerText);
-        if (!alreadyInWrap) {
-          const clone = b.cloneNode(true);
-          clone.classList.remove('is-selected-block');
-          wrap.appendChild(clone);
-        }
+        const clone = b.cloneNode(true);
+        clone.classList.remove('is-selected-block', 'is-edge-caret');
+        wrap.appendChild(clone);
       });
+
+      if (wrap.innerHTML.trim() && e.clipboardData) {
+        e.preventDefault();
+        e.clipboardData.setData('text/html', wrap.innerHTML);
+        e.clipboardData.setData('text/plain', wrap.innerText);
+      }
+    });
+
       wrap.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
 
       if (wrap.innerHTML.trim() && e.clipboardData) {
@@ -5930,9 +5939,11 @@
           return document.createTextNode(node.nodeValue);
         }
         if (node.nodeType !== 1) return null;
-                // Безопасно пересобираем карточки CODE только из чистого текста (защита от XSS)
+                 // Безопасно пересобираем карточки CODE только из чистого текста (защита от XSS)
         if (node.classList && node.classList.contains('tg-code-block')) {
+          if (node.parentElement && node.parentElement.closest('.tg-code-block')) return null;
           const wasCollapsed = node.classList.contains('is-collapsed');
+
           const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'code').trim().slice(0, 40);
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 40);
