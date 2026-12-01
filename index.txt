@@ -4430,7 +4430,16 @@
       alignPopover.classList.remove('open');
       strikePopover.classList.toggle('open');
     });
+        function isSelectionInsideCodeBlock() {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return false;
+      const node = sel.anchorNode;
+      const el = node && node.nodeType === 3 ? node.parentElement : node;
+      return Boolean(el && el.closest('.tg-code-block'));
+    }
+
     function execInlineFormatOnSelectionOrWord(cmd) {
+      if (isSelectionInsideCodeBlock()) return;
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount || !storyEl.contains(sel.anchorNode)) return;
       if (!sel.isCollapsed) {
@@ -4495,16 +4504,16 @@
         }
       }
     }
-
     document.querySelectorAll('.strike-opt').forEach(opt => {
       opt.addEventListener('mousedown', e => e.preventDefault());
       opt.addEventListener('click', e => {
         e.stopPropagation();
+        strikePopover.classList.remove('open');
+        if (isSelectionInsideCodeBlock()) return;
         const cmd = opt.dataset.cmd;
-        storyEl.focus();
+        storyEl.focus({ preventScroll: true });
         execInlineFormatOnSelectionOrWord(cmd);
         strikeCurrentIcon.innerHTML = opt.querySelector('svg').innerHTML;
-        strikePopover.classList.remove('open');
         updateActiveFormatButtons();
         updatePublishState();
         saveDraftToLocal();
@@ -5404,14 +5413,16 @@
       if (!alignWrap.contains(e.target)) alignPopover.classList.remove('open');
       if (!strikeWrap.contains(e.target)) strikePopover.classList.remove('open');
     });
-    document.querySelectorAll('.tool-btn[data-cmd]').forEach(btn => {
+        document.querySelectorAll('.tool-btn[data-cmd]').forEach(btn => {
       btn.addEventListener('mousedown', e => e.preventDefault());
       btn.addEventListener('click', () => {
         colorPopover.classList.remove('open');
         alignPopover.classList.remove('open');
         strikePopover.classList.remove('open');
-        storyEl.focus();
+        if (isSelectionInsideCodeBlock()) return;
+        storyEl.focus({ preventScroll: true });
         const cmd = btn.dataset.cmd;
+
         const arg = btn.dataset.arg || null;
         if (cmd === 'formatBlock' && arg) {
           const sel = window.getSelection();
