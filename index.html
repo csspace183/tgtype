@@ -4852,6 +4852,9 @@
           saveDraftToLocal();
           return;
         }
+        const isEmptyParaBetweenCards = el => el && el.nodeType === 1 && !isSpecialBlock(el) &&
+          !(el.textContent || '').replace(/[\u200B\u00A0\s]/g, '') &&
+          !el.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed');
 
         if (e.key === 'ArrowRight') {
           e.preventDefault();
@@ -4859,8 +4862,12 @@
           if (side === 'before') {
             placeCaretAtBlockEdge(activeEdge, 'after');
           } else {
+            let probe = activeEdge.nextElementSibling;
+            while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.nextElementSibling)) {
+              probe = probe.nextElementSibling;
+            }
             clearEdgeCaret();
-            let afterEl = activeEdge.nextElementSibling;
+            let afterEl = probe;
             if (!afterEl) {
               afterEl = document.createElement('p');
               afterEl.innerHTML = '<br>';
@@ -4874,6 +4881,32 @@
               r.collapse(true);
               sel.removeAllRanges();
               sel.addRange(r);
+            }
+          }
+          return;
+        }
+
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (side === 'after') {
+            placeCaretAtBlockEdge(activeEdge, 'before');
+          } else {
+            let probe = activeEdge.previousElementSibling;
+            while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.previousElementSibling)) {
+              probe = probe.previousElementSibling;
+            }
+            clearEdgeCaret();
+            let beforeEl = probe;
+            if (!beforeEl) {
+              beforeEl = document.createElement('p');
+              beforeEl.innerHTML = '<br>';
+              activeEdge.before(beforeEl);
+            }
+            if (isEdgeTargetBlock(beforeEl)) {
+              placeCaretAtBlockEdge(beforeEl, 'after');
+            } else {
+              placeCaretAtEnd(beforeEl);
             }
           }
           return;
@@ -4933,15 +4966,18 @@
           }
           return;
         }
-
         if (e.key === 'ArrowDown') {
           e.preventDefault();
           e.stopImmediatePropagation();
           if (side === 'before') {
             placeCaretAtBlockEdge(activeEdge, 'after');
           } else {
+            let probe = activeEdge.nextElementSibling;
+            while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.nextElementSibling)) {
+              probe = probe.nextElementSibling;
+            }
             clearEdgeCaret();
-            let afterEl = activeEdge.nextElementSibling;
+            let afterEl = probe;
             if (!afterEl) {
               afterEl = document.createElement('p');
               afterEl.innerHTML = '<br>';
@@ -4966,8 +5002,12 @@
           if (side === 'after') {
             placeCaretAtBlockEdge(activeEdge, 'before');
           } else {
+            let probe = activeEdge.previousElementSibling;
+            while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.previousElementSibling)) {
+              probe = probe.previousElementSibling;
+            }
             clearEdgeCaret();
-            let beforeEl = activeEdge.previousElementSibling;
+            let beforeEl = probe;
             if (!beforeEl) {
               beforeEl = document.createElement('p');
               beforeEl.innerHTML = '<br>';
