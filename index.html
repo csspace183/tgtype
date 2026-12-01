@@ -4944,7 +4944,6 @@
           }
           return;
         }
-
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -4971,28 +4970,7 @@
           return;
         }
 
-        if (e.key === 'ArrowLeft') {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          if (side === 'after') {
-            placeCaretAtBlockEdge(activeEdge, 'before');
-          } else {
-            clearEdgeCaret();
-            let beforeEl = activeEdge.previousElementSibling;
-            if (!beforeEl) {
-              beforeEl = document.createElement('p');
-              beforeEl.innerHTML = '<br>';
-              activeEdge.before(beforeEl);
-            }
-            if (isEdgeTargetBlock(beforeEl)) {
-              placeCaretAtBlockEdge(beforeEl, 'after');
-            } else {
-              placeCaretAtEnd(beforeEl);
-            }
-          }
-          return;
-        }
-               if ((e.altKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        if ((e.altKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
           e.preventDefault();
           e.stopImmediatePropagation();
           pushStoryUndoState();
@@ -5025,7 +5003,8 @@
           }
           return;
         }
-               if (e.key === 'ArrowDown') {
+
+        if (e.key === 'ArrowDown') {
           e.preventDefault();
           e.stopImmediatePropagation();
           if (side === 'before') {
@@ -5035,18 +5014,13 @@
             while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.nextElementSibling)) {
               probe = probe.nextElementSibling;
             }
+            if (!probe) return;
             clearEdgeCaret();
-            let afterEl = probe;
-            if (!afterEl) {
-              afterEl = document.createElement('p');
-              afterEl.innerHTML = '<br>';
-              activeEdge.after(afterEl);
-            }
-            if (isEdgeTargetBlock(afterEl)) {
-              placeCaretAtBlockEdge(afterEl, 'before');
+            if (isEdgeTargetBlock(probe)) {
+              placeCaretAtBlockEdge(probe, 'before');
             } else {
               const r = document.createRange();
-              r.setStart(afterEl, 0);
+              r.setStart(probe, 0);
               r.collapse(true);
               sel.removeAllRanges();
               sel.addRange(r);
@@ -5119,25 +5093,26 @@
             (n.nodeType === 3 && !n.textContent.replace(/[\u200B\u00A0\s]/g, '')) ||
             (n.nodeType === 1 && n.tagName === 'BR')
           );
-
           if (e.key === 'Backspace') {
-            const isEmptyCurrent = !topNode || (!isSpecialBlock(topNode) && !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '') && !topNode.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed'));
+            const isEmptyCurrent = !topNode || (!isSpecialBlock(topNode) && !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '') && !topNode.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed, .tg-img-block'));
             const atStartOfLine = isEmptyCurrent || (range.startOffset === 0 && (range.startContainer === topNode || range.startContainer === topNode?.firstChild));
             if (atStartOfLine) {
               let prev = range.startContainer === storyEl
-                ? storyEl.childNodes[range.startOffset - 1]
+                ? storyEl.childNodes.item(Math.max(0, range.startOffset - 1))
                 : topNode?.previousSibling;
+              if (range.startContainer === storyEl && range.startOffset === 0) prev = null;
               while (prev && isSpacer(prev)) prev = prev.previousSibling;
               if (isEdgeTargetBlock(prev)) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                if (isEmptyCurrent && topNode && topNode !== storyEl) {
+                if (isEmptyCurrent && topNode && topNode !== storyEl && topNode !== prev && !isSpecialBlock(topNode)) {
                   topNode.remove();
                 }
                 placeCaretAtBlockEdge(prev, 'after');
                 return;
               }
             }
+
                     } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
                         let caretRectUp = range.getBoundingClientRect();
             if (!caretRectUp || caretRectUp.height === 0) {
