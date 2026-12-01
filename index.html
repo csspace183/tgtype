@@ -6010,17 +6010,15 @@
               activeBanState.user = (doc.exists && isBanStillActive(doc.data())) ? doc.data() : null;
               enforceLiveBan();
             }, () => {});
-            let sawUserDoc = false;
-            userDocExistsUnsub = db.collection('users').doc(u.uid).onSnapshot(async doc => {
-              if (doc.exists) {
-                sawUserDoc = true;
-              } else if (sawUserDoc) {
+                      userDocExistsUnsub = db.collection('users').doc(u.uid).onSnapshot(async doc => {
+              if (!doc.exists && !doc.metadata.fromCache) {
                 localStorage.removeItem('tgtype_last_known_acc');
                 localStorage.removeItem('tgtype_last_banned_acc');
                 try { await auth.signOut(); } catch (e) {}
                 showToast('Ваш аккаунт был удалён администратором', true);
               }
             }, () => {});
+
           } else {
             enforceLiveBan();
           }
@@ -7526,12 +7524,22 @@
 
                     {
                       countdown: 0,
-                      onConfirm: async () => {
+                                            onConfirm: async () => {
                         await db.collection('users').doc(u.uid).delete();
                         await db.collection('banned_users').doc(u.uid).delete().catch(() => {});
+                        const activeSessDocs = liveState.presenceDocs.filter(p => p.uid === u.uid || String(p.user || '').toLowerCase() === uLoginLow);
+                        if (activeSessDocs.length > 0) {
+                          await Promise.all(activeSessDocs.map(s => db.collection('presence').doc(s.id).set({
+                            user: 'Гость',
+                            uid: '',
+                            lastKnownAccount: '',
+                            lastBannedAccount: ''
+                          }, { merge: true }).catch(() => {})));
+                        }
                         if (userPosts.length > 0) {
                           await Promise.all(userPosts.map(p => db.collection('articles').doc(p.id).delete().catch(() => {})));
                         }
+
                         const modActor = getLoginName(currentUser);
                         const delLabel = uBanTags.length ? `${uLogin} (${uBanTags.join(', ')})` : uLogin;
                         writeSiteLog(modActor ? `${modActor}: Удалён аккаунт [${delLabel}]` : `Удалён аккаунт [${delLabel}]`);
