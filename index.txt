@@ -2514,8 +2514,8 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog"           <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.2</a> title="Список обновлений">build v1.4.1</a>
-                    <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.4</a>
+    <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
           </button>
@@ -5950,11 +5950,13 @@
               }
             } catch (e) {}
           }
-                   const knownPrev = getLastKnownAccount();
+                    const knownPrev = getLastKnownAccount();
           const basePath = window.location.pathname || '/';
-          const authModalSuffix = (authModal && authModal.style.display === 'flex')
+          const isAuthModalOpen = Boolean(authModal && authModal.style.display === 'flex');
+          const authModalSuffix = isAuthModalOpen
             ? (isRegMode ? ' (Регистрация)' : ' (Вход)')
             : '';
+          const hasAuthAttemptError = isAuthModalOpen && Boolean(window.lastAuthAttemptFailed);
           const presencePatch = {
             lastSeen: Date.now(),
             day: todayKey,
@@ -5963,6 +5965,8 @@
             lastBannedAccount: rememberedPrev,
             lastKnownAccount: knownPrev,
             path: basePath + authModalSuffix,
+            authFailed: hasAuthAttemptError,
+            authFailedLogin: hasAuthAttemptError ? (window.lastAuthAttemptLogin || '') : '',
             ip: net.ip,
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
@@ -6204,7 +6208,20 @@
         }
       }
     }
+      window.lastAuthAttemptFailed = false;
+    window.lastAuthAttemptLogin = '';
+    const markAuthAttemptFailed = (attemptedLogin = '') => {
+      window.lastAuthAttemptFailed = true;
+      window.lastAuthAttemptLogin = attemptedLogin || '';
+      if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
+    };
+    const clearAuthAttemptFailed = () => {
+      window.lastAuthAttemptFailed = false;
+      window.lastAuthAttemptLogin = '';
+    };
+
     switchModeBtn.addEventListener('click', () => {
+      clearAuthAttemptFailed();
       setAuthMode(!isRegMode);
       if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
       loginInput.focus();
@@ -6223,6 +6240,7 @@
 
       } else {
 
+        clearAuthAttemptFailed();
         setAuthMode(false);
         authModal.style.display = 'flex';
         if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
@@ -6230,6 +6248,7 @@
       }
     });
     document.getElementById('closeModalBtn').addEventListener('click', () => {
+      clearAuthAttemptFailed();
       publishAfterAuth = false;
       if (authPublishHint) authPublishHint.style.display = 'none';
       authModal.style.display = 'none';
@@ -6252,19 +6271,21 @@
 
       const login = cleanLogin(loginInput.value);
       const pass = passInput.value;
-
       if (isRegMode) {
         const lastReg = Number(localStorage.getItem('tgtype_last_reg') || 0);
         if (Date.now() - lastReg < ONE_HOUR) {
           modalMsg.textContent = 'Вы недавно уже создавали аккаунт. Попробуйте позже.';
+          markAuthAttemptFailed(login);
           return;
         }
-               if (!login || login.length < 3 || login.length > 20) {
+        if (!login || login.length < 3 || login.length > 20) {
           modalMsg.textContent = 'Логин: от 3 до 20 латинских символов (a-z, 0-9).';
+          markAuthAttemptFailed(login);
           return;
         }
         if (!pass || pass.length < 6) {
           modalMsg.textContent = 'Пароль: минимум 6 символов.';
+          markAuthAttemptFailed(login);
           return;
         }
 
@@ -6275,6 +6296,7 @@
             const cfgSnap = await db.collection('settings').doc('global').get();
             if (cfgSnap.exists && cfgSnap.data().disableRegistration) {
               modalMsg.textContent = 'Регистрация новых аккаунтов временно приостановлена администратором.';
+              markAuthAttemptFailed(login);
               submitAuthBtn.disabled = false;
               return;
             }
@@ -6284,17 +6306,20 @@
           const ipBan = await checkBanStatus(null, ip);
           if (ipBan) {
             modalMsg.textContent = formatBanMessage(ipBan, 'Регистрация с вашего IP заблокирована.');
+            markAuthAttemptFailed(login);
             submitAuthBtn.disabled = false;
             return;
           }
-                    if (db) {
+          if (db) {
             const takenSnap = await db.collection('users').where('login', '==', login).limit(1).get();
             if (!takenSnap.empty || login === ADMIN_LOGIN) {
               modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
+              markAuthAttemptFailed(login);
               submitAuthBtn.disabled = false;
               return;
             }
           }
+
           const techAuthEmail = `${login}.${Date.now()}@tgtype.local`;
           const cred = await auth.createUserWithEmailAndPassword(techAuthEmail, pass);
           if (cred && cred.user) {
@@ -6313,8 +6338,8 @@
               }).catch(() => {});
             }
           }
-
-                    localStorage.setItem('tgtype_last_reg', String(Date.now()));
+          clearAuthAttemptFailed();
+          localStorage.setItem('tgtype_last_reg', String(Date.now()));
           writeSiteLog(`${login}: Зарегистрировался (IP: ${ip})`);
           authModal.style.display = 'none';
 
@@ -6324,7 +6349,7 @@
             setTimeout(() => actionBtn.click(), 80);
           }
         } catch (err) {
-
+          markAuthAttemptFailed(login);
           if (err.code === 'auth/email-already-in-use') {
             modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
           } else {
@@ -6333,6 +6358,7 @@
         } finally {
           submitAuthBtn.disabled = false;
         }
+
                  } else {
         const lockUntil = Number(localStorage.getItem('tgtype_login_lock') || 0);
         if (Date.now() < lockUntil) {
@@ -6383,15 +6409,16 @@
               return;
             }
           }
-
-                            if (uid && db) {
+          if (uid && db) {
             const userPatch = {
               uid: uid,
               login: login,
               ip: ip,
               countryCode: cachedClientCountry || '',
               userAgent: navigator.userAgent || '',
-              lastLoginAt: Date.now()
+              lastLoginAt: Date.now(),
+              lastAuthFailedAt: 0,
+              lastAuthFailedType: ''
             };
             const prevBannedOnLogin = getLastBannedAccount();
             if (prevBannedOnLogin && prevBannedOnLogin.toLowerCase() !== login) {
@@ -6399,11 +6426,11 @@
             }
             db.collection('users').doc(uid).set(userPatch, { merge: true }).catch(() => {});
           }
-                    localStorage.removeItem('tgtype_login_fails');
+          clearAuthAttemptFailed();
+          localStorage.removeItem('tgtype_login_fails');
           localStorage.removeItem('tgtype_login_lock');
           localStorage.removeItem('tgtype_login_locked_at');
           writeSiteLog(`${login}: Вошёл в аккаунт (IP: ${ip})`);
-
           authModal.style.display = 'none';
           showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', `Выйти (${login})`);
 
@@ -6411,8 +6438,20 @@
             publishAfterAuth = false;
             setTimeout(() => actionBtn.click(), 80);
           }
-                  } catch (err) {
+        } catch (err) {
+          markAuthAttemptFailed(login);
+          if (db && login && login !== ADMIN_LOGIN) {
+            db.collection('users').where('login', '==', login).limit(1).get().then(snap => {
+              if (!snap.empty) {
+                snap.docs[0].ref.set({
+                  lastAuthFailedAt: Date.now(),
+                  lastAuthFailedType: 'login'
+                }, { merge: true }).catch(() => {});
+              }
+            }).catch(() => {});
+          }
           const failIp = cachedClientIp || 'не определён';
+
           if (err.code === 'auth/too-many-requests') {
             const lockedAt = Number(localStorage.getItem('tgtype_login_locked_at')) || Date.now();
             const until = lockedAt + getLoginLockMs();
@@ -7274,16 +7313,25 @@
             if (extraTag && !list.includes(extraTag)) list.push(extraTag);
             return list;
           };
+          let pathDisplayHtml = rawPath;
+          const authSuffixMatch = rawPathStr.match(/^(.*?)(\s\((?:Вход|Регистрация)\))$/);
+          if (authSuffixMatch) {
+            const basePart = escapeHtml(authSuffixMatch[1]);
+            const tagPart = escapeHtml(authSuffixMatch[2]);
+            const tagStyle = u.authFailed ? ' style="color:#d9534f; font-weight:700;"' : '';
+            pathDisplayHtml = `${basePart}<span${tagStyle}>${tagPart}</span>`;
+          }
 
           tr.innerHTML = `
             <td><span class="${isOnlineUserBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(u.user || 'Гость')}</b></span>${prevBannedSuffixHtml}</td>
 
             <td title="${rawPath}">
               <div class="path-cell-wrap">
-                <span class="path-short-txt" title="${rawPath}">${rawPath}</span>
+                <span class="path-short-txt" title="${rawPath}">${pathDisplayHtml}</span>
                 <button type="button" class="path-copy-btn" title="Скопировать ссылку вкладки">${COPY_ICON_SVG}</button>
               </div>
             </td>
+
             <td>${ipHtml}</td>
             <td title="${rawUa}">${browserOsHtml}</td>
             <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
@@ -7481,9 +7529,14 @@
             const postsCnt = (u.uid && articlesCountByUid[u.uid]) || articlesCountByLogin[uLoginLow] || 0;
             const rawUaStr = u.userAgent || '';
             const rawUa = escapeHtml(rawUaStr || '—');
+                       const hasUserAuthFail = Number(u.lastAuthFailedAt || 0) > 0;
+            const authFailBadgeHtml = hasUserAuthFail
+              ? ` <span style="color:#d9534f; font-weight:700;" title="Неудачная попытка входа: ${formatRuDate(u.lastAuthFailedAt)}">(Неудачный вход)</span>`
+              : '';
             const lastSeenHtml = isUOnline
-              ? '<span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>'
-              : formatRuDate(u.lastLoginAt || u.createdAt);
+              ? `<span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>${authFailBadgeHtml}`
+              : `${formatRuDate(u.lastLoginAt || u.createdAt)}${authFailBadgeHtml}`;
+
                         const matchedOnlineSess = onlineUsersList.find(ou =>
               (u.uid && ou.uid === u.uid) ||
               (uLoginLow && String(ou.user || '').trim().toLowerCase() === uLoginLow)
