@@ -4383,12 +4383,27 @@
         <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
       `;
     }
-
     function applyCodeHighlight(codeEl, preserveCaret = false) {
       if (!codeEl) return;
-      const caretPos = preserveCaret ? getCaretOffsetIn(codeEl) : null;
+      const hasManualRich = Boolean(codeEl.querySelector('b, strong, i, em, u, s, strike, del, font, a, span[style*="color"]'));
       const raw = (codeEl.textContent || '').replace(/class="hl-(?:com|str|tag|kw|num)">/g, '');
-      codeEl.innerHTML = raw ? highlightCodeText(raw) : '';
+      if (!hasManualRich) {
+        const caretPos = preserveCaret ? getCaretOffsetIn(codeEl) : null;
+        codeEl.innerHTML = raw ? highlightCodeText(raw) : '';
+        if (preserveCaret && caretPos !== null) {
+          setCaretOffsetIn(codeEl, caretPos);
+        }
+      }
+      const block = codeEl.closest('.tg-code-block');
+      normalizeCodeBlockStructure(block);
+      const langLabel = block?.querySelector('.tg-code-lang');
+      if (langLabel && !langLabel.dataset.customTitle) {
+        langLabel.textContent = detectCodeLanguage(raw);
+      }
+      updateCodeToggleUI(block);
+      return;
+    }
+
       const block = codeEl.closest('.tg-code-block');
       normalizeCodeBlockStructure(block);
       const langLabel = block?.querySelector('.tg-code-lang');
@@ -4437,11 +4452,10 @@
       const el = node && node.nodeType === 3 ? node.parentElement : node;
       return Boolean(el && el.closest('.tg-code-block'));
     }
-
     function execInlineFormatOnSelectionOrWord(cmd) {
-      if (isSelectionInsideCodeBlock()) return;
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount || !storyEl.contains(sel.anchorNode)) return;
+
       if (!sel.isCollapsed) {
         document.execCommand(cmd, false, null);
         return;
@@ -4504,14 +4518,15 @@
         }
       }
     }
-    document.querySelectorAll('.strike-opt').forEach(opt => {
+        document.querySelectorAll('.strike-opt').forEach(opt => {
       opt.addEventListener('mousedown', e => e.preventDefault());
       opt.addEventListener('click', e => {
         e.stopPropagation();
         strikePopover.classList.remove('open');
-        if (isSelectionInsideCodeBlock()) return;
         const cmd = opt.dataset.cmd;
-        storyEl.focus({ preventScroll: true });
+        if (!isSelectionInsideCodeBlock()) {
+          storyEl.focus({ preventScroll: true });
+        }
         execInlineFormatOnSelectionOrWord(cmd);
         strikeCurrentIcon.innerHTML = opt.querySelector('svg').innerHTML;
         updateActiveFormatButtons();
@@ -4521,12 +4536,14 @@
     });
 
     codeBtn.addEventListener('mousedown', e => e.preventDefault());
-    codeBtn.addEventListener('click', () => {
+        codeBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
+      if (isSelectionInsideCodeBlock()) return;
 
       const block = document.createElement('div');
+
       block.className = 'tg-code-block';
       block.setAttribute('contenteditable', 'false');
       block.innerHTML = `
@@ -4633,12 +4650,11 @@
           saveDraftToLocal();
           return;
         }
-        if (isSelectionInsideCodeBlock()) {
-          colorPopover.classList.remove('open');
-          return;
+                const insideCodeForColor = isSelectionInsideCodeBlock();
+        if (!insideCodeForColor) {
+          storyEl.focus({ preventScroll: true });
         }
-        storyEl.focus({ preventScroll: true });
-        const selBeforeColor = window.getSelection();
+        const selBeforeColor = insideCodeForColor ? null : window.getSelection();
 
         let savedCaret = null;
         let lineRangeToColor = null;
@@ -5367,12 +5383,13 @@
       updateSelectedCodeBlocks();
     });
     clearFormatBtn.addEventListener('mousedown', e => e.preventDefault());
-        clearFormatBtn.addEventListener('click', () => {
+         clearFormatBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
-      if (isSelectionInsideCodeBlock()) return;
-      storyEl.focus({ preventScroll: true });
+      if (!isSelectionInsideCodeBlock()) {
+        storyEl.focus({ preventScroll: true });
+      }
 
       const sel = window.getSelection();
 
@@ -5420,15 +5437,18 @@
       if (!alignWrap.contains(e.target)) alignPopover.classList.remove('open');
       if (!strikeWrap.contains(e.target)) strikePopover.classList.remove('open');
     });
-        document.querySelectorAll('.tool-btn[data-cmd]').forEach(btn => {
+           document.querySelectorAll('.tool-btn[data-cmd]').forEach(btn => {
       btn.addEventListener('mousedown', e => e.preventDefault());
       btn.addEventListener('click', () => {
         colorPopover.classList.remove('open');
         alignPopover.classList.remove('open');
         strikePopover.classList.remove('open');
-        if (isSelectionInsideCodeBlock()) return;
-        storyEl.focus({ preventScroll: true });
         const cmd = btn.dataset.cmd;
+        const inCode = isSelectionInsideCodeBlock();
+        if (inCode && cmd !== 'bold' && cmd !== 'italic') return;
+        if (!inCode) {
+          storyEl.focus({ preventScroll: true });
+        }
 
         const arg = btn.dataset.arg || null;
         if (cmd === 'formatBlock' && arg) {
@@ -5785,8 +5805,8 @@
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
-      if (isSelectionInsideCodeBlock()) return;
       const sel = window.getSelection();
+
 
       if (!sel || !sel.rangeCount) return;
 
@@ -6442,9 +6462,12 @@
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 40);
           const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
-          const rawCode = node.querySelector('code')?.textContent || '';
+                    const srcCodeEl = node.querySelector('code');
+          const hasRichInsideCode = Boolean(srcCodeEl && srcCodeEl.querySelector('b, strong, i, em, u, s, strike, del, font, a, span[style*="color"]'));
+          const rawCode = srcCodeEl?.textContent || '';
 
           const safeBlock = document.createElement('div');
+
           safeBlock.className = 'tg-code-block' + (wasCollapsed ? ' is-collapsed' : '');
           safeBlock.setAttribute('contenteditable', 'false');
 
@@ -6478,9 +6501,19 @@
             tagOut.style.color = rawTagColor.trim();
             safeBlock.querySelector('.tg-code-tag-wrap').style.color = rawTagColor.trim();
           }
-
-          safeBlock.querySelector('code').textContent = rawCode;
+          const codeOut = safeBlock.querySelector('code');
+          if (hasRichInsideCode && srcCodeEl) {
+            const richDiv = document.createElement('div');
+            for (const ch of Array.from(srcCodeEl.childNodes)) {
+              const cleaned = cleanNode(ch);
+              if (cleaned) richDiv.appendChild(cleaned);
+            }
+            codeOut.innerHTML = richDiv.innerHTML;
+          } else {
+            codeOut.textContent = rawCode;
+          }
           return safeBlock;
+
         }
 
         // Сохраняем встроенные плееры при переносе между заметками
@@ -6537,8 +6570,19 @@
           const langOut = safeBlock.querySelector('.tg-code-lang');
           langOut.textContent = detectedLang || 'code';
           if (langRaw) langOut.dataset.customTitle = '1';
-          safeBlock.querySelector('code').textContent = rawCode;
+                    const codeOut = safeBlock.querySelector('code');
+          if (hasRichInsideCode && srcCodeEl) {
+            const richDiv = document.createElement('div');
+            for (const ch of Array.from(srcCodeEl.childNodes)) {
+              const cleaned = cleanNode(ch);
+              if (cleaned) richDiv.appendChild(cleaned);
+            }
+            codeOut.innerHTML = richDiv.innerHTML;
+          } else {
+            codeOut.textContent = rawCode;
+          }
           return safeBlock;
+
         }
 
         if (tag === 'IMG') {
