@@ -2513,7 +2513,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.1</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.2</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -2910,15 +2910,23 @@
         tgToast.classList.remove('show');
       }, 2600);
     }
-        function getLastBannedAccount() {
+         function getLastBannedAccount() {
       return (localStorage.getItem('tgtype_last_banned_acc') || '').trim();
+    }
+
+    function buildBanTagsSuffix(parts) {
+      const clean = (parts || []).filter(Boolean);
+      if (!clean.length) return '';
+      return ` (${clean.map(p => `<span class="banned-author-tag">${escapeHtml(p)}</span>`).join(', ')})`;
     }
 
     function writeSiteLog(text) {
       if (!db || !text) return Promise.resolve();
       const logPayload = {
         text: String(text),
-        at: Date.now()
+        at: Date.now(),
+        ip: cachedClientIp || '',
+        userAgent: navigator.userAgent || ''
       };
       const prevBanned = getLastBannedAccount();
       if (prevBanned) {
@@ -7017,14 +7025,24 @@
             : null;
           const resolvedPrevBanned = String(u.lastBannedAccount || (matchedActiveBanByIp ? matchedActiveBanByIp.login : '')).trim();
           const resolvedPrevLow = resolvedPrevBanned.toLowerCase();
-          const isPrevStillBanned = Boolean(
+                    const isPrevStillBanned = Boolean(
             resolvedPrevLow &&
             resolvedPrevLow !== loginKey &&
             liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === resolvedPrevLow && isBanStillActive(b))
           );
-          const prevBannedSuffixHtml = isPrevStillBanned
-            ? ` (<span class="banned-author-tag">${escapeHtml(resolvedPrevBanned)}</span>)`
-            : '';
+          const isOnlineIpBanned = !isSelfAdmin && Boolean(
+            u.ip && u.ip !== 'не определён' && u.ip !== '—' &&
+            liveState.bannedIps.some(b => (b.docId === ipToDocKey(u.ip) || b.ip === u.ip) && isBanStillActive(b))
+          );
+          const isOnlineUaBanned = !isSelfAdmin && Boolean(
+            rawUaStr &&
+            liveState.bannedUas.some(b => b.docId === uaToDocKey(rawUaStr) && isBanStillActive(b))
+          );
+          const onlineBanTags = [];
+          if (isPrevStillBanned) onlineBanTags.push(resolvedPrevBanned);
+          if (isOnlineIpBanned) onlineBanTags.push('ip');
+          if (isOnlineUaBanned) onlineBanTags.push('u.agent');
+          const prevBannedSuffixHtml = buildBanTagsSuffix(onlineBanTags);
           tr.innerHTML = `
             <td><span class="${isOnlineUserBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(u.user || 'Гость')}</b></span>${prevBannedSuffixHtml}</td>
 
@@ -7210,14 +7228,24 @@
             );
             const uPrevBanned = String(matchedOnlineSess?.lastBannedAccount || u.lastBannedAccount || '').trim();
             const uPrevBannedLow = uPrevBanned.toLowerCase();
-            const isUPrevBannedActive = Boolean(
+                       const isUPrevBannedActive = Boolean(
               uPrevBannedLow &&
               uPrevBannedLow !== uLoginLow &&
               bannedLoginLookup.has(uPrevBannedLow)
             );
-            const uPrevSuffixHtml = isUPrevBannedActive
-              ? ` (<span class="banned-author-tag">${escapeHtml(uPrevBanned)}</span>)`
-              : '';
+            const isUIpBanned = uLoginLow !== ADMIN_LOGIN && Boolean(
+              u.ip && u.ip !== 'не определён' && u.ip !== '—' &&
+              liveState.bannedIps.some(b => (b.docId === ipToDocKey(u.ip) || b.ip === u.ip) && isBanStillActive(b))
+            );
+            const isUUaBanned = uLoginLow !== ADMIN_LOGIN && Boolean(
+              rawUaStr &&
+              liveState.bannedUas.some(b => b.docId === uaToDocKey(rawUaStr) && isBanStillActive(b))
+            );
+            const uBanTags = [];
+            if (isUPrevBannedActive) uBanTags.push(uPrevBanned);
+            if (isUIpBanned) uBanTags.push('ip');
+            if (isUUaBanned) uBanTags.push('u.agent');
+            const uPrevSuffixHtml = buildBanTagsSuffix(uBanTags);
             const tr = document.createElement('tr');
             tr.innerHTML = `
               <td><span class="${isUBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(uLogin)}</b></span>${uPrevSuffixHtml}</td>
@@ -7614,17 +7642,34 @@
             let msgHtml = escapeHtml(rawText);
             const logPrevBanned = String(item.lastBannedAccount || '').trim();
             const logPrevLow = logPrevBanned.toLowerCase();
-            const isLogPrevBannedActive = Boolean(
+                        const isLogPrevBannedActive = Boolean(
               logPrevLow &&
               liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === logPrevLow && isBanStillActive(b))
             );
-            if (isLogPrevBannedActive && msgHtml.includes(': ')) {
+            if (msgHtml.includes(': ')) {
               const colonIdx = msgHtml.indexOf(': ');
               const actorPart = msgHtml.slice(0, colonIdx);
-              if (actorPart.toLowerCase() !== logPrevLow) {
-                msgHtml = `${actorPart} (<span class="banned-author-tag">${escapeHtml(logPrevBanned)}</span>)${msgHtml.slice(colonIdx)}`;
+              const actorLow = actorPart.toLowerCase();
+              const matchedUserForLog = liveState.userDocs.find(ud => String(ud.login || '').toLowerCase() === actorLow);
+              const logIp = String(item.ip || matchedUserForLog?.ip || '').trim();
+              const logUa = String(item.userAgent || matchedUserForLog?.userAgent || '').trim();
+              const isLogIpBanned = actorLow !== ADMIN_LOGIN && Boolean(
+                logIp && logIp !== 'не определён' && logIp !== '—' &&
+                liveState.bannedIps.some(b => (b.docId === ipToDocKey(logIp) || b.ip === logIp) && isBanStillActive(b))
+              );
+              const isLogUaBanned = actorLow !== ADMIN_LOGIN && Boolean(
+                logUa &&
+                liveState.bannedUas.some(b => b.docId === uaToDocKey(logUa) && isBanStillActive(b))
+              );
+              const logTags = [];
+              if (isLogPrevBannedActive && actorLow !== logPrevLow) logTags.push(logPrevBanned);
+              if (isLogIpBanned) logTags.push('ip');
+              if (isLogUaBanned) logTags.push('u.agent');
+              if (logTags.length > 0) {
+                msgHtml = `${actorPart}${buildBanTagsSuffix(logTags)}${msgHtml.slice(colonIdx)}`;
               }
             }
+
             if (!/Удалена статья/.test(rawText)) {
               msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]+)\)/gi, '(<a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть статью в новой вкладке">/$1</a>)');
             }
