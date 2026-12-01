@@ -4776,17 +4776,91 @@
             saveDraftToLocal();
             return;
           }
-
           if (existingBlock && storyEl.contains(existingBlock)) {
             const p = document.createElement('p');
             p.innerHTML = existingBlock.innerHTML || '<br>';
             existingBlock.replaceWith(p);
             placeCaretAtEnd(p);
           } else {
+            const curRange = sel.getRangeAt(0);
             let lineBlock = el?.closest('p, div, h3, blockquote, li');
             if (lineBlock === storyEl) lineBlock = null;
 
+            const splitLineByBr = (containerEl) => {
+              const isVisualBreak = n => n && n.nodeType === 1 && (
+                n.tagName === 'BR' ||
+                ['P', 'DIV', 'H3', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'HR'].includes(n.tagName) ||
+                n.classList.contains('tg-code-block') ||
+                n.classList.contains('tg-ymusic-embed')
+              );
+
+              let topNode = curRange.startContainer === containerEl
+                ? (containerEl.childNodes.item(curRange.startOffset) || containerEl.childNodes.item(Math.max(0, curRange.startOffset - 1)) || null)
+                : curRange.startContainer;
+              let guard = 0;
+              while (topNode && topNode !== containerEl && topNode.parentNode !== containerEl && guard++ < 100) {
+                topNode = topNode.parentNode;
+              }
+              if (!topNode || topNode === containerEl || isVisualBreak(topNode)) return null;
+
+              let firstNode = topNode;
+              while (firstNode.previousSibling && !isVisualBreak(firstNode.previousSibling)) {
+                firstNode = firstNode.previousSibling;
+              }
+              let lastNode = topNode;
+              while (lastNode.nextSibling && !isVisualBreak(lastNode.nextSibling)) {
+                lastNode = lastNode.nextSibling;
+              }
+
+              const lineRange = document.createRange();
+              lineRange.setStartBefore(firstNode);
+              lineRange.setEndAfter(lastNode);
+
+              const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
+              newEl.appendChild(lineRange.extractContents());
+              while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
+              while (newEl.lastChild && newEl.lastChild.tagName === 'BR') newEl.lastChild.remove();
+              if (!newEl.innerHTML.trim()) newEl.innerHTML = '<br>';
+
+              const afterRange = document.createRange();
+              afterRange.setStart(lineRange.startContainer, lineRange.startOffset);
+              afterRange.setEndAfter(containerEl.lastChild || containerEl);
+              const tailFrag = afterRange.extractContents();
+              while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
+              while (containerEl.lastChild && containerEl.lastChild.tagName === 'BR') containerEl.lastChild.remove();
+
+              if (containerEl === storyEl) {
+                lineRange.insertNode(newEl);
+                if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  const tailP = document.createElement('p');
+                  tailP.appendChild(tailFrag);
+                  newEl.after(tailP);
+                }
+              } else {
+                containerEl.after(newEl);
+                if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  const tailP = document.createElement('p');
+                  tailP.appendChild(tailFrag);
+                  newEl.after(tailP);
+                }
+                if (!containerEl.textContent.trim() && !containerEl.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                  containerEl.remove();
+                }
+              }
+              return newEl;
+            };
+
             if (lineBlock && storyEl.contains(lineBlock)) {
+              if (lineBlock.tagName !== 'LI' && lineBlock.querySelector('br')) {
+                const splitRes = splitLineByBr(lineBlock);
+                if (splitRes) {
+                  placeCaretAtEnd(splitRes);
+                  updateActiveFormatButtons();
+                  updatePublishState();
+                  saveDraftToLocal();
+                  return;
+                }
+              }
               const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
               newEl.innerHTML = lineBlock.innerHTML || '<br>';
               if (lineBlock.tagName === 'LI') {
@@ -4797,11 +4871,15 @@
               }
               placeCaretAtEnd(newEl);
             } else {
-              const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
-              newEl.innerHTML = '<br>';
-              const range = sel.getRangeAt(0);
-              range.insertNode(newEl);
-              placeCaretAtEnd(newEl);
+              const splitStoryRes = splitLineByBr(storyEl);
+              if (splitStoryRes) {
+                placeCaretAtEnd(splitStoryRes);
+              } else {
+                const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
+                newEl.innerHTML = '<br>';
+                curRange.insertNode(newEl);
+                placeCaretAtEnd(newEl);
+              }
             }
           }
 
