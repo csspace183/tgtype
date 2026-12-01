@@ -9135,11 +9135,34 @@
       updateTitleSideLabel();
       updatePublishState();
     }
-    function slugify(text) {
+       function slugify(text) {
       const map = {'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'};
-      return text.toLowerCase().split('').map(c => map[c] || c).join('')
-        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'post-' + Date.now();
+      let slug = text.toLowerCase().split('').map(c => map[c] || c).join('')
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+      const softReplacements = [
+        [/\bpizd([a-z0-9]*)/g, 'poezd$1'],
+        [/\bhu([iy][a-z0-9]*)/g, 'chu$1'],
+        [/\bkhuy([a-z0-9]*)/g, 'chui$1'],
+        [/\beb([a-z0-9]*)/g, 'ob$1'],
+        [/\byeb([a-z0-9]*)/g, 'ob$1'],
+        [/\bblyad([a-z0-9]*)/g, 'belyad$1'],
+        [/\bblya([a-z0-9]*)/g, 'belya$1'],
+        [/\bsuk([a-z0-9]*)/g, 'stuk$1'],
+        [/\bpidor([a-z0-9]*)/g, 'pomidor$1'],
+        [/\bpidr([a-z0-9]*)/g, 'pomidor$1'],
+        [/\bgovn([a-z0-9]*)/g, 'gorn$1']
+      ];
+      for (const [pattern, replacement] of softReplacements) {
+        slug = slug.replace(pattern, replacement);
+      }
+
+      const reservedSlugs = new Set(['blog', 'panel', 'changelog', 'start', 'login', 'admin', 'api']);
+      if (reservedSlugs.has(slug)) slug = `${slug}-post`;
+
+      return slug || 'post-' + Date.now();
     }
+
         async function enterEditMode(clickPoint = null) {
       if (!isViewMode || !db || !currentUser) return;
       if (actionBtn.classList.contains('is-saved') || actionBtn.classList.contains('is-saving')) return;
