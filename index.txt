@@ -1064,7 +1064,7 @@
       width: 100%;
       box-sizing: border-box;
       margin: 18px 0;
-      user-select: none;
+      border-radius: 6px;
       cursor: default;
     }
     #story .tg-img-block img {
@@ -1073,7 +1073,18 @@
       max-width: 100%;
       height: auto;
       border-radius: 4px;
+    }
+    #story .tg-img-block.is-selected-block {
+      outline: 2px solid #1a73e8;
+    }
+    #story .tg-img-block.is-selected-block::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 4px;
+      background: rgba(26, 115, 232, 0.28);
       pointer-events: none;
+      z-index: 5;
     }
 
     #story .tg-code-block.is-edge-caret-before::before,
@@ -4675,11 +4686,10 @@
     let didDragStorySelection = false;
     let dragStartY = 0;
     let dragStartX = 0;
-
     storyEl.addEventListener('mousedown', e => {
       if (e.button !== 0) return;
       if (e.target.closest('button, input, textarea, select, a, iframe')) return;
-      storyEl.querySelectorAll('.tg-code-block.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
+      storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
       const inCode = e.target.closest('.tg-code-block');
       if (inCode && e.target.closest('code, .tg-code-lang, .tg-code-tag')) return;
       isDraggingStorySelection = true;
@@ -4691,7 +4701,7 @@
     document.addEventListener('mousedown', e => {
       if (e.button !== 0) return;
       if (!storyEl.contains(e.target)) {
-        storyEl.querySelectorAll('.tg-code-block.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
+        storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
       }
     });
 
@@ -4701,7 +4711,7 @@
       didDragStorySelection = true;
       const minY = Math.min(dragStartY, e.clientY);
       const maxY = Math.max(dragStartY, e.clientY);
-      const blocks = Array.from(storyEl.querySelectorAll('.tg-code-block'));
+      const blocks = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-img-block'));
       blocks.forEach(b => {
         const rect = b.getBoundingClientRect();
         const touched = maxY >= rect.top + 6 && minY <= rect.bottom - 6;
@@ -4715,14 +4725,14 @@
       isDraggingStorySelection = false;
       didDragStorySelection = false;
       if (!wasDragged) return;
-      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
+      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block'));
       if (selectedBlocks.length > 0) {
         const sel = window.getSelection();
         if (sel) {
-          const firstB = selectedBlocks[0];
-          const lastB = selectedBlocks[selectedBlocks.length - 1];
+          const firstB = selectedBlocks.at(0);
+          const lastB = selectedBlocks.at(-1);
           const r = document.createRange();
-          const hasStartBefore = sel.rangeCount && storyEl.contains(sel.getRangeAt(0).startContainer) && !sel.getRangeAt(0).startContainer.parentElement?.closest('.tg-code-block');
+          const hasStartBefore = sel.rangeCount && storyEl.contains(sel.getRangeAt(0).startContainer) && !sel.getRangeAt(0).startContainer.parentElement?.closest('.tg-code-block, .tg-img-block');
           if (hasStartBefore) {
             r.setStart(sel.getRangeAt(0).startContainer, sel.getRangeAt(0).startOffset);
           } else {
@@ -4734,9 +4744,10 @@
         }
       }
     });
+
         document.addEventListener('copy', e => {
-            const edgeCopyState = getEdgeCaretState();
-      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
+                  const edgeCopyState = getEdgeCaretState();
+      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block'));
       if (edgeCopyState && edgeCopyState.block && !selectedBlocks.includes(edgeCopyState.block)) {
         selectedBlocks.push(edgeCopyState.block);
       }
@@ -4749,12 +4760,16 @@
       if (sel && sel.rangeCount && !sel.isCollapsed) {
         wrap.appendChild(sel.getRangeAt(0).cloneContents());
       }
-      // Удаляем обрезанные куски карточек из выделения и заменяем их на целые карточки без дубликатов
-      wrap.querySelectorAll('.tg-code-block').forEach(partial => partial.remove());
+      wrap.querySelectorAll('.tg-code-block, .tg-img-block').forEach(partial => partial.remove());
       selectedBlocks.forEach(b => {
-        const clone = b.cloneNode(true);
-        clone.classList.remove('is-selected-block', 'is-edge-caret');
-        wrap.appendChild(clone);
+        if (b.classList.contains('tg-img-block')) {
+          const img = b.querySelector('img');
+          if (img) wrap.appendChild(img.cloneNode(true));
+        } else {
+          const clone = b.cloneNode(true);
+          clone.classList.remove('is-selected-block', 'is-edge-caret-before', 'is-edge-caret-after');
+          wrap.appendChild(clone);
+        }
       });
 
       if (wrap.innerHTML.trim() && e.clipboardData) {
@@ -4766,13 +4781,13 @@
        window.addEventListener('keydown', e => {
       if (isViewMode) return;
       if (e.target && e.target.closest && e.target.closest('code, .tg-code-lang, .tg-code-tag, input, textarea, .modal-bg')) return;
-
-      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
+      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block'));
       if (selectedBlocks.length > 0 && (e.key === 'Backspace' || e.key === 'Delete')) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        const firstB = selectedBlocks[0];
+        const firstB = selectedBlocks.at(0);
         const p = document.createElement('p');
+
         p.innerHTML = '<br>';
         firstB.before(p);
         selectedBlocks.forEach(b => b.remove());
@@ -5245,11 +5260,10 @@
       }
 
     }, true);
-
     function updateSelectedCodeBlocks() {
       if (isDraggingStorySelection) return;
       const sel = window.getSelection();
-      const blocks = storyEl.querySelectorAll('.tg-code-block');
+      const blocks = storyEl.querySelectorAll('.tg-code-block, .tg-img-block');
       if (!sel || !sel.rangeCount || sel.isCollapsed) {
         blocks.forEach(b => b.classList.remove('is-selected-block'));
         return;
