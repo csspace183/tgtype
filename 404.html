@@ -5113,11 +5113,51 @@
                 return;
               }
             }
-          } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+            let caretRectUp = range.getBoundingClientRect();
+            if (!caretRectUp || caretRectUp.height === 0) {
+              const clientRects = range.getClientRects();
+              if (clientRects && clientRects.length) {
+                caretRectUp = clientRects[0];
+              } else if (topNode && topNode.nodeType === 1) {
+                caretRectUp = topNode.getBoundingClientRect();
+              } else if (range.startContainer === storyEl) {
+                const prevEl = storyEl.childNodes[range.startOffset - 1];
+                const nextEl = storyEl.childNodes[range.startOffset];
+                if (prevEl && prevEl.nodeType === 1) {
+                  const pr = prevEl.getBoundingClientRect();
+                  caretRectUp = { top: pr.bottom + 4, bottom: pr.bottom + 24, height: 20 };
+                } else if (nextEl && nextEl.nodeType === 1) {
+                  const nr = nextEl.getBoundingClientRect();
+                  caretRectUp = { top: nr.top, bottom: nr.top + 20, height: 20 };
+                }
+              }
+            }
+            const allCardsUp = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block'));
+            for (let i = allCardsUp.length - 1; i >= 0; i--) {
+              const card = allCardsUp[i];
+              const cardRect = card.getBoundingClientRect();
+              const distAbove = (caretRectUp ? caretRectUp.top : 0) - cardRect.bottom;
+              if (caretRectUp && caretRectUp.height > 0 && distAbove >= -12 && distAbove <= 56) {
+                const isLineEmpty = !topNode || !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
+                const atLineStart = isLineEmpty || (range.startOffset === 0 && (range.startContainer === topNode || range.startContainer === topNode?.firstChild));
+                if (e.key === 'ArrowUp' || atLineStart) {
+                  e.preventDefault();
+                  e.stopImmediatePropagation();
+                  placeCaretAtBlockEdge(card, 'after');
+                  return;
+                }
+              }
+            }
+
+            const isSpacerUp = n => n && (
+              isSpacer(n) ||
+              (n.nodeType === 1 && !isSpecialBlock(n) && !(n.textContent || '').replace(/[\u200B\u00A0\s]/g, '') && !n.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed, .tg-img-block'))
+            );
             let prev = range.startContainer === storyEl
               ? storyEl.childNodes[range.startOffset - 1]
               : topNode?.previousSibling;
-            while (prev && isSpacer(prev)) prev = prev.previousSibling;
+            while (prev && isSpacerUp(prev)) prev = prev.previousSibling;
             if (isEdgeTargetBlock(prev)) {
               const isEmpty = !topNode || !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
               const rect = range.getBoundingClientRect();
@@ -5131,7 +5171,8 @@
                 return;
               }
             }
-                      } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+
             let caretRect = range.getBoundingClientRect();
             if (!caretRect || caretRect.height === 0) {
               const clientRects = range.getClientRects();
