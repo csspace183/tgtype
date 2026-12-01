@@ -5210,28 +5210,42 @@
       sel.removeAllRanges();
       sel.addRange(nextRange);
     }
-
     function exitHeadingOrQuote() {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      const block = getActiveStoryBlock();
+      if (!block || !storyEl.contains(block)) return;
 
-      document.execCommand('insertParagraph', false, null);
-      document.execCommand('formatBlock', false, 'P');
+      const curRange = sel.getRangeAt(0);
+      const afterRange = document.createRange();
+      afterRange.setStart(curRange.endContainer, curRange.endOffset);
+      afterRange.setEndAfter(block.lastChild || block);
+      const tailFrag = afterRange.extractContents();
+
+      const p = document.createElement('p');
+      p.appendChild(tailFrag);
+      p.innerHTML = p.innerHTML
+        .replace(/^(?:\s|&nbsp;|<br\s*\/?>)+/gi, '')
+        .replace(/(?:\s|&nbsp;|<br\s*\/?>)+$/gi, '');
+      if (!p.textContent.trim() && !p.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+        p.innerHTML = '<br>';
+      }
+
+      if (!block.textContent.trim() && !block.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+        block.innerHTML = '<br>';
+      }
+
+      block.after(p);
+      const nextRange = document.createRange();
+      nextRange.setStart(p, 0);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+
       if (document.queryCommandState('bold')) {
         document.execCommand('bold', false, null);
       }
-      const sel = window.getSelection();
-      const node = sel?.anchorNode;
-      const el = node?.nodeType === 3 ? node.parentElement : node;
-      const bTag = el?.closest('b, strong');
-      if (bTag && storyEl.contains(bTag)) {
-        const p = document.createElement('p');
-        p.innerHTML = '<br>';
-        bTag.replaceWith(p);
-        const range = document.createRange();
-        range.setStart(p, 0);
-        range.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(range);
-      }
+      updateActiveFormatButtons();
       updatePublishState();
       saveDraftToLocal();
     }
