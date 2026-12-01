@@ -2522,7 +2522,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.5.4</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.5.5</a>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -5819,15 +5819,27 @@
         saveDraftToLocal();
       }
     });
+    let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
+    let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
+    let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
 
     function compressAndInsertImage(file) {
       if (!file) return;
       const reader = new FileReader();
       reader.onload = event => {
+        const rawResult = event.target.result;
+        if (!imgCompressEnabled) {
+          storyEl.focus();
+          document.execCommand('insertHTML', false, `<img src="${rawResult}"><br>`);
+          ensureLeadingParagraphBeforeMedia();
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
         const img = new Image();
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 850;
+          const MAX_WIDTH = imgCompressMaxWidth;
           let width = img.width;
           let height = img.height;
           if (width > MAX_WIDTH) {
@@ -5840,15 +5852,14 @@
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          const dataUrl = canvas.toDataURL('image/jpeg', imgCompressQuality / 100);
           storyEl.focus();
           document.execCommand('insertHTML', false, `<img src="${dataUrl}"><br>`);
           ensureLeadingParagraphBeforeMedia();
           updatePublishState();
           saveDraftToLocal();
-
         };
-        img.src = event.target.result;
+        img.src = rawResult;
       };
       reader.readAsDataURL(file);
     }
@@ -5990,9 +6001,19 @@
           const showBuildAll = Boolean(cfg.showBuildForAll);
           localStorage.setItem('tgtype_show_build_all', showBuildAll ? '1' : '0');
           document.body.classList.toggle('show-ver-for-all', showBuildAll);
-          switchFeatureEnabled = cfg.switchAccountEnabled !== false;
+                    switchFeatureEnabled = cfg.switchAccountEnabled !== false;
           localStorage.setItem('tgtype_switch_btn_enabled', switchFeatureEnabled ? '1' : '0');
           updateSwitchAccButtonVisibility();
+
+          imgCompressEnabled = cfg.imgCompressEnabled !== false;
+          localStorage.setItem('tgtype_img_compress_enabled', imgCompressEnabled ? '1' : '0');
+          const cfgImgQ = Number(cfg.imgCompressQuality);
+          imgCompressQuality = (!isNaN(cfgImgQ) && cfgImgQ >= 10 && cfgImgQ <= 100) ? Math.round(cfgImgQ) : 80;
+          localStorage.setItem('tgtype_img_compress_quality', String(imgCompressQuality));
+          const cfgImgW = Number(cfg.imgCompressMaxWidth);
+          imgCompressMaxWidth = (!isNaN(cfgImgW) && cfgImgW >= 200 && cfgImgW <= 4000) ? Math.round(cfgImgW) : 850;
+          localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
+
           const cfgLockMins = Number(cfg.loginLockMinutes);
           if (!isNaN(cfgLockMins) && cfgLockMins >= 1) {
             loginLockMinutes = Math.round(cfgLockMins);
@@ -6965,8 +6986,8 @@
               </label>
             </div>
           </div>
-          <div class="panel-dual-row">
-                        <div class="panel-dual-cell">
+                    <div class="panel-dual-row">
+            <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Таймер блокировки входа (мин.)</div>
                 <div class="panel-toggle-desc">Время ожидания после 3 неверных паролей</div>
@@ -6976,7 +6997,38 @@
                 <button type="button" id="saveLoginLockMinsBtn" class="panel-online-btn">ОК</button>
               </div>
             </div>
+            <div class="panel-dual-cell">
+              <div>
+                <div class="panel-toggle-title">Сжатие картинок</div>
+                <div class="panel-toggle-desc">Автосжатие при вставке фото (по умолчанию: 80%, 850px)</div>
+              </div>
+              <label class="tg-switch">
+                <input type="checkbox" id="toggleImgCompress" checked>
+                <span class="tg-switch-slider"></span>
+              </label>
+            </div>
           </div>
+          <div class="panel-dual-row" id="imgCompressParamsRow">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-wrap: wrap;">
+              <div>
+                <div class="panel-toggle-title">Степень сжатия картинок</div>
+                <div class="panel-toggle-desc">Качество JPEG (10–100%) и макс. ширина в пикселях</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <label style="font-size:12px; color:var(--muted); display:inline-flex; align-items:center; gap:4px;">
+                  Качество %
+                  <input type="number" id="imgQualityInput" min="10" max="100" value="80" style="width:58px; padding:5px 6px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                </label>
+                <label style="font-size:12px; color:var(--muted); display:inline-flex; align-items:center; gap:4px;">
+                  Ширина px
+                  <input type="number" id="imgMaxWidthInput" min="200" max="4000" step="10" value="850" style="width:68px; padding:5px 6px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                </label>
+                <button type="button" id="saveImgCompressBtn" class="panel-online-btn">ОК</button>
+                <button type="button" id="resetImgCompressBtn" class="panel-online-btn" title="Вернуть базовые значения: вкл., 80%, 850px">Сброс</button>
+              </div>
+            </div>
+          </div>
+
         </div>
 
         <div class="panel-section">
@@ -7152,8 +7204,14 @@
             const disablePubToggle = wrap.querySelector('#toggleDisablePublish');
            const showBuildAllToggle = wrap.querySelector('#toggleShowBuildAll');
       const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
-      const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
+            const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
       const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
+      const toggleImgCompress = wrap.querySelector('#toggleImgCompress');
+      const imgCompressParamsRow = wrap.querySelector('#imgCompressParamsRow');
+      const imgQualityInput = wrap.querySelector('#imgQualityInput');
+      const imgMaxWidthInput = wrap.querySelector('#imgMaxWidthInput');
+      const saveImgCompressBtn = wrap.querySelector('#saveImgCompressBtn');
+      const resetImgCompressBtn = wrap.querySelector('#resetImgCompressBtn');
 
       clearLogsBtn.addEventListener('click', async () => {
         if (!liveState.logs.length) return;
@@ -7885,11 +7943,28 @@
         if (!disableRegToggle.disabled) disableRegToggle.checked = Boolean(liveState.cfg.disableRegistration);
                 if (!disablePubToggle.disabled) disablePubToggle.checked = Boolean(liveState.cfg.disableNewPosts);
                 if (!showBuildAllToggle.disabled) showBuildAllToggle.checked = Boolean(liveState.cfg.showBuildForAll);
-        if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
+                if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
+        const curImgEnabled = liveState.cfg.imgCompressEnabled !== false;
+        if (toggleImgCompress && !toggleImgCompress.disabled) {
+          toggleImgCompress.checked = curImgEnabled;
+        }
+        if (imgCompressParamsRow) {
+          imgCompressParamsRow.style.opacity = curImgEnabled ? '1' : '0.45';
+          imgCompressParamsRow.style.pointerEvents = curImgEnabled ? 'auto' : 'none';
+        }
+        if (imgQualityInput && document.activeElement !== imgQualityInput && !saveImgCompressBtn.disabled) {
+          const qVal = Number(liveState.cfg.imgCompressQuality);
+          imgQualityInput.value = (!isNaN(qVal) && qVal >= 10 && qVal <= 100) ? String(Math.round(qVal)) : '80';
+        }
+        if (imgMaxWidthInput && document.activeElement !== imgMaxWidthInput && !saveImgCompressBtn.disabled) {
+          const wVal = Number(liveState.cfg.imgCompressMaxWidth);
+          imgMaxWidthInput.value = (!isNaN(wVal) && wVal >= 200 && wVal <= 4000) ? String(Math.round(wVal)) : '850';
+        }
         if (loginLockMinsInput && document.activeElement !== loginLockMinsInput && !saveLoginLockMinsBtn.disabled) {
           const curCfgMins = Number(liveState.cfg.loginLockMinutes);
           loginLockMinsInput.value = (!isNaN(curCfgMins) && curCfgMins >= 1) ? String(Math.round(curCfgMins)) : '5';
         }
+
 
                 // 4.2. Жалобы на публикации (всегда развёрнуто, новые сверху)
         const sortedReports = [...liveState.reports].sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -8569,12 +8644,96 @@
           saveLoginLockMinsBtn.disabled = false;
         }
       };
-
       saveLoginLockMinsBtn.addEventListener('click', applyLoginLockMinutesSave);
       loginLockMinsInput.addEventListener('keydown', e => {
         if (e.key === 'Enter') {
           e.preventDefault();
           applyLoginLockMinutesSave();
+        }
+      });
+
+      toggleImgCompress.addEventListener('change', async () => {
+        const val = toggleImgCompress.checked;
+        toggleImgCompress.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            imgCompressEnabled: val
+          }, { merge: true });
+          imgCompressEnabled = val;
+          localStorage.setItem('tgtype_img_compress_enabled', val ? '1' : '0');
+          const adminActor = getLoginName(currentUser);
+          const msg = val ? 'Включено сжатие картинок' : 'Выключено сжатие картинок (оригинал)';
+          writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+          showToast(val ? 'Сжатие картинок включено' : 'Сжатие картинок выключено');
+        } catch (err) {
+          toggleImgCompress.checked = !val;
+          alert('Ошибка сохранения настройки: ' + err.message);
+        } finally {
+          toggleImgCompress.disabled = false;
+        }
+      });
+
+      const applyImgCompressParamsSave = async () => {
+        const rawQ = parseInt(imgQualityInput.value, 10);
+        const validQ = (!isNaN(rawQ) && rawQ >= 10) ? Math.min(100, rawQ) : 80;
+        const rawW = parseInt(imgMaxWidthInput.value, 10);
+        const validW = (!isNaN(rawW) && rawW >= 200) ? Math.min(4000, rawW) : 850;
+        imgQualityInput.value = String(validQ);
+        imgMaxWidthInput.value = String(validW);
+        saveImgCompressBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            imgCompressQuality: validQ,
+            imgCompressMaxWidth: validW
+          }, { merge: true });
+          imgCompressQuality = validQ;
+          imgCompressMaxWidth = validW;
+          localStorage.setItem('tgtype_img_compress_quality', String(validQ));
+          localStorage.setItem('tgtype_img_compress_max_w', String(validW));
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor ? `${adminActor}: Настройки сжатия картинок (${validQ}%, ${validW}px)` : `Настройки сжатия картинок (${validQ}%, ${validW}px)`);
+          showToast(`Сохранено: ${validQ}%, ${validW}px`);
+        } catch (err) {
+          alert('Ошибка сохранения: ' + err.message);
+        } finally {
+          saveImgCompressBtn.disabled = false;
+        }
+      };
+
+      saveImgCompressBtn.addEventListener('click', applyImgCompressParamsSave);
+      [imgQualityInput, imgMaxWidthInput].forEach(inp => {
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyImgCompressParamsSave();
+          }
+        });
+      });
+
+      resetImgCompressBtn.addEventListener('click', async () => {
+        resetImgCompressBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            imgCompressEnabled: true,
+            imgCompressQuality: 80,
+            imgCompressMaxWidth: 850
+          }, { merge: true });
+          imgCompressEnabled = true;
+          imgCompressQuality = 80;
+          imgCompressMaxWidth = 850;
+          localStorage.setItem('tgtype_img_compress_enabled', '1');
+          localStorage.setItem('tgtype_img_compress_quality', '80');
+          localStorage.setItem('tgtype_img_compress_max_w', '850');
+          toggleImgCompress.checked = true;
+          imgQualityInput.value = '80';
+          imgMaxWidthInput.value = '850';
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor ? `${adminActor}: Сброс настроек сжатия картинок (80%, 850px)` : 'Сброс настроек сжатия картинок (80%, 850px)');
+          showToast('Возвращены базовые настройки: 80%, 850px');
+        } catch (err) {
+          alert('Ошибка сброса: ' + err.message);
+        } finally {
+          resetImgCompressBtn.disabled = false;
         }
       });
 
