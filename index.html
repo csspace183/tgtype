@@ -2555,7 +2555,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.4</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.5</a>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -4657,10 +4657,11 @@
         }
       }
     });
-
-    storyEl.addEventListener('copy', e => {
+    document.addEventListener('copy', e => {
       const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
       const sel = window.getSelection();
+      const insideStory = (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) || selectedBlocks.length > 0;
+      if (!insideStory) return;
       if (!selectedBlocks.length && (!sel || !sel.rangeCount || sel.isCollapsed)) return;
 
       const wrap = document.createElement('div');
@@ -4681,6 +4682,39 @@
         e.preventDefault();
         e.clipboardData.setData('text/html', wrap.innerHTML);
         e.clipboardData.setData('text/plain', wrap.innerText);
+      }
+    });
+
+    storyEl.addEventListener('keydown', e => {
+      if (e.target.closest('code, .tg-code-lang, .tg-code-tag')) return;
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+      const range = sel.getRangeAt(0);
+      if (!storyEl.contains(range.startContainer)) return;
+
+      let topNode = range.startContainer === storyEl
+        ? (storyEl.childNodes.item(range.startOffset) || storyEl.childNodes.item(Math.max(0, range.startOffset - 1)))
+        : range.startContainer;
+      while (topNode && topNode.parentNode !== storyEl) topNode = topNode.parentNode;
+      if (!topNode) return;
+
+      const neighbor = e.key === 'ArrowUp' ? topNode.previousElementSibling : topNode.nextElementSibling;
+      if (neighbor && neighbor.classList && neighbor.classList.contains('tg-code-block')) {
+        e.preventDefault();
+        const emptyP = document.createElement('p');
+        emptyP.innerHTML = '<br>';
+        if (e.key === 'ArrowUp') {
+          neighbor.before(emptyP);
+        } else {
+          neighbor.after(emptyP);
+        }
+        const r = document.createRange();
+        r.setStart(emptyP, 0);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
       }
     });
 
@@ -4720,34 +4754,6 @@
       updateActiveFormatButtons();
       updateSelectedCodeBlocks();
     });
-
-    storyEl.addEventListener('copy', e => {
-      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
-      if (selectedBlocks.length === 0) return;
-      const sel = window.getSelection();
-      if (!sel || !sel.rangeCount) return;
-
-      const range = sel.getRangeAt(0);
-      const container = document.createElement('div');
-      container.appendChild(range.cloneContents());
-
-      // Убеждаемся, что каждая затронутая карточка CODE скопирована целиком, а не обрезанной частью
-      selectedBlocks.forEach((origBlock, idx) => {
-        const partial = container.querySelectorAll('.tg-code-block')[idx];
-        const fullClone = origBlock.cloneNode(true);
-        fullClone.classList.remove('is-selected-block');
-        if (partial) {
-          partial.replaceWith(fullClone);
-        } else {
-          container.appendChild(fullClone);
-        }
-      });
-
-      e.preventDefault();
-      e.clipboardData.setData('text/html', container.innerHTML);
-      e.clipboardData.setData('text/plain', container.innerText);
-    });
-
     clearFormatBtn.addEventListener('mousedown', e => e.preventDefault());
     clearFormatBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
