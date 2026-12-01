@@ -4887,13 +4887,28 @@
                 }
                 while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
                 while (newEl.lastChild && newEl.lastChild.tagName === 'BR') newEl.lastChild.remove();
-
                 const afterRange = document.createRange();
                 afterRange.setStart(lineRange.startContainer, lineRange.startOffset);
                 afterRange.setEndAfter(targetContainer.lastChild || targetContainer);
                 const tailFrag = afterRange.extractContents();
-                while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
-                while (targetContainer.lastChild && targetContainer.lastChild.tagName === 'BR') targetContainer.lastChild.remove();
+                const cleanEdgeBrs = (fragOrEl) => {
+                  while (fragOrEl.firstChild) {
+                    const fc = fragOrEl.firstChild;
+                    if (fc.nodeType === 1 && fc.tagName === 'BR') { fc.remove(); continue; }
+                    if (fc.nodeType === 3 && !fc.nodeValue.replace(/[\u200B\s]/g, '')) { fc.remove(); continue; }
+                    if (fc.nodeType === 1 && fc.firstChild && fc.firstChild.tagName === 'BR') { fc.firstChild.remove(); continue; }
+                    break;
+                  }
+                  while (fragOrEl.lastChild) {
+                    const lc = fragOrEl.lastChild;
+                    if (lc.nodeType === 1 && lc.tagName === 'BR') { lc.remove(); continue; }
+                    if (lc.nodeType === 3 && !lc.nodeValue.replace(/[\u200B\s]/g, '')) { lc.remove(); continue; }
+                    if (lc.nodeType === 1 && lc.lastChild && lc.lastChild.tagName === 'BR') { lc.lastChild.remove(); continue; }
+                    break;
+                  }
+                };
+                cleanEdgeBrs(tailFrag);
+                cleanEdgeBrs(targetContainer);
 
                 if (targetContainer === storyEl) {
                   lineRange.insertNode(newEl);
