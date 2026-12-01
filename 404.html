@@ -2513,8 +2513,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.8</a>
-
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.9</a>
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -4027,9 +4026,11 @@
       statusEl.textContent = text || '';
       statusEl.className = 'status' + (kind ? ' ' + kind : '');
     }
-
     function getLoginName(user) {
-      return user && user.email ? user.email.split('@').at(0) : '';
+      if (!user) return '';
+      if (user.displayName) return String(user.displayName).trim().toLowerCase();
+      if (user.email) return user.email.split('@').at(0).split('.').at(0).toLowerCase();
+      return '';
     }
 
     function isAdmin(user) {
@@ -6214,21 +6215,33 @@
             submitAuthBtn.disabled = false;
             return;
           }
-          const cred = await auth.createUserWithEmailAndPassword(`${login}@tgtype.local`, pass);
-          if (cred && cred.user && db) {
-                                                await db.collection('users').doc(cred.user.uid).set({
-              uid: cred.user.uid,
-              login: login,
-              createdAt: Date.now(),
-              lastLoginAt: Date.now(),
-              ip: ip,
-              countryCode: cachedClientCountry || '',
-              userAgent: navigator.userAgent || '',
-              lastBannedAccount: getLastBannedAccount()
-            }).catch(() => {});
-
-
+                    if (db) {
+            const takenSnap = await db.collection('users').where('login', '==', login).limit(1).get();
+            if (!takenSnap.empty || login === ADMIN_LOGIN) {
+              modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
+              submitAuthBtn.disabled = false;
+              return;
+            }
           }
+          const techAuthEmail = `${login}.${Date.now()}@tgtype.local`;
+          const cred = await auth.createUserWithEmailAndPassword(techAuthEmail, pass);
+          if (cred && cred.user) {
+            try { await cred.user.updateProfile({ displayName: login }); } catch (e) {}
+            if (db) {
+              await db.collection('users').doc(cred.user.uid).set({
+                uid: cred.user.uid,
+                login: login,
+                authEmail: techAuthEmail,
+                createdAt: Date.now(),
+                lastLoginAt: Date.now(),
+                ip: ip,
+                countryCode: cachedClientCountry || '',
+                userAgent: navigator.userAgent || '',
+                lastBannedAccount: getLastBannedAccount()
+              }).catch(() => {});
+            }
+          }
+
                     localStorage.setItem('tgtype_last_reg', String(Date.now()));
           writeSiteLog(`${login}: Зарегистрировался (IP: ${ip})`);
           authModal.style.display = 'none';
@@ -6261,12 +6274,20 @@
           modalMsg.textContent = 'Введите логин и пароль.';
           return;
         }
-        submitAuthBtn.disabled = true;
+                submitAuthBtn.disabled = true;
         try {
           const ip = await getClientIp();
+          let targetAuthEmail = `${login}@tgtype.local`;
+          if (db && login !== ADMIN_LOGIN) {
+            const activeUserSnap = await db.collection('users').where('login', '==', login).limit(1).get();
+            if (!activeUserSnap.empty) {
+              const uData = activeUserSnap.docs[0].data() || {};
+              if (uData.authEmail) targetAuthEmail = uData.authEmail;
+            }
+          }
 
-          const cred = await auth.signInWithEmailAndPassword(`${login}@tgtype.local`, pass);
-                    const uid = cred?.user?.uid || null;
+          const cred = await auth.signInWithEmailAndPassword(targetAuthEmail, pass);
+          const uid = cred?.user?.uid || null;
           if (login !== ADMIN_LOGIN) {
             if (uid && db) {
               const uProfileSnap = await db.collection('users').doc(uid).get();
@@ -6277,6 +6298,7 @@
                 return;
               }
             }
+
             const ban = await checkBanStatus(uid, ip);
             if (ban) {
               await auth.signOut();
