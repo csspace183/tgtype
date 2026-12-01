@@ -2513,7 +2513,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.0</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.1</a>
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -5882,10 +5882,15 @@
           const showBuildAll = Boolean(cfg.showBuildForAll);
           localStorage.setItem('tgtype_show_build_all', showBuildAll ? '1' : '0');
           document.body.classList.toggle('show-ver-for-all', showBuildAll);
-
           switchFeatureEnabled = cfg.switchAccountEnabled !== false;
           localStorage.setItem('tgtype_switch_btn_enabled', switchFeatureEnabled ? '1' : '0');
           updateSwitchAccButtonVisibility();
+
+          const cfgLockMins = Number(cfg.loginLockMinutes);
+          if (!isNaN(cfgLockMins) && cfgLockMins >= 1) {
+            loginLockMinutes = Math.round(cfgLockMins);
+            localStorage.setItem('tgtype_login_lock_mins', String(loginLockMinutes));
+          }
 
           isMaintenanceActive = Boolean(cfg.maintenanceMode);
 
@@ -6098,10 +6103,41 @@
     const switchHint = document.getElementById('switchHint');
     const switchModeBtn = document.getElementById('switchModeBtn');
     const authPublishHint = document.getElementById('authPublishHint');
-
     let isRegMode = false;
     let publishAfterAuth = false;
     const ONE_HOUR = 60 * 60 * 1000;
+    let loginLockMinutes = Math.max(1, Number(localStorage.getItem('tgtype_login_lock_mins') || 5) || 5);
+    const getLoginLockMs = () => loginLockMinutes * 60 * 1000;
+    let loginLockTicker = null;
+
+    function stopLoginLockCountdown() {
+      if (loginLockTicker) {
+        clearInterval(loginLockTicker);
+        loginLockTicker = null;
+      }
+    }
+
+    function startLoginLockCountdown(untilTs) {
+      stopLoginLockCountdown();
+      const renderTick = () => {
+        const leftMs = untilTs - Date.now();
+        if (leftMs <= 0) {
+          stopLoginLockCountdown();
+          localStorage.removeItem('tgtype_login_lock');
+          localStorage.removeItem('tgtype_login_fails');
+          if (!isRegMode) modalMsg.textContent = '';
+          return;
+        }
+        const totalSec = Math.ceil(leftMs / 1000);
+        const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const secs = String(totalSec % 60).padStart(2, '0');
+        if (!isRegMode) {
+          modalMsg.textContent = `Слишком много неудачных попыток. Повторите через ${mins}:${secs}.`;
+        }
+      };
+      renderTick();
+      loginLockTicker = setInterval(renderTick, 1000);
+    }
 
     function setAuthMode(reg) {
       isRegMode = reg;
@@ -6130,9 +6166,12 @@
         passInput.value = '';
         loginInput.removeAttribute('maxlength');
         loginInput.setAttribute('autocomplete', 'username');
-
         passInput.setAttribute('autocomplete', 'current-password');
         passInput.placeholder = 'Пароль';
+        const activeLockUntil = Number(localStorage.getItem('tgtype_login_lock') || 0);
+        if (Date.now() < activeLockUntil) {
+          startLoginLockCountdown(activeLockUntil);
+        }
       }
     }
 
@@ -6261,15 +6300,17 @@
         } finally {
           submitAuthBtn.disabled = false;
         }
-      } else {
+            } else {
         const lockUntil = Number(localStorage.getItem('tgtype_login_lock') || 0);
         if (Date.now() < lockUntil) {
-          modalMsg.textContent = 'Слишком много неудачных попыток. Повторите попытку позже.';
+          startLoginLockCountdown(lockUntil);
           return;
         } else if (lockUntil > 0) {
+          stopLoginLockCountdown();
           localStorage.removeItem('tgtype_login_lock');
           localStorage.removeItem('tgtype_login_fails');
         }
+
         if (!login || !pass) {
           modalMsg.textContent = 'Введите логин и пароль.';
           return;
@@ -6333,21 +6374,23 @@
             publishAfterAuth = false;
             setTimeout(() => actionBtn.click(), 80);
           }
-               } catch (err) {
+                  } catch (err) {
           const failIp = cachedClientIp || 'не определён';
           if (err.code === 'auth/too-many-requests') {
+            const until = Number(localStorage.getItem('tgtype_login_lock')) || (Date.now() + getLoginLockMs());
             if (!localStorage.getItem('tgtype_login_lock')) {
               writeSiteLog(`Гость: Превышен лимит попыток входа в [${login}] (IP: ${failIp})`);
             }
-            localStorage.setItem('tgtype_login_lock', String(Date.now() + ONE_HOUR));
-            modalMsg.textContent = 'Слишком много неудачных попыток. Повторите попытку позже.';
+            localStorage.setItem('tgtype_login_lock', String(until));
+            startLoginLockCountdown(until);
           } else {
             const fails = Number(localStorage.getItem('tgtype_login_fails') || 0) + 1;
             if (fails >= 3) {
-              localStorage.setItem('tgtype_login_lock', String(Date.now() + ONE_HOUR));
+              const until = Date.now() + getLoginLockMs();
+              localStorage.setItem('tgtype_login_lock', String(until));
               localStorage.removeItem('tgtype_login_fails');
               writeSiteLog(`Гость: Заблокирован вход — 3 неудачные попытки в [${login}] (IP: ${failIp})`);
-              modalMsg.textContent = 'Слишком много неудачных попыток. Повторите попытку позже.';
+              startLoginLockCountdown(until);
             } else {
               localStorage.setItem('tgtype_login_fails', String(fails));
               modalMsg.textContent = `Неверный логин или пароль. Осталось попыток: ${3 - fails}`;
