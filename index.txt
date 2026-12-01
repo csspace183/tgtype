@@ -6806,14 +6806,20 @@
             const disablePubToggle = wrap.querySelector('#toggleDisablePublish');
       const showBuildAllToggle = wrap.querySelector('#toggleShowBuildAll');
       const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
-
-
-
       clearLogsBtn.addEventListener('click', async () => {
         if (!liveState.logs.length) return;
         clearLogsBtn.disabled = true;
         try {
-          await Promise.all(liveState.logs.map(item => db.collection('logs').doc(item.docId).delete()));
+          const allSnap = await db.collection('logs').get();
+          const docs = allSnap.docs;
+          for (let i = 0; i < docs.length; i += 400) {
+            const batch = db.batch();
+            docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+            await batch.commit();
+          }
+          liveState.logs = [];
+          liveState.logsExpanded = false;
+          renderLivePanel();
           showToast('Журнал событий очищен');
         } catch (err) {
           alert('Ошибка очистки логов: ' + err.message);
