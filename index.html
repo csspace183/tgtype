@@ -2514,7 +2514,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.8</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.9</a>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -6370,19 +6370,25 @@
           const cred = await auth.createUserWithEmailAndPassword(techAuthEmail, pass);
           if (cred && cred.user) {
             try { await cred.user.updateProfile({ displayName: login }); } catch (e) {}
-            if (db) {
-              await db.collection('users').doc(cred.user.uid).set({
-                uid: cred.user.uid,
-                login: login,
-                authEmail: techAuthEmail,
-                createdAt: Date.now(),
-                lastLoginAt: Date.now(),
-                ip: ip,
-                countryCode: cachedClientCountry || '',
-                userAgent: navigator.userAgent || '',
-                lastBannedAccount: getLastBannedAccount()
-              }).catch(() => {});
+                      if (db) {
+              await Promise.all([
+                db.collection('users').doc(cred.user.uid).set({
+                  uid: cred.user.uid,
+                  login: login,
+                  authEmail: techAuthEmail,
+                  createdAt: Date.now(),
+                  lastLoginAt: Date.now()
+                }).catch(() => {}),
+                db.collection('user_private').doc(cred.user.uid).set({
+                  uid: cred.user.uid,
+                  ip: ip,
+                  countryCode: cachedClientCountry || '',
+                  userAgent: navigator.userAgent || '',
+                  lastBannedAccount: getLastBannedAccount()
+                }).catch(() => {})
+              ]);
             }
+
           }
           clearAuthAttemptFailed();
           localStorage.setItem('tgtype_last_reg', String(Date.now()));
@@ -6455,23 +6461,28 @@
               return;
             }
           }
-          if (uid && db) {
+                    if (uid && db) {
             const userPatch = {
               uid: uid,
               login: login,
-              ip: ip,
-              countryCode: cachedClientCountry || '',
-              userAgent: navigator.userAgent || '',
               lastLoginAt: Date.now(),
               lastAuthFailedAt: 0,
               lastAuthFailedType: ''
             };
+            const privPatch = {
+              uid: uid,
+              ip: ip,
+              countryCode: cachedClientCountry || '',
+              userAgent: navigator.userAgent || ''
+            };
             const prevBannedOnLogin = getLastBannedAccount();
             if (prevBannedOnLogin && prevBannedOnLogin.toLowerCase() !== login) {
-              userPatch.lastBannedAccount = prevBannedOnLogin;
+              privPatch.lastBannedAccount = prevBannedOnLogin;
             }
             db.collection('users').doc(uid).set(userPatch, { merge: true }).catch(() => {});
+            db.collection('user_private').doc(uid).set(privPatch, { merge: true }).catch(() => {});
           }
+
           clearAuthAttemptFailed();
           localStorage.removeItem('tgtype_login_fails');
           localStorage.removeItem('tgtype_login_lock');
@@ -6647,9 +6658,11 @@
 
       const liveState = {
         cfg: {},
-        presenceDocs: [],
+                presenceDocs: [],
         userDocs: [],
+        userPrivateMap: {},
         articleDocs: [],
+
         bannedUsers: [],
         bannedIps: [],
         bannedUas: [],
@@ -7546,8 +7559,12 @@
         const bannedUidLookup = new Set(activeBannedUsersList.map(b => b.docId));
         const bannedLoginLookup = new Set(activeBannedUsersList.map(b => String(b.login || '').trim().toLowerCase()).filter(Boolean));
         const uQuery = (usersDirSearch.value || '').trim().toLowerCase();
+        const mergedUsersList = liveState.userDocs.map(u => ({
+          ...(u && u.uid ? (liveState.userPrivateMap[u.uid] || {}) : {}),
+          ...u
+        }));
+        const sortedUsers = mergedUsersList.sort((a, b) => {
 
-        const sortedUsers = [...liveState.userDocs].sort((a, b) => {
           const aOn = isUserNowOnline(a) ? 1 : 0;
           const bOn = isUserNowOnline(b) ? 1 : 0;
           if (aOn !== bOn) return bOn - aOn;
@@ -7754,8 +7771,10 @@
                     {
                       countdown: 0,
                                             onConfirm: async () => {
-                        await db.collection('users').doc(u.uid).delete();
+                                                await db.collection('users').doc(u.uid).delete();
+                        await db.collection('user_private').doc(u.uid).delete().catch(() => {});
                         await db.collection('banned_users').doc(u.uid).delete().catch(() => {});
+
                         const activeSessDocs = liveState.presenceDocs.filter(p => p.uid === u.uid || String(p.user || '').toLowerCase() === uLoginLow);
                         if (activeSessDocs.length > 0) {
                           await Promise.all(activeSessDocs.map(s => db.collection('presence').doc(s.id).set({
@@ -8043,7 +8062,7 @@
               const colonIdx = msgHtml.indexOf(': ');
               const actorPart = msgHtml.slice(0, colonIdx);
               const actorLow = actorPart.toLowerCase();
-              const matchedUserForLog = liveState.userDocs.find(ud => String(ud.login || '').toLowerCase() === actorLow);
+              const matchedUserForLog = mergedUsersList.find(ud => String(ud.login || '').toLowerCase() === actorLow);
               const logIp = String(item.ip || matchedUserForLog?.ip || '').trim();
               const logUa = String(item.userAgent || matchedUserForLog?.userAgent || '').trim();
               const isLogIpBanned = actorLow !== ADMIN_LOGIN && Boolean(
@@ -8163,7 +8182,7 @@
               (b.type === 'ua' && b.userAgent && p.userAgent === b.userAgent) ||
               (b.type === 'user' && banOwnerLow && banOwnerLow !== 'гость' && String(p.user || '').toLowerCase() === banOwnerLow)
             );
-            const matchedUserForBan = liveState.userDocs.find(ud =>
+            const matchedUserForBan = mergedUsersList.find(ud =>
               (b.targetUid && ud.uid === b.targetUid) ||
               (banOwnerLow && banOwnerLow !== 'гость' && String(ud.login || '').toLowerCase() === banOwnerLow)
             );
@@ -8282,12 +8301,38 @@
           loadedFlags.presence = true;
           renderLivePanel();
         }, () => { loadedFlags.presence = true; onSnapErr(); renderLivePanel(); }),
-
         db.collection('users').onSnapshot(snap => {
           liveState.userDocs = snap.docs.map(d => d.data());
           loadedFlags.users = true;
+          // Автоперенос старых приватных полей из users в закрытую коллекцию user_private
+          snap.docs.forEach(d => {
+            const u = d.data() || {};
+            if (u.ip !== undefined || u.userAgent !== undefined || u.countryCode !== undefined || u.lastBannedAccount !== undefined) {
+              const uidKey = u.uid || d.id;
+              const moveData = { uid: uidKey };
+              if (u.ip !== undefined) moveData.ip = u.ip;
+              if (u.countryCode !== undefined) moveData.countryCode = u.countryCode;
+              if (u.userAgent !== undefined) moveData.userAgent = u.userAgent;
+              if (u.lastBannedAccount !== undefined) moveData.lastBannedAccount = u.lastBannedAccount;
+              db.collection('user_private').doc(uidKey).set(moveData, { merge: true }).then(() => {
+                d.ref.update({
+                  ip: firebase.firestore.FieldValue.delete(),
+                  countryCode: firebase.firestore.FieldValue.delete(),
+                  userAgent: firebase.firestore.FieldValue.delete(),
+                  lastBannedAccount: firebase.firestore.FieldValue.delete()
+                }).catch(() => {});
+              }).catch(() => {});
+            }
+          });
           renderLivePanel();
         }, () => { loadedFlags.users = true; renderLivePanel(); }),
+        db.collection('user_private').onSnapshot(snap => {
+          const map = {};
+          snap.docs.forEach(d => { map[d.id] = d.data() || {}; });
+          liveState.userPrivateMap = map;
+          renderLivePanel();
+        }, () => {}),
+
                 db.collection('articles').onSnapshot(snap => {
           liveState.articleDocs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           loadedFlags.articles = true;
