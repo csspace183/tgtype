@@ -5885,11 +5885,30 @@
           switchFeatureEnabled = cfg.switchAccountEnabled !== false;
           localStorage.setItem('tgtype_switch_btn_enabled', switchFeatureEnabled ? '1' : '0');
           updateSwitchAccButtonVisibility();
-
           const cfgLockMins = Number(cfg.loginLockMinutes);
           if (!isNaN(cfgLockMins) && cfgLockMins >= 1) {
             loginLockMinutes = Math.round(cfgLockMins);
             localStorage.setItem('tgtype_login_lock_mins', String(loginLockMinutes));
+            const curLockUntil = Number(localStorage.getItem('tgtype_login_lock') || 0);
+            if (curLockUntil > 0) {
+              const lockedAt = Number(localStorage.getItem('tgtype_login_locked_at') || 0) || Date.now();
+              localStorage.setItem('tgtype_login_locked_at', String(lockedAt));
+              const recalculatedUntil = lockedAt + getLoginLockMs();
+              if (recalculatedUntil <= Date.now()) {
+                stopLoginLockCountdown();
+                localStorage.removeItem('tgtype_login_lock');
+                localStorage.removeItem('tgtype_login_locked_at');
+                localStorage.removeItem('tgtype_login_fails');
+                if (authModal && authModal.style.display === 'flex' && !isRegMode) {
+                  modalMsg.textContent = '';
+                }
+              } else {
+                localStorage.setItem('tgtype_login_lock', String(recalculatedUntil));
+                if (authModal && authModal.style.display === 'flex' && !isRegMode) {
+                  startLoginLockCountdown(recalculatedUntil);
+                }
+              }
+            }
           }
 
           isMaintenanceActive = Boolean(cfg.maintenanceMode);
@@ -6121,13 +6140,15 @@
       stopLoginLockCountdown();
       const renderTick = () => {
         const leftMs = untilTs - Date.now();
-        if (leftMs <= 0) {
+                if (leftMs <= 0) {
           stopLoginLockCountdown();
           localStorage.removeItem('tgtype_login_lock');
+          localStorage.removeItem('tgtype_login_locked_at');
           localStorage.removeItem('tgtype_login_fails');
           if (!isRegMode) modalMsg.textContent = '';
           return;
         }
+
         const totalSec = Math.ceil(leftMs / 1000);
         const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
         const secs = String(totalSec % 60).padStart(2, '0');
@@ -6300,7 +6321,7 @@
         } finally {
           submitAuthBtn.disabled = false;
         }
-            } else {
+                 } else {
         const lockUntil = Number(localStorage.getItem('tgtype_login_lock') || 0);
         if (Date.now() < lockUntil) {
           startLoginLockCountdown(lockUntil);
@@ -6308,8 +6329,10 @@
         } else if (lockUntil > 0) {
           stopLoginLockCountdown();
           localStorage.removeItem('tgtype_login_lock');
+          localStorage.removeItem('tgtype_login_locked_at');
           localStorage.removeItem('tgtype_login_fails');
         }
+
 
         if (!login || !pass) {
           modalMsg.textContent = 'Введите логин и пароль.';
@@ -6364,9 +6387,11 @@
             }
             db.collection('users').doc(uid).set(userPatch, { merge: true }).catch(() => {});
           }
-          localStorage.removeItem('tgtype_login_fails');
+                    localStorage.removeItem('tgtype_login_fails');
           localStorage.removeItem('tgtype_login_lock');
+          localStorage.removeItem('tgtype_login_locked_at');
           writeSiteLog(`${login}: Вошёл в аккаунт (IP: ${ip})`);
+
           authModal.style.display = 'none';
           showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', `Выйти (${login})`);
 
@@ -6377,16 +6402,20 @@
                   } catch (err) {
           const failIp = cachedClientIp || 'не определён';
           if (err.code === 'auth/too-many-requests') {
-            const until = Number(localStorage.getItem('tgtype_login_lock')) || (Date.now() + getLoginLockMs());
+            const lockedAt = Number(localStorage.getItem('tgtype_login_locked_at')) || Date.now();
+            const until = lockedAt + getLoginLockMs();
             if (!localStorage.getItem('tgtype_login_lock')) {
               writeSiteLog(`Гость: Превышен лимит попыток входа в [${login}] (IP: ${failIp})`);
             }
+            localStorage.setItem('tgtype_login_locked_at', String(lockedAt));
             localStorage.setItem('tgtype_login_lock', String(until));
             startLoginLockCountdown(until);
           } else {
             const fails = Number(localStorage.getItem('tgtype_login_fails') || 0) + 1;
             if (fails >= 3) {
-              const until = Date.now() + getLoginLockMs();
+              const lockedAt = Date.now();
+              const until = lockedAt + getLoginLockMs();
+              localStorage.setItem('tgtype_login_locked_at', String(lockedAt));
               localStorage.setItem('tgtype_login_lock', String(until));
               localStorage.removeItem('tgtype_login_fails');
               writeSiteLog(`Гость: Заблокирован вход — 3 неудачные попытки в [${login}] (IP: ${failIp})`);
