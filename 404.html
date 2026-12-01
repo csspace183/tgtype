@@ -9354,35 +9354,37 @@ const titleText = titleEl.innerText.trim();
     });
     window.addEventListener('focus', syncLatestArticleSilently);
     setInterval(syncLatestArticleSilently, 2500);
-    // Автоматическая перезагрузка страницы после выката новой версии на GitHub Pages
+        // Автоматическая перезагрузка страницы после выката новой версии на GitHub Pages
     const initialBuildLabel = (document.getElementById('siteVerBadge')?.textContent || '').trim();
     let updateNotified = false;
     let pendingReloadAfterSave = false;
     async function checkSiteBuildUpdate() {
-      if (!initialBuildLabel || document.visibilityState !== 'visible') return;
+      if (!initialBuildLabel) return;
       try {
-        const res = await fetch('/index.html?_=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) return;
-        const htmlText = await res.text();
-        const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
-        const remoteBuildLabel = match ? match[1].trim() : '';
-        if (remoteBuildLabel && remoteBuildLabel !== initialBuildLabel) {
-          const isEditingUnsaved = !isViewMode && pathSlug !== 'blog' && pathSlug !== 'panel' && hasUnsavedChanges();
-          if (!isEditingUnsaved) {
-            window.location.reload();
-          } else {
-            pendingReloadAfterSave = true;
-            if (!updateNotified) {
-              updateNotified = true;
-              showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`);
+        const probeUrls = ['/?_v=' + Date.now(), '/404.html?_v=' + Date.now()];
+        for (const u of probeUrls) {
+          const res = await fetch(u, { cache: 'reload', headers: { 'Pragma': 'no-cache', 'Cache-Control': 'no-cache' } });
+          if (!res.ok && res.status !== 404) continue;
+          const htmlText = await res.text();
+          const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
+          const remoteBuildLabel = match ? match[1].trim() : '';
+          if (remoteBuildLabel && remoteBuildLabel !== initialBuildLabel) {
+            const isEditingUnsaved = !isViewMode && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog' && hasUnsavedChanges();
+            if (!isEditingUnsaved) {
+              window.location.reload();
+            } else {
+              pendingReloadAfterSave = true;
+              if (!updateNotified) {
+                updateNotified = true;
+                showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`);
+              }
             }
+            return;
           }
         }
       } catch (e) {}
     }
-
-    setInterval(checkSiteBuildUpdate, 12000);
-
+    setInterval(checkSiteBuildUpdate, 10000);
   </script>
 
 </body>
