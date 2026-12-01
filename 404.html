@@ -4940,9 +4940,8 @@
           return;
         }
       }
-
-      // Свободный вход стрелками ↑ / ↓ / ← / → на границу блока кода слева или справа
-      if (!edgeState && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      // Вход на левую/правую грань блока кода стрелками (↑ ↓ ← →) и удаление блока через Backspace с пустой строки под ним
+      if (!edgeState && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Backspace')) {
         const sel = window.getSelection();
         if (sel && sel.rangeCount && sel.isCollapsed && storyEl.contains(sel.anchorNode)) {
           const range = sel.getRangeAt(0);
@@ -4951,17 +4950,41 @@
             : range.startContainer;
           while (topNode && topNode.parentNode !== storyEl) topNode = topNode.parentNode;
 
-          if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+          const isSpacer = n => n && (
+            (n.nodeType === 3 && !n.textContent.replace(/[\u200B\u00A0\s]/g, '')) ||
+            (n.nodeType === 1 && n.tagName === 'BR')
+          );
+
+          if (e.key === 'Backspace') {
+            const isEmptyCurrent = !topNode || (!isSpecialBlock(topNode) && !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '') && !topNode.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed'));
+            const atStartOfLine = isEmptyCurrent || (range.startOffset === 0 && (range.startContainer === topNode || range.startContainer === topNode?.firstChild));
+            if (atStartOfLine) {
+              let prev = range.startContainer === storyEl
+                ? storyEl.childNodes[range.startOffset - 1]
+                : topNode?.previousSibling;
+              while (prev && isSpacer(prev)) prev = prev.previousSibling;
+              if (isEdgeTargetBlock(prev)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                if (isEmptyCurrent && topNode && topNode !== storyEl) {
+                  topNode.remove();
+                }
+                placeCaretAtBlockEdge(prev, 'after');
+                return;
+              }
+            }
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
             let prev = range.startContainer === storyEl
               ? storyEl.childNodes[range.startOffset - 1]
               : topNode?.previousSibling;
-            while (prev && ((prev.nodeType === 3 && !prev.textContent.trim()) || prev.tagName === 'BR')) {
-              prev = prev.previousSibling;
-            }
+            while (prev && isSpacer(prev)) prev = prev.previousSibling;
             if (isEdgeTargetBlock(prev)) {
-              const isEmpty = !topNode || !(topNode.textContent || '').trim();
+              const isEmpty = !topNode || !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
+              const rect = range.getBoundingClientRect();
+              const nodeRect = (topNode && topNode.nodeType === 1) ? topNode.getBoundingClientRect() : rect;
+              const isFirstVisualLine = isEmpty || !rect.height || !nodeRect.height || (rect.top - nodeRect.top <= 22);
               const atStart = isEmpty || (range.startOffset === 0 && (range.startContainer === topNode || range.startContainer === topNode?.firstChild));
-              if (e.key === 'ArrowUp' ? isEmpty : atStart) {
+              if (e.key === 'ArrowUp' ? isFirstVisualLine : atStart) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 placeCaretAtBlockEdge(prev, 'after');
@@ -4970,13 +4993,14 @@
             }
           } else if ((e.key === 'ArrowDown' || e.key === 'ArrowRight') && topNode && !isSpecialBlock(topNode)) {
             let next = topNode.nextSibling;
-            while (next && ((next.nodeType === 3 && !next.textContent.trim()) || next.tagName === 'BR')) {
-              next = next.nextSibling;
-            }
+            while (next && isSpacer(next)) next = next.nextSibling;
             if (isEdgeTargetBlock(next)) {
-              const isEmpty = !(topNode.textContent || '').trim();
-              const atEnd = isEmpty || (range.startContainer.nodeType === 3 && range.startOffset >= range.startContainer.textContent.length);
-              if (e.key === 'ArrowDown' ? isEmpty : atEnd) {
+              const isEmpty = !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
+              const rect = range.getBoundingClientRect();
+              const nodeRect = topNode.nodeType === 1 ? topNode.getBoundingClientRect() : rect;
+              const isLastVisualLine = isEmpty || !rect.height || !nodeRect.height || (nodeRect.bottom - rect.bottom <= 22);
+              const atEnd = isEmpty || (range.startContainer.nodeType === 3 ? range.startOffset >= range.startContainer.textContent.length : true);
+              if (e.key === 'ArrowDown' ? isLastVisualLine : atEnd) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 placeCaretAtBlockEdge(next, 'before');
