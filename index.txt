@@ -4707,8 +4707,9 @@
         e.clipboardData.setData('text/plain', wrap.innerText);
       }
     });
-        storyEl.addEventListener('keydown', e => {
-      if (e.target.closest('code, .tg-code-lang, .tg-code-tag')) return;
+         document.addEventListener('keydown', e => {
+      if (isViewMode) return;
+      if (e.target && e.target.closest && e.target.closest('code, .tg-code-lang, .tg-code-tag, input, textarea, .modal-bg')) return;
 
       const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
       if (selectedBlocks.length > 0 && (e.key === 'Backspace' || e.key === 'Delete')) {
@@ -4991,23 +4992,33 @@
                 return;
               }
             }
-          } else if ((e.key === 'ArrowDown' || e.key === 'ArrowRight') && topNode && !isSpecialBlock(topNode)) {
-            let next = topNode.nextSibling;
-            while (next && isSpacer(next)) next = next.nextSibling;
-            if (isEdgeTargetBlock(next)) {
+                    } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+            let next = null;
+            let canJumpDown = false;
+
+            if (range.startContainer === storyEl) {
+              next = storyEl.childNodes[range.startOffset] || null;
+              while (next && isSpacer(next)) next = next.nextSibling;
+              canJumpDown = true;
+            } else if (topNode && !isSpecialBlock(topNode)) {
+              next = topNode.nextSibling;
+              while (next && isSpacer(next)) next = next.nextSibling;
               const isEmpty = !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
               const rect = range.getBoundingClientRect();
               const nodeRect = topNode.nodeType === 1 ? topNode.getBoundingClientRect() : rect;
-              const isLastVisualLine = isEmpty || !rect.height || !nodeRect.height || (nodeRect.bottom - rect.bottom <= 22);
+              const isLastVisualLine = isEmpty || !rect.height || !nodeRect.height || (nodeRect.bottom - rect.bottom <= 24);
               const atEnd = isEmpty || (range.startContainer.nodeType === 3 ? range.startOffset >= range.startContainer.textContent.length : true);
-              if (e.key === 'ArrowDown' ? isLastVisualLine : atEnd) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                placeCaretAtBlockEdge(next, 'before');
-                return;
-              }
+              canJumpDown = e.key === 'ArrowDown' ? isLastVisualLine : atEnd;
+            }
+
+            if (canJumpDown && isEdgeTargetBlock(next)) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              placeCaretAtBlockEdge(next, 'before');
+              return;
             }
           }
+
         }
       }
 
@@ -5713,22 +5724,28 @@
             }
           }
         }
-        const firstMedia = storyEl.firstElementChild;
+                const firstMedia = storyEl.firstElementChild;
         if (firstMedia && isSpecialBlock(firstMedia)) {
           const rect = firstMedia.getBoundingClientRect();
           if (e.clientY < rect.top) {
-            const p = document.createElement('p');
-            p.appendChild(document.createElement('br'));
-            storyEl.insertBefore(p, firstMedia);
-            const range = document.createRange();
-            range.setStart(p, 0);
-            range.collapse(true);
-            const sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(range);
+            e.preventDefault();
+            if (isEdgeTargetBlock(firstMedia)) {
+              placeCaretAtBlockEdge(firstMedia, 'before');
+            } else {
+              const p = document.createElement('p');
+              p.appendChild(document.createElement('br'));
+              storyEl.insertBefore(p, firstMedia);
+              const range = document.createRange();
+              range.setStart(p, 0);
+              range.collapse(true);
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
             return;
           }
         }
+
       }
       if (!isViewMode) {
         const clickedCard = e.target.closest('.tg-code-block, .tg-ymusic-embed');
