@@ -4835,32 +4835,30 @@
               sel.removeAllRanges();
               sel.addRange(r);
             }
-                            } else if (side === 'before' && e.key === 'Backspace') {
-            let prev = activeEdge.previousSibling;
-            let removedSpacer = false;
-            while (prev && ((prev.nodeType === 3 && !prev.textContent.replace(/[\u200B\u00A0\s]/g, '')) || (prev.nodeType === 1 && prev.tagName === 'BR') || (prev.classList && prev.classList.contains('tg-edge-anchor')))) {
-              const del = prev;
-              prev = prev.previousSibling;
-              del.remove();
-              removedSpacer = true;
-            }
-            if (prev) {
-              const prevTxt = (prev.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
-              const isEmptyPrev = !isSpecialBlock(prev) && !prevTxt && !(prev.querySelector && prev.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed, .tg-img-block'));
-              if (isEmptyPrev) {
-                prev.remove();
-              } else if (!removedSpacer) {
-                if (isEdgeTargetBlock(prev)) {
-                  placeCaretAtBlockEdge(prev, 'after');
-                } else {
-                  clearEdgeCaret();
-                  placeCaretAtEnd(prev);
-                  document.execCommand('delete', false, null);
-                }
+                     } else if (side === 'before' && e.key === 'Backspace') {
+            const isEmptySpacerNode = n => {
+              if (!n) return false;
+              if (n.nodeType === 3) return !n.textContent.replace(/[\u200B\u00A0\s]/g, '');
+              if (n.nodeType === 1) {
+                if (n.tagName === 'BR' || n.classList?.contains('tg-edge-anchor')) return true;
+                if (isSpecialBlock(n) || isEdgeTargetBlock(n)) return false;
+                if (n.querySelector && n.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed, .tg-img-block')) return false;
+                return !(n.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
               }
-            } else {
-              while (storyEl.firstChild && storyEl.firstChild !== activeEdge) {
-                storyEl.firstChild.remove();
+              return false;
+            };
+
+            let prev = activeEdge.previousSibling;
+            if (prev && isEmptySpacerNode(prev)) {
+              prev.remove();
+              placeCaretAtBlockEdge(activeEdge, 'before');
+            } else if (prev) {
+              if (isEdgeTargetBlock(prev)) {
+                placeCaretAtBlockEdge(prev, 'after');
+              } else {
+                clearEdgeCaret();
+                placeCaretAtEnd(prev);
+                document.execCommand('delete', false, null);
               }
             }
 
