@@ -1058,19 +1058,33 @@
       0%, 49% { opacity: 1; }
       50%, 100% { opacity: 0; }
     }
-        #story .tg-code-block.is-edge-caret::before,
-    #story .tg-ymusic-embed.is-edge-caret::before {
+        #story .tg-code-block.is-edge-caret-before::before,
+    #story .tg-ymusic-embed.is-edge-caret-before::before {
       content: "";
       position: absolute;
-      left: -6px;
-      top: 0;
-      bottom: 0;
+      left: -7px;
+      top: 2px;
+      bottom: 2px;
       width: 2px;
       background: var(--text);
       animation: tgEdgeCaretBlink 1.05s infinite;
       pointer-events: none;
       z-index: 10;
     }
+    #story .tg-code-block.is-edge-caret-after::after,
+    #story .tg-ymusic-embed.is-edge-caret-after::after {
+      content: "";
+      position: absolute;
+      right: -7px;
+      top: 2px;
+      bottom: 2px;
+      width: 2px;
+      background: var(--text);
+      animation: tgEdgeCaretBlink 1.05s infinite;
+      pointer-events: none;
+      z-index: 10;
+    }
+
     #story .tg-ymusic-embed.is-edge-caret {
       overflow: visible;
     }
@@ -4102,16 +4116,25 @@
       el.classList.contains('tg-code-block') ||
       el.classList.contains('tg-ymusic-embed')
     );
-    function clearEdgeCaret() {
-      storyEl.querySelectorAll('.tg-code-block.is-edge-caret, .tg-ymusic-embed.is-edge-caret').forEach(b => b.classList.remove('is-edge-caret'));
+       function clearEdgeCaret() {
+      storyEl.querySelectorAll('.is-edge-caret-before, .is-edge-caret-after').forEach(b => {
+        b.classList.remove('is-edge-caret-before', 'is-edge-caret-after');
+      });
     }
-    function placeCaretAtBlockEdge(blockEl) {
+    function getEdgeCaretState() {
+      const beforeEl = storyEl.querySelector('.tg-code-block.is-edge-caret-before, .tg-ymusic-embed.is-edge-caret-before');
+      if (beforeEl) return { block: beforeEl, side: 'before' };
+      const afterEl = storyEl.querySelector('.tg-code-block.is-edge-caret-after, .tg-ymusic-embed.is-edge-caret-after');
+      if (afterEl) return { block: afterEl, side: 'after' };
+      return null;
+    }
+    function placeCaretAtBlockEdge(blockEl, side = 'before') {
       if (!blockEl) return;
       clearEdgeCaret();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
       const sel = window.getSelection();
       if (sel) sel.removeAllRanges();
-      blockEl.classList.add('is-edge-caret');
+      blockEl.classList.add(side === 'after' ? 'is-edge-caret-after' : 'is-edge-caret-before');
     }
 
     function placeCaretAtEnd(el) {
@@ -4684,9 +4707,8 @@
         e.clipboardData.setData('text/plain', wrap.innerText);
       }
     });
-    storyEl.addEventListener('keydown', e => {
+        storyEl.addEventListener('keydown', e => {
       if (e.target.closest('code, .tg-code-lang, .tg-code-tag')) return;
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.key !== 'Enter' && e.key !== 'Backspace' && e.key !== 'Delete') return;
 
       const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
       if (selectedBlocks.length > 0 && (e.key === 'Backspace' || e.key === 'Delete')) {
@@ -4709,35 +4731,93 @@
         saveDraftToLocal();
         return;
       }
-
-      const activeEdge = storyEl.querySelector('.tg-code-block.is-edge-caret, .tg-ymusic-embed.is-edge-caret');
-      if (activeEdge) {
+      const edgeState = getEdgeCaretState();
+      if (edgeState) {
+        const { block: activeEdge, side } = edgeState;
         const sel = window.getSelection();
+
         if (e.key === 'Backspace' || e.key === 'Delete') {
           e.preventDefault();
           e.stopImmediatePropagation();
-          clearEdgeCaret();
-          const p = document.createElement('p');
-          p.innerHTML = '<br>';
-          activeEdge.replaceWith(p);
-          if (sel) {
-            const r = document.createRange();
-            r.setStart(p, 0);
-            r.collapse(true);
-            sel.removeAllRanges();
-            sel.addRange(r);
+          if (side === 'after' && e.key === 'Backspace') {
+            clearEdgeCaret();
+            const p = document.createElement('p');
+            p.innerHTML = '<br>';
+            activeEdge.replaceWith(p);
+            if (sel) {
+              const r = document.createRange();
+              r.setStart(p, 0);
+              r.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
+          } else if (side === 'before' && e.key === 'Delete') {
+            clearEdgeCaret();
+            const p = document.createElement('p');
+            p.innerHTML = '<br>';
+            activeEdge.replaceWith(p);
+            if (sel) {
+              const r = document.createRange();
+              r.setStart(p, 0);
+              r.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
+          } else if (side === 'before' && e.key === 'Backspace') {
+            let prev = activeEdge.previousSibling;
+            while (prev && ((prev.nodeType === 3 && !prev.textContent.trim()) || (prev.classList && prev.classList.contains('tg-edge-anchor')))) {
+              const del = prev;
+              prev = prev.previousSibling;
+              del.remove();
+            }
+            if (prev) {
+              if (isEdgeTargetBlock(prev)) {
+                placeCaretAtBlockEdge(prev, 'after');
+              } else if (!(prev.textContent || '').trim() && !isSpecialBlock(prev)) {
+                prev.remove();
+              } else {
+                clearEdgeCaret();
+                placeCaretAtEnd(prev);
+              }
+            }
+          } else if (side === 'after' && e.key === 'Delete') {
+            let next = activeEdge.nextSibling;
+            while (next && ((next.nodeType === 3 && !next.textContent.trim()) || (next.classList && next.classList.contains('tg-edge-anchor')))) {
+              const del = next;
+              next = next.nextSibling;
+              del.remove();
+            }
+            if (next) {
+              if (isEdgeTargetBlock(next)) {
+                placeCaretAtBlockEdge(next, 'before');
+              } else if (!(next.textContent || '').trim() && !isSpecialBlock(next)) {
+                next.remove();
+              } else {
+                clearEdgeCaret();
+                const r = document.createRange();
+                r.setStart(next, 0);
+                r.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(r);
+              }
+            }
           }
           updatePublishState();
           saveDraftToLocal();
           return;
         }
+
         if (e.key === 'Enter') {
           e.preventDefault();
           e.stopImmediatePropagation();
           clearEdgeCaret();
           const newP = document.createElement('p');
           newP.innerHTML = '<br>';
-          activeEdge.before(newP);
+          if (side === 'before') {
+            activeEdge.before(newP);
+          } else {
+            activeEdge.after(newP);
+          }
           const r = document.createRange();
           r.setStart(newP, 0);
           r.collapse(true);
@@ -4747,40 +4827,122 @@
           saveDraftToLocal();
           return;
         }
+
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (side === 'before') {
+            placeCaretAtBlockEdge(activeEdge, 'after');
+          } else {
+            clearEdgeCaret();
+            let afterEl = activeEdge.nextElementSibling;
+            if (!afterEl) {
+              afterEl = document.createElement('p');
+              afterEl.innerHTML = '<br>';
+              activeEdge.after(afterEl);
+            }
+            if (isEdgeTargetBlock(afterEl)) {
+              placeCaretAtBlockEdge(afterEl, 'before');
+            } else {
+              const r = document.createRange();
+              r.setStart(afterEl, 0);
+              r.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
+          }
+          return;
+        }
+
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (side === 'after') {
+            placeCaretAtBlockEdge(activeEdge, 'before');
+          } else {
+            clearEdgeCaret();
+            let beforeEl = activeEdge.previousElementSibling;
+            if (!beforeEl) {
+              beforeEl = document.createElement('p');
+              beforeEl.innerHTML = '<br>';
+              activeEdge.before(beforeEl);
+            }
+            if (isEdgeTargetBlock(beforeEl)) {
+              placeCaretAtBlockEdge(beforeEl, 'after');
+            } else {
+              placeCaretAtEnd(beforeEl);
+            }
+          }
+          return;
+        }
+
         if (e.key === 'ArrowDown') {
           e.preventDefault();
           e.stopImmediatePropagation();
           clearEdgeCaret();
           let afterEl = activeEdge.nextElementSibling;
-          if (!afterEl || isSpecialBlock(afterEl)) {
+          if (!afterEl) {
             afterEl = document.createElement('p');
             afterEl.innerHTML = '<br>';
             activeEdge.after(afterEl);
           }
-          const r = document.createRange();
-          r.setStart(afterEl, 0);
-          r.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(r);
+          if (isEdgeTargetBlock(afterEl)) {
+            placeCaretAtBlockEdge(afterEl, 'before');
+          } else {
+            const r = document.createRange();
+            r.setStart(afterEl, 0);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+          }
           return;
         }
+
         if (e.key === 'ArrowUp') {
           e.preventDefault();
           e.stopImmediatePropagation();
           clearEdgeCaret();
           let beforeEl = activeEdge.previousElementSibling;
-          if (!beforeEl || isSpecialBlock(beforeEl)) {
+          if (!beforeEl) {
             beforeEl = document.createElement('p');
             beforeEl.innerHTML = '<br>';
             activeEdge.before(beforeEl);
           }
-          placeCaretAtEnd(beforeEl);
+          if (isEdgeTargetBlock(beforeEl)) {
+            placeCaretAtBlockEdge(beforeEl, 'after');
+          } else {
+            placeCaretAtEnd(beforeEl);
+          }
+          return;
+        }
+
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          clearEdgeCaret();
+          const p = document.createElement('p');
+          p.textContent = e.key;
+          if (side === 'before') {
+            activeEdge.before(p);
+          } else {
+            activeEdge.after(p);
+          }
+          placeCaretAtEnd(p);
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          clearEdgeCaret();
           return;
         }
       }
 
-      // Свободный вход стрелками ↑ и ↓ на границу блока кода с любой пустой или текстовой строки
-      if (!activeEdge && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      // Свободный вход стрелками ↑ / ↓ / ← / → на границу блока кода слева или справа
+      if (!edgeState && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         const sel = window.getSelection();
         if (sel && sel.rangeCount && sel.isCollapsed && storyEl.contains(sel.anchorNode)) {
           const range = sel.getRangeAt(0);
@@ -4789,7 +4951,7 @@
             : range.startContainer;
           while (topNode && topNode.parentNode !== storyEl) topNode = topNode.parentNode;
 
-          if (e.key === 'ArrowUp') {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
             let prev = range.startContainer === storyEl
               ? storyEl.childNodes[range.startOffset - 1]
               : topNode?.previousSibling;
@@ -4798,27 +4960,33 @@
             }
             if (isEdgeTargetBlock(prev)) {
               const isEmpty = !topNode || !(topNode.textContent || '').trim();
-              if (isEmpty) {
+              const atStart = isEmpty || (range.startOffset === 0 && (range.startContainer === topNode || range.startContainer === topNode?.firstChild));
+              if (e.key === 'ArrowUp' ? isEmpty : atStart) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                placeCaretAtBlockEdge(prev);
+                placeCaretAtBlockEdge(prev, 'after');
                 return;
               }
             }
-          } else if (e.key === 'ArrowDown' && topNode && !isSpecialBlock(topNode)) {
+          } else if ((e.key === 'ArrowDown' || e.key === 'ArrowRight') && topNode && !isSpecialBlock(topNode)) {
             let next = topNode.nextSibling;
             while (next && ((next.nodeType === 3 && !next.textContent.trim()) || next.tagName === 'BR')) {
               next = next.nextSibling;
             }
             if (isEdgeTargetBlock(next)) {
-              e.preventDefault();
-              e.stopImmediatePropagation();
-              placeCaretAtBlockEdge(next);
-              return;
+              const isEmpty = !(topNode.textContent || '').trim();
+              const atEnd = isEmpty || (range.startContainer.nodeType === 3 && range.startOffset >= range.startContainer.textContent.length);
+              if (e.key === 'ArrowDown' ? isEmpty : atEnd) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                placeCaretAtBlockEdge(next, 'before');
+                return;
+              }
             }
           }
         }
       }
+
     }, true);
 
     function updateSelectedCodeBlocks() {
@@ -5500,13 +5668,29 @@
       updatePublishState();
       saveDraftToLocal();
     }
-    // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
+        // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
         storyEl.addEventListener('click', e => {
-      storyEl.querySelectorAll('.tg-code-block.is-edge-caret').forEach(b => b.classList.remove('is-edge-caret'));
+      clearEdgeCaret();
 
       if (!isViewMode && e.target === storyEl) {
+        const blocks = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed'));
+        for (const b of blocks) {
+          const rect = b.getBoundingClientRect();
+          if (e.clientY >= rect.top - 10 && e.clientY <= rect.bottom + 10) {
+            if (e.clientX <= rect.left + 12) {
+              e.preventDefault();
+              placeCaretAtBlockEdge(b, 'before');
+              return;
+            }
+            if (e.clientX >= rect.right - 12) {
+              e.preventDefault();
+              placeCaretAtBlockEdge(b, 'after');
+              return;
+            }
+          }
+        }
         const firstMedia = storyEl.firstElementChild;
-        if (firstMedia && (firstMedia.tagName === 'IMG' || firstMedia.tagName === 'FIGURE' || firstMedia.classList.contains('tg-ymusic-embed') || firstMedia.classList.contains('tg-code-block'))) {
+        if (firstMedia && isSpecialBlock(firstMedia)) {
           const rect = firstMedia.getBoundingClientRect();
           if (e.clientY < rect.top) {
             const p = document.createElement('p');
@@ -5522,6 +5706,17 @@
           }
         }
       }
+      if (!isViewMode) {
+        const clickedCard = e.target.closest('.tg-code-block, .tg-ymusic-embed');
+        if (clickedCard && storyEl.contains(clickedCard) && !e.target.closest('button, code, .tg-code-lang, .tg-code-tag, iframe')) {
+          const rect = clickedCard.getBoundingClientRect();
+          const side = (e.clientX - rect.left) > (rect.width / 2) ? 'after' : 'before';
+          e.preventDefault();
+          placeCaretAtBlockEdge(clickedCard, side);
+          return;
+        }
+      }
+
       const clickedImg = e.target.closest('img');
       if (clickedImg && storyEl.contains(clickedImg) && isViewMode) {
         e.preventDefault();
