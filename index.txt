@@ -4586,20 +4586,20 @@
       strikePopover.classList.remove('open');
       alignPopover.classList.toggle('open');
     });
-
     document.querySelectorAll('.align-opt').forEach(opt => {
       if (opt.classList.contains('strike-opt')) return;
       opt.addEventListener('mousedown', e => e.preventDefault());
       opt.addEventListener('click', e => {
         e.stopPropagation();
+        alignPopover.classList.remove('open');
+        if (isSelectionInsideCodeBlock()) return;
         const cmd = opt.dataset.align;
-        storyEl.focus();
+        storyEl.focus({ preventScroll: true });
         document.execCommand(cmd, false, null);
         alignCurrentIcon.innerHTML = opt.querySelector('svg').innerHTML;
         document.querySelectorAll('.align-opt').forEach(b => {
           if (!b.classList.contains('strike-opt')) b.classList.toggle('active', b === opt);
         });
-        alignPopover.classList.remove('open');
         updatePublishState();
         saveDraftToLocal();
       });
@@ -4633,8 +4633,13 @@
           saveDraftToLocal();
           return;
         }
-               storyEl.focus();
-                const selBeforeColor = window.getSelection();
+        if (isSelectionInsideCodeBlock()) {
+          colorPopover.classList.remove('open');
+          return;
+        }
+        storyEl.focus({ preventScroll: true });
+        const selBeforeColor = window.getSelection();
+
         let savedCaret = null;
         let lineRangeToColor = null;
 
@@ -5362,13 +5367,15 @@
       updateSelectedCodeBlocks();
     });
     clearFormatBtn.addEventListener('mousedown', e => e.preventDefault());
-    clearFormatBtn.addEventListener('click', () => {
+        clearFormatBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
-      storyEl.focus();
+      if (isSelectionInsideCodeBlock()) return;
+      storyEl.focus({ preventScroll: true });
 
       const sel = window.getSelection();
+
       if (!sel || !sel.rangeCount) return;
 
       document.execCommand('removeFormat', false, null);
@@ -5774,11 +5781,13 @@
     }
 
     linkBtn.addEventListener('mousedown', e => e.preventDefault());
-    linkBtn.addEventListener('click', () => {
+        linkBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
+      if (isSelectionInsideCodeBlock()) return;
       const sel = window.getSelection();
+
       if (!sel || !sel.rangeCount) return;
 
       const anchor = sel.anchorNode?.parentElement?.closest('a') || sel.focusNode?.parentElement?.closest('a');
@@ -5842,13 +5851,14 @@
     });
 
     closeLinkPopover.addEventListener('click', hideLinkPopover);
-
     photoBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
+      if (isSelectionInsideCodeBlock()) return;
       fileInput.click();
     });
+
     fileInput.addEventListener('change', e => {
       for (const f of e.target.files || []) compressAndInsertImage(f);
       fileInput.value = '';
