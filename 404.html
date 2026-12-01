@@ -5922,10 +5922,20 @@
             return;
           }
                     const hit = activeBanState.user || activeBanState.ip || activeBanState.ua;
+                   const hit = activeBanState.user || activeBanState.ip || activeBanState.ua;
           if (hit && isBanStillActive(hit)) {
-            const bannedLoginName = (activeBanState.user && activeBanState.user.login) || (auth && auth.currentUser ? getLoginName(auth.currentUser) : '') || hit.login || '';
+            const curLoggedInName = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
+            const bannedLoginName = curLoggedInName || (activeBanState.user && activeBanState.user.login) || (hit.login && hit.login !== 'Гость' ? hit.login : '') || getLastBannedAccount();
             if (bannedLoginName && bannedLoginName !== 'Гость') {
               localStorage.setItem('tgtype_last_banned_acc', bannedLoginName);
+              if (db && visitorId) {
+                db.collection('presence').doc(visitorId).set({
+                  user: 'Гость',
+                  uid: '',
+                  lastBannedAccount: bannedLoginName,
+                  lastSeen: Date.now()
+                }, { merge: true }).catch(() => {});
+              }
             }
             if (auth && auth.currentUser) {
               try { await auth.signOut(); } catch (e) {}
@@ -7025,10 +7035,8 @@
             (onlineTargetUid && liveState.bannedUsers.some(b => b.docId === onlineTargetUid && isBanStillActive(b))) ||
             (loginKey && loginKey !== 'гость' && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === loginKey && isBanStillActive(b)))
           );
-          const matchedActiveBanByIp = (u.ip && u.ip !== 'не определён' && u.ip !== '—')
-            ? liveState.bannedIps.find(b => b.ip === u.ip && b.login && b.login !== 'Гость' && isBanStillActive(b))
-            : null;
-          const resolvedPrevBanned = String(u.lastBannedAccount || (matchedActiveBanByIp ? matchedActiveBanByIp.login : '')).trim();
+                    const resolvedPrevBanned = String(u.lastBannedAccount || '').trim();
+
           const resolvedPrevLow = resolvedPrevBanned.toLowerCase();
                     const isPrevStillBanned = Boolean(
             resolvedPrevLow &&
