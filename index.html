@@ -4776,23 +4776,52 @@
             saveDraftToLocal();
             return;
           }
-                   if (existingBlock && storyEl.contains(existingBlock)) {
-            const p = document.createElement('p');
-            p.innerHTML = existingBlock.innerHTML || '<br>';
-            existingBlock.replaceWith(p);
-            placeCaretAtEnd(p);
+                       if (existingBlock && storyEl.contains(existingBlock)) {
+            const prevSib = existingBlock.previousElementSibling;
+            const nextSib = existingBlock.nextElementSibling;
+            const canMergeWithNeighbor = (elNode) => elNode && ['P', 'DIV'].includes(elNode.tagName) && elNode.innerText.trim().length > 0;
+
+            if (canMergeWithNeighbor(prevSib) || canMergeWithNeighbor(nextSib)) {
+              const innerFrag = document.createDocumentFragment();
+              while (existingBlock.firstChild) innerFrag.appendChild(existingBlock.firstChild);
+
+              if (canMergeWithNeighbor(prevSib)) {
+                prevSib.appendChild(document.createElement('br'));
+                prevSib.appendChild(innerFrag);
+                existingBlock.remove();
+                if (canMergeWithNeighbor(nextSib)) {
+                  prevSib.appendChild(document.createElement('br'));
+                  while (nextSib.firstChild) prevSib.appendChild(nextSib.firstChild);
+                  nextSib.remove();
+                }
+                placeCaretAtEnd(prevSib);
+              } else {
+                const firstChildOfNext = nextSib.firstChild;
+                nextSib.insertBefore(document.createElement('br'), firstChildOfNext);
+                nextSib.insertBefore(innerFrag, nextSib.firstChild);
+                existingBlock.remove();
+                placeCaretAtEnd(nextSib);
+              }
+            } else {
+              const p = document.createElement('p');
+              p.innerHTML = existingBlock.innerHTML || '<br>';
+              existingBlock.replaceWith(p);
+              placeCaretAtEnd(p);
+            }
           } else {
+            const curRange = sel.getRangeAt(0);
             let lineBlock = el?.closest('p, div, h3, blockquote, li');
             if (lineBlock === storyEl) lineBlock = null;
+            const targetContainer = (lineBlock && lineBlock.tagName !== 'LI' && storyEl.contains(lineBlock)) ? lineBlock : storyEl;
 
-            if (lineBlock && lineBlock.tagName !== 'LI' && lineBlock.querySelector('br') && typeof sel.modify === 'function') {
-              const origRange = sel.getRangeAt(0).cloneRange();
+            if (targetContainer.querySelector('br') && typeof sel.modify === 'function') {
+              const origRange = curRange.cloneRange();
               sel.modify('move', 'backward', 'lineboundary');
               sel.modify('extend', 'forward', 'lineboundary');
               const lineRange = sel.getRangeAt(0).cloneRange();
               const pickedText = lineRange.toString().trim();
 
-              if (pickedText && pickedText !== lineBlock.innerText.trim()) {
+              if (pickedText && pickedText !== targetContainer.innerText.trim()) {
                 const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
                 newEl.appendChild(lineRange.extractContents());
                 while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
@@ -4800,19 +4829,28 @@
 
                 const afterRange = document.createRange();
                 afterRange.setStart(lineRange.startContainer, lineRange.startOffset);
-                afterRange.setEndAfter(lineBlock.lastChild || lineBlock);
+                afterRange.setEndAfter(targetContainer.lastChild || targetContainer);
                 const tailFrag = afterRange.extractContents();
                 while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
-                while (lineBlock.lastChild && lineBlock.lastChild.tagName === 'BR') lineBlock.lastChild.remove();
+                while (targetContainer.lastChild && targetContainer.lastChild.tagName === 'BR') targetContainer.lastChild.remove();
 
-                lineBlock.after(newEl);
-                if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-                  const tailP = document.createElement('p');
-                  tailP.appendChild(tailFrag);
-                  newEl.after(tailP);
-                }
-                if (!lineBlock.textContent.trim() && !lineBlock.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-                  lineBlock.remove();
+                if (targetContainer === storyEl) {
+                  lineRange.insertNode(newEl);
+                  if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                    const tailP = document.createElement('p');
+                    tailP.appendChild(tailFrag);
+                    newEl.after(tailP);
+                  }
+                } else {
+                  targetContainer.after(newEl);
+                  if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                    const tailP = document.createElement('p');
+                    tailP.appendChild(tailFrag);
+                    newEl.after(tailP);
+                  }
+                  if (!targetContainer.textContent.trim() && !targetContainer.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+                    targetContainer.remove();
+                  }
                 }
 
                 placeCaretAtEnd(newEl);
@@ -4839,8 +4877,7 @@
             } else {
               const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
               newEl.innerHTML = '<br>';
-              const range = sel.getRangeAt(0);
-              range.insertNode(newEl);
+              curRange.insertNode(newEl);
               placeCaretAtEnd(newEl);
             }
           }
