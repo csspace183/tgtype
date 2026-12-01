@@ -6741,7 +6741,7 @@
                 <span class="tg-switch-slider"></span>
               </label>
             </div>
-            <div class="panel-dual-cell">
+                        <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Кнопка смены аккаунта (admin)</div>
                 <div class="panel-toggle-desc">Быстрое переключение lordman ↔ admin слева от темы</div>
@@ -6750,6 +6750,18 @@
                 <input type="checkbox" id="toggleSwitchAccount">
                 <span class="tg-switch-slider"></span>
               </label>
+            </div>
+          </div>
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell">
+              <div>
+                <div class="panel-toggle-title">Таймер блокировки входа (мин.)</div>
+                <div class="panel-toggle-desc">Время ожидания после 3 неверных паролей (по умолчанию 5)</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <input type="number" id="loginLockMinsInput" min="1" max="1440" value="5" style="width:62px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                <button type="button" id="saveLoginLockMinsBtn" class="panel-online-btn">ОК</button>
+              </div>
             </div>
           </div>
         </div>
@@ -6925,8 +6937,11 @@
       const maintToggle = wrap.querySelector('#toggleMaintenanceMode');
       const disableRegToggle = wrap.querySelector('#toggleDisableReg');
             const disablePubToggle = wrap.querySelector('#toggleDisablePublish');
-      const showBuildAllToggle = wrap.querySelector('#toggleShowBuildAll');
+           const showBuildAllToggle = wrap.querySelector('#toggleShowBuildAll');
       const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
+      const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
+      const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
+
       clearLogsBtn.addEventListener('click', async () => {
         if (!liveState.logs.length) return;
         clearLogsBtn.disabled = true;
@@ -7636,8 +7651,13 @@
         if (!maintToggle.disabled) maintToggle.checked = Boolean(liveState.cfg.maintenanceMode);
         if (!disableRegToggle.disabled) disableRegToggle.checked = Boolean(liveState.cfg.disableRegistration);
                 if (!disablePubToggle.disabled) disablePubToggle.checked = Boolean(liveState.cfg.disableNewPosts);
-        if (!showBuildAllToggle.disabled) showBuildAllToggle.checked = Boolean(liveState.cfg.showBuildForAll);
+                if (!showBuildAllToggle.disabled) showBuildAllToggle.checked = Boolean(liveState.cfg.showBuildForAll);
         if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
+        if (loginLockMinsInput && document.activeElement !== loginLockMinsInput && !saveLoginLockMinsBtn.disabled) {
+          const curCfgMins = Number(liveState.cfg.loginLockMinutes);
+          loginLockMinsInput.value = (!isNaN(curCfgMins) && curCfgMins >= 1) ? String(Math.round(curCfgMins)) : '5';
+        }
+
                 // 4.2. Жалобы на публикации (всегда развёрнуто, новые сверху)
         const sortedReports = [...liveState.reports].sort((a, b) => (b.at || 0) - (a.at || 0));
         reportsSectionTitle.textContent = sortedReports.length > 0 ? `Жалобы на публикации (${sortedReports.length})` : 'Жалобы на публикации';
@@ -8245,12 +8265,41 @@
           const adminActor = getLoginName(currentUser);
           const swMsg = val ? 'Включена кнопка быстрого переключения аккаунта' : 'Выключена кнопка быстрого переключения аккаунта';
           writeSiteLog(adminActor ? `${adminActor}: ${swMsg}` : swMsg);
-          showToast(val ? 'Кнопка смены аккаунта включена' : 'Кнопка смены аккаунта выключена');
+                    showToast(val ? 'Кнопка смены аккаунта включена' : 'Кнопка смены аккаунта выключена');
         } catch (err) {
           switchAccToggle.checked = !val;
           alert('Ошибка сохранения настройки: ' + err.message);
         } finally {
           switchAccToggle.disabled = false;
+        }
+      });
+
+      const applyLoginLockMinutesSave = async () => {
+        const rawVal = parseInt(loginLockMinsInput.value, 10);
+        const validMins = (!isNaN(rawVal) && rawVal >= 1) ? Math.min(1440, rawVal) : 5;
+        loginLockMinsInput.value = String(validMins);
+        saveLoginLockMinsBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            loginLockMinutes: validMins
+          }, { merge: true });
+          loginLockMinutes = validMins;
+          localStorage.setItem('tgtype_login_lock_mins', String(validMins));
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor ? `${adminActor}: Изменён таймер блокировки входа (${validMins} мин.)` : `Изменён таймер блокировки входа (${validMins} мин.)`);
+          showToast(`Таймер блокировки: ${validMins} мин.`);
+        } catch (err) {
+          alert('Ошибка сохранения настройки: ' + err.message);
+        } finally {
+          saveLoginLockMinsBtn.disabled = false;
+        }
+      };
+
+      saveLoginLockMinsBtn.addEventListener('click', applyLoginLockMinutesSave);
+      loginLockMinsInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyLoginLockMinutesSave();
         }
       });
 
