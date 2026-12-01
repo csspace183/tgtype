@@ -2069,19 +2069,20 @@
     .ua-raw-input:focus {
       border-color: var(--text);
     }
-    .path-cell-wrap {
+       .path-cell-wrap {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      max-width: 132px;
+      max-width: 185px;
     }
     .path-short-txt {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 104px;
+      max-width: 156px;
       display: inline-block;
     }
+
     .path-copy-btn {
       background: none;
       border: 1px solid var(--border);
@@ -2513,7 +2514,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.1</a>
+          <a href="/changelog"           <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.2</a> title="Список обновлений">build v1.4.1</a>
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -2958,14 +2959,15 @@
       const shouldBlock = isMaintenanceActive && !allowAdmin;
       maintOverlay.classList.toggle('open', shouldBlock);
     }
-
     if (maintLoginBtn) {
       maintLoginBtn.addEventListener('click', () => {
         setAuthMode(false);
         authModal.style.display = 'flex';
+        if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
         loginInput.focus();
       });
     }
+
     updateMaintenanceScreen();
 
     const banModal = document.getElementById('banModal');
@@ -5922,12 +5924,14 @@
         const startOfToday = new Date();
         startOfToday.setHours(0, 0, 0, 0);
         const todayKey = `${startOfToday.getFullYear()}-${String(startOfToday.getMonth() + 1).padStart(2, '0')}-${String(startOfToday.getDate()).padStart(2, '0')}`;
-        let visitorId = localStorage.getItem('tgtype_vid');
+               let visitorId = localStorage.getItem('tgtype_vid');
         if (!visitorId) {
           visitorId = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
           localStorage.setItem('tgtype_vid', visitorId);
         }
-               const pingPresence = async () => {
+        window.triggerPresenceUpdate = () => { if (typeof pingPresence === 'function') pingPresence(); };
+        const pingPresence = async () => {
+
           if (!db) return;
           const net = await getClientNetworkInfo();
                         const uLogin = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
@@ -5946,7 +5950,11 @@
               }
             } catch (e) {}
           }
-          const knownPrev = getLastKnownAccount();
+                   const knownPrev = getLastKnownAccount();
+          const basePath = window.location.pathname || '/';
+          const authModalSuffix = (authModal && authModal.style.display === 'flex')
+            ? (isRegMode ? ' (Регистрация)' : ' (Вход)')
+            : '';
           const presencePatch = {
             lastSeen: Date.now(),
             day: todayKey,
@@ -5954,11 +5962,12 @@
             user: uLogin || 'Гость',
             lastBannedAccount: rememberedPrev,
             lastKnownAccount: knownPrev,
-            path: window.location.pathname || '/',
+            path: basePath + authModalSuffix,
             ip: net.ip,
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
           };
+
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
 
         };
@@ -6195,9 +6204,9 @@
         }
       }
     }
-
     switchModeBtn.addEventListener('click', () => {
       setAuthMode(!isRegMode);
+      if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
       loginInput.focus();
     });
     authBtn.addEventListener('click', async () => {
@@ -6216,6 +6225,7 @@
 
         setAuthMode(false);
         authModal.style.display = 'flex';
+        if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
         loginInput.focus();
       }
     });
@@ -6223,7 +6233,9 @@
       publishAfterAuth = false;
       if (authPublishHint) authPublishHint.style.display = 'none';
       authModal.style.display = 'none';
+      if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
     });
+
     function cleanLogin(raw) {
       return raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
     }
@@ -8355,10 +8367,12 @@
         if (skipAutoModal) {
           setStatus('Вы вышли из системы.');
         } else {
-          setStatus('Войдите в аккаунт, чтобы увидеть свои публикации.', 'error');
+                 setStatus('Войдите в аккаунт, чтобы увидеть свои публикации.', 'error');
           setAuthMode(false);
           authModal.style.display = 'flex';
+          if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
         }
+
         return;
       }
 
@@ -9153,13 +9167,15 @@
 
       if (!db || !auth) return;
       if (actionBtn.classList.contains('is-saved')) return;
-      if (!currentUser) {
+           if (!currentUser) {
         publishAfterAuth = true;
         setAuthMode(false);
         authModal.style.display = 'flex';
+        if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
         loginInput.focus();
         return;
       }
+
       if (isViewMode) {
         await enterEditMode();
         return;
