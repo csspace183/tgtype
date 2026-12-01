@@ -6148,12 +6148,17 @@
           modalMsg.textContent = 'Вы недавно уже создавали аккаунт. Попробуйте позже.';
           return;
         }
-        if (!login || login.length < 3 || login.length > 20) {
+               if (!login || login.length < 3 || login.length > 20) {
           modalMsg.textContent = 'Логин: от 3 до 20 латинских символов (a-z, 0-9).';
+          return;
+        }
+        if (!pass || pass.length < 6) {
+          modalMsg.textContent = 'Пароль: минимум 6 символов.';
           return;
         }
 
         submitAuthBtn.disabled = true;
+
         try {
           if (db) {
             const cfgSnap = await db.collection('settings').doc('global').get();
@@ -7411,12 +7416,39 @@
                     bannedAt: nowTs,
                     expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                   });
-                  const modActor = getLoginName(currentUser);
+                                    const modActor = getLoginName(currentUser);
                   const uUaTags = [...uBanTags];
                   if (!uUaTags.includes('u.agent')) uUaTags.push('u.agent');
                   const uUaTargetLabel = `${uLogin} (${uUaTags.join(', ')})`;
                   writeSiteLog(modActor ? `${modActor}: Забанен User-Agent [${uUaTargetLabel}]${res.reason ? ' — ' + res.reason : ''}` : `Забанен User-Agent [${uUaTargetLabel}]`);
                   showToast('User-Agent забанен', true);
+                });
+
+                floatingModMenu.querySelector('.fm-udir-del-user')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  if (!u.uid || uLoginLow === ADMIN_LOGIN) return;
+                  const userPosts = liveState.articleDocs.filter(a => a.ownerUid === u.uid);
+                  const deleted = await openSiteConfirmModal(
+                    'Удалить аккаунт',
+                    `Точно удалить профиль пользователя <b>${escapeHtml(uLogin)}</b>${userPosts.length ? ` и все его статьи (${userPosts.length} шт.)` : ''}? Это действие необратимо.`,
+                    'Удалить',
+                    {
+                      countdown: 0,
+                      onConfirm: async () => {
+                        await db.collection('users').doc(u.uid).delete();
+                        await db.collection('banned_users').doc(u.uid).delete().catch(() => {});
+                        if (userPosts.length > 0) {
+                          await Promise.all(userPosts.map(p => db.collection('articles').doc(p.id).delete().catch(() => {})));
+                        }
+                        const modActor = getLoginName(currentUser);
+                        const delLabel = uBanTags.length ? `${uLogin} (${uBanTags.join(', ')})` : uLogin;
+                        writeSiteLog(modActor ? `${modActor}: Удалён аккаунт [${delLabel}]` : `Удалён аккаунт [${delLabel}]`);
+                      }
+                    }
+                  );
+                  if (deleted) {
+                    showToast('Аккаунт удалён', true);
+                  }
                 });
 
               });
@@ -7548,30 +7580,23 @@
                       <div class="access-opt-desc">${escapeHtml(rep.sender)}</div>
                     </span>
                   </button>` : ''}
-                  ${hasIp ? `
+                                    ${hasIp ? `
                   <button type="button" class="access-option fm-rep-ban-ip">
                     <span class="access-opt-text">
                       <div class="access-opt-title">${isIpBannedNow ? 'Разбанить IP' : 'Забанить IP'}</div>
                       <div class="access-opt-desc">${renderIpWithFlagHtml(rep.ip, resolvedCc)}</div>
                     </span>
                   </button>` : ''}
-                                    ${hasUa ? `
-                  <button type="button" class="access-option fm-udir-ban-ua">
+                  ${hasUa ? `
+                  <button type="button" class="access-option fm-rep-ban-ua">
                     <span class="access-opt-text">
-                      <div class="access-opt-title">Забанить User-Agent</div>
-                      <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(rawUaStr))}</div>
-                    </span>
-                  </button>` : ''}
-                  ${hasAcc ? `
-                  <button type="button" class="access-option fm-udir-del-user" style="border-top: 1px solid var(--border-light);">
-                    <span class="access-opt-text">
-                      <div class="access-opt-title" style="color: #d9534f;">Удалить аккаунт</div>
-                      <div class="access-opt-desc" style="color: #d9534f; opacity: 0.85;">${escapeHtml(uLogin)}</div>
+                      <div class="access-opt-title">${isUaBannedNow ? 'Разбанить User-Agent' : 'Забанить User-Agent'}</div>
+                      <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(resolvedUa))}</div>
                     </span>
                   </button>` : ''}
                 `;
 
-                floatingModMenu.style.top = Math.min(window.innerHeight - 250, rect.bottom + 6) + 'px';
+                floatingModMenu.style.top = Math.min(window.innerHeight - 190, rect.bottom + 6) + 'px';
 
                 floatingModMenu.style.left = Math.max(12, Math.min(window.innerWidth - 252, rect.right - 240)) + 'px';
                 floatingModMenu.classList.add('open');
