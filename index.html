@@ -4596,21 +4596,33 @@
       linkBtn?.classList.toggle('active', Boolean(el?.closest('a')));
     }
         let isDraggingStorySelection = false;
+    let didDragStorySelection = false;
     let dragStartY = 0;
     let dragStartX = 0;
 
     storyEl.addEventListener('mousedown', e => {
       if (e.button !== 0) return;
       if (e.target.closest('button, input, textarea, select, a, iframe')) return;
+      storyEl.querySelectorAll('.tg-code-block.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
       const inCode = e.target.closest('.tg-code-block');
       if (inCode && e.target.closest('code, .tg-code-lang, .tg-code-tag')) return;
       isDraggingStorySelection = true;
+      didDragStorySelection = false;
       dragStartX = e.clientX;
       dragStartY = e.clientY;
     });
 
+    document.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      if (!storyEl.contains(e.target)) {
+        storyEl.querySelectorAll('.tg-code-block.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
+      }
+    });
+
     document.addEventListener('mousemove', e => {
       if (!isDraggingStorySelection) return;
+      if (Math.abs(e.clientY - dragStartY) < 4 && Math.abs(e.clientX - dragStartX) < 4) return;
+      didDragStorySelection = true;
       const minY = Math.min(dragStartY, e.clientY);
       const maxY = Math.max(dragStartY, e.clientY);
       const blocks = Array.from(storyEl.querySelectorAll('.tg-code-block'));
@@ -4623,7 +4635,10 @@
 
     document.addEventListener('mouseup', () => {
       if (!isDraggingStorySelection) return;
+      const wasDragged = didDragStorySelection;
       isDraggingStorySelection = false;
+      didDragStorySelection = false;
+      if (!wasDragged) return;
       const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
       if (selectedBlocks.length > 0) {
         const sel = window.getSelection();
@@ -4631,13 +4646,11 @@
           const firstB = selectedBlocks[0];
           const lastB = selectedBlocks[selectedBlocks.length - 1];
           const r = document.createRange();
-          const startNode = (sel.rangeCount && storyEl.contains(sel.getRangeAt(0).startContainer) && !sel.getRangeAt(0).startContainer.parentElement?.closest('.tg-code-block'))
-            ? sel.getRangeAt(0).startContainer
-            : firstB;
-          if (startNode === firstB) {
-            r.setStartBefore(firstB);
-          } else {
+          const hasStartBefore = sel.rangeCount && storyEl.contains(sel.getRangeAt(0).startContainer) && !sel.getRangeAt(0).startContainer.parentElement?.closest('.tg-code-block');
+          if (hasStartBefore) {
             r.setStart(sel.getRangeAt(0).startContainer, sel.getRangeAt(0).startOffset);
+          } else {
+            r.setStartBefore(firstB);
           }
           r.setEndAfter(lastB);
           sel.removeAllRanges();
