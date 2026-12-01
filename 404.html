@@ -6087,9 +6087,10 @@
         saveDraftToLocal();
       }
     });
-    let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
+        let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
     let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
+    let maxArticleSizeKb = Math.min(980, Math.max(50, Number(localStorage.getItem('tgtype_max_article_kb') || 750) || 750));
 
     function compressAndInsertImage(file) {
       if (!file) return;
@@ -6282,9 +6283,14 @@
           const cfgImgQ = Number(cfg.imgCompressQuality);
           imgCompressQuality = (!isNaN(cfgImgQ) && cfgImgQ >= 10 && cfgImgQ <= 100) ? Math.round(cfgImgQ) : 80;
           localStorage.setItem('tgtype_img_compress_quality', String(imgCompressQuality));
-          const cfgImgW = Number(cfg.imgCompressMaxWidth);
+                   const cfgImgW = Number(cfg.imgCompressMaxWidth);
           imgCompressMaxWidth = (!isNaN(cfgImgW) && cfgImgW >= 200 && cfgImgW <= 4000) ? Math.round(cfgImgW) : 850;
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
+
+          const cfgMaxKb = Number(cfg.maxArticleSizeKb);
+          maxArticleSizeKb = (!isNaN(cfgMaxKb) && cfgMaxKb >= 50 && cfgMaxKb <= 980) ? Math.round(cfgMaxKb) : 750;
+          localStorage.setItem('tgtype_max_article_kb', String(maxArticleSizeKb));
+
 
           const cfgLockMins = Number(cfg.loginLockMinutes);
           if (!isNaN(cfgLockMins) && cfgLockMins >= 1) {
@@ -7300,7 +7306,7 @@
               </div>
             </div>
           </div>
-                    <div class="panel-dual-row">
+                              <div class="panel-dual-row">
             <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Включить снег</div>
@@ -7311,7 +7317,19 @@
                 <span class="tg-switch-slider"></span>
               </label>
             </div>
+            <div class="panel-dual-cell">
+              <div>
+                <div class="panel-toggle-title">Макс. размер статьи (КБ)</div>
+                <div class="panel-toggle-desc">Лимит веса статьи для пользователей (до 980 КБ)</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                <input type="number" id="maxArticleKbInput" min="50" max="980" step="10" value="750" style="width:62px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                <button type="button" id="saveMaxArticleKbBtn" class="panel-online-btn">ОК</button>
+                <button type="button" id="resetMaxArticleKbBtn" class="panel-online-btn" title="Вернуть по умолчанию: 750 КБ">Сброс</button>
+              </div>
+            </div>
           </div>
+
         </div>
 
         <div class="panel-section">
@@ -7503,9 +7521,13 @@
 
       const imgQualityInput = wrap.querySelector('#imgQualityInput');
       const imgMaxWidthInput = wrap.querySelector('#imgMaxWidthInput');
-          const saveImgCompressBtn = wrap.querySelector('#saveImgCompressBtn');
+      const saveImgCompressBtn = wrap.querySelector('#saveImgCompressBtn');
       const resetImgCompressBtn = wrap.querySelector('#resetImgCompressBtn');
       const toggleDevMode = wrap.querySelector('#toggleDevMode');
+      const maxArticleKbInput = wrap.querySelector('#maxArticleKbInput');
+      const saveMaxArticleKbBtn = wrap.querySelector('#saveMaxArticleKbBtn');
+      const resetMaxArticleKbBtn = wrap.querySelector('#resetMaxArticleKbBtn');
+
 
 
       clearLogsBtn.addEventListener('click', async () => {
@@ -8263,10 +8285,15 @@
           const wVal = Number(liveState.cfg.imgCompressMaxWidth);
           imgMaxWidthInput.value = (!isNaN(wVal) && wVal >= 200 && wVal <= 4000) ? String(Math.round(wVal)) : '850';
         }
-        if (loginLockMinsInput && document.activeElement !== loginLockMinsInput && !saveLoginLockMinsBtn.disabled) {
+               if (loginLockMinsInput && document.activeElement !== loginLockMinsInput && !saveLoginLockMinsBtn.disabled) {
           const curCfgMins = Number(liveState.cfg.loginLockMinutes);
           loginLockMinsInput.value = (!isNaN(curCfgMins) && curCfgMins >= 1) ? String(Math.round(curCfgMins)) : '5';
         }
+        if (maxArticleKbInput && document.activeElement !== maxArticleKbInput && !saveMaxArticleKbBtn.disabled) {
+          const curMaxKb = Number(liveState.cfg.maxArticleSizeKb);
+          maxArticleKbInput.value = (!isNaN(curMaxKb) && curMaxKb >= 50 && curMaxKb <= 980) ? String(Math.round(curMaxKb)) : '750';
+        }
+
 
 
                 // 4.2. Жалобы на публикации (всегда развёрнуто, новые сверху)
@@ -9096,7 +9123,6 @@
           resetImgCompressBtn.disabled = false;
         }
       });
-
       toggleDevMode.addEventListener('change', async () => {
         const val = toggleDevMode.checked;
         toggleDevMode.disabled = true;
@@ -9118,6 +9144,53 @@
         }
       });
 
+      const applyMaxArticleKbSave = async () => {
+        const rawKb = parseInt(maxArticleKbInput.value, 10);
+        const validKb = (!isNaN(rawKb) && rawKb >= 50) ? Math.min(980, rawKb) : 750;
+        maxArticleKbInput.value = String(validKb);
+        saveMaxArticleKbBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            maxArticleSizeKb: validKb
+          }, { merge: true });
+          maxArticleSizeKb = validKb;
+          localStorage.setItem('tgtype_max_article_kb', String(validKb));
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor ? `${adminActor}: Изменён лимит размера статьи (${validKb} КБ)` : `Изменён лимит размера статьи (${validKb} КБ)`);
+          showToast(`Лимит размера статьи: ${validKb} КБ`);
+        } catch (err) {
+          alert('Ошибка сохранения: ' + err.message);
+        } finally {
+          saveMaxArticleKbBtn.disabled = false;
+        }
+      };
+
+      saveMaxArticleKbBtn.addEventListener('click', applyMaxArticleKbSave);
+      maxArticleKbInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyMaxArticleKbSave();
+        }
+      });
+
+      resetMaxArticleKbBtn.addEventListener('click', async () => {
+        resetMaxArticleKbBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            maxArticleSizeKb: 750
+          }, { merge: true });
+          maxArticleSizeKb = 750;
+          localStorage.setItem('tgtype_max_article_kb', '750');
+          maxArticleKbInput.value = '750';
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor ? `${adminActor}: Сброс лимита размера статьи (750 КБ)` : 'Сброс лимита размера статьи (750 КБ)');
+          showToast('Возвращён лимит по умолчанию: 750 КБ');
+        } catch (err) {
+          alert('Ошибка сброса: ' + err.message);
+        } finally {
+          resetMaxArticleKbBtn.disabled = false;
+        }
+      });
 
     }
 
@@ -10066,13 +10139,13 @@ const titleText = titleEl.innerText.trim();
       }
 
       clearTitleError();
-
       if (!isAdmin(currentUser)) {
-        const rawPayloadSize = (titleEl.innerHTML.length + storyEl.innerHTML.length) * 2;
-        if (rawPayloadSize > 750 * 1024) {
-          setStatus('Статья слишком большая (максимум 750 КБ). Уменьшите размер или количество картинок.', 'error');
+        const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyEl.innerHTML).length;
+        if (rawPayloadSize > maxArticleSizeKb * 1024) {
+          setStatus(`Статья слишком большая (максимум ${maxArticleSizeKb} КБ). Уменьшите размер или количество картинок.`, 'error');
           return;
         }
+
         if (!currentSlug) {
           let hourPosts = [];
           try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
