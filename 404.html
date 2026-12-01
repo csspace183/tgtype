@@ -5529,19 +5529,52 @@
           return document.createTextNode(node.nodeValue);
         }
         if (node.nodeType !== 1) return null;
-
-        // Сохраняем карточки CODE целиком при копировании/вставке из заметки в заметку
+        // Безопасно пересобираем карточки CODE только из чистого текста (защита от XSS)
         if (node.classList && node.classList.contains('tg-code-block')) {
-          const cloneBlock = node.cloneNode(true);
-          cloneBlock.setAttribute('contenteditable', 'false');
-          const codeEl = cloneBlock.querySelector('code');
-          if (codeEl) codeEl.setAttribute('contenteditable', 'true');
-          const langEl = cloneBlock.querySelector('.tg-code-lang');
-          if (langEl) langEl.setAttribute('contenteditable', 'true');
-          const tagEl = cloneBlock.querySelector('.tg-code-tag');
-          if (tagEl) tagEl.setAttribute('contenteditable', 'true');
-          return cloneBlock;
+          const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'code').trim().slice(0, 40);
+          const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
+          const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 40);
+          const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
+          const rawCode = node.querySelector('code')?.textContent || '';
+
+          const safeBlock = document.createElement('div');
+          safeBlock.className = 'tg-code-block';
+          safeBlock.setAttribute('contenteditable', 'false');
+          safeBlock.innerHTML = `
+            <div class="tg-code-head">
+              <div class="tg-code-head-left">
+                <span class="tg-code-lang" contenteditable="true" spellcheck="false"></span>
+                <span class="tg-code-tag-wrap${rawTag ? '' : ' is-empty'}">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
+                <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+                <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+              </div>
+              <div class="tg-code-head-right">
+                <button type="button" class="tg-code-del" title="Удалить блок">✕</button>
+              </div>
+            </div>
+            <div class="tg-code-body">
+              <pre><code contenteditable="true" spellcheck="false"></code></pre>
+            </div>
+            <div class="tg-code-foot">
+              <button type="button" class="tg-code-toggle">Развернуть ▾</button>
+              <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+            </div>
+          `;
+          const langOut = safeBlock.querySelector('.tg-code-lang');
+          langOut.textContent = rawLang || 'code';
+          if (isCustomTitle) langOut.dataset.customTitle = '1';
+
+          const tagOut = safeBlock.querySelector('.tg-code-tag');
+          tagOut.textContent = rawTag;
+          if (rawTagColor && /^#[0-9a-f]{3,6}$|^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i.test(rawTagColor.trim())) {
+            tagOut.style.color = rawTagColor.trim();
+            safeBlock.querySelector('.tg-code-tag-wrap').style.color = rawTagColor.trim();
+          }
+
+          safeBlock.querySelector('code').textContent = rawCode;
+          return safeBlock;
         }
+
         // Сохраняем встроенные плееры при переносе между заметками
         if (node.classList && node.classList.contains('tg-ymusic-embed')) {
           const iframe = node.querySelector('iframe');
