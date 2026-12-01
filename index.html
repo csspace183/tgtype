@@ -2513,7 +2513,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.9</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.0</a>
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -6333,9 +6333,12 @@
             publishAfterAuth = false;
             setTimeout(() => actionBtn.click(), 80);
           }
-        } catch (err) {
-
+               } catch (err) {
+          const failIp = cachedClientIp || 'не определён';
           if (err.code === 'auth/too-many-requests') {
+            if (!localStorage.getItem('tgtype_login_lock')) {
+              writeSiteLog(`Гость: Превышен лимит попыток входа в [${login}] (IP: ${failIp})`);
+            }
             localStorage.setItem('tgtype_login_lock', String(Date.now() + ONE_HOUR));
             modalMsg.textContent = 'Слишком много неудачных попыток. Повторите попытку позже.';
           } else {
@@ -6343,6 +6346,7 @@
             if (fails >= 3) {
               localStorage.setItem('tgtype_login_lock', String(Date.now() + ONE_HOUR));
               localStorage.removeItem('tgtype_login_fails');
+              writeSiteLog(`Гость: Заблокирован вход — 3 неудачные попытки в [${login}] (IP: ${failIp})`);
               modalMsg.textContent = 'Слишком много неудачных попыток. Повторите попытку позже.';
             } else {
               localStorage.setItem('tgtype_login_fails', String(fails));
@@ -6350,6 +6354,7 @@
             }
           }
         } finally {
+
           submitAuthBtn.disabled = false;
         }
       }
