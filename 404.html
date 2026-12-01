@@ -2532,7 +2532,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.5.7</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.5.9</a>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -6015,6 +6015,10 @@
           localStorage.setItem('tgtype_switch_btn_enabled', switchFeatureEnabled ? '1' : '0');
           updateSwitchAccButtonVisibility();
 
+          const nextDevMode = Boolean(cfg.devMode);
+          localStorage.setItem('tgtype_dev_mode', nextDevMode ? '1' : '0');
+          if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(nextDevMode);
+
           imgCompressEnabled = cfg.imgCompressEnabled !== false;
           localStorage.setItem('tgtype_img_compress_enabled', imgCompressEnabled ? '1' : '0');
           const cfgImgQ = Number(cfg.imgCompressQuality);
@@ -7024,7 +7028,7 @@
                 </div>
               </div>
             </div>
-            <div class="panel-dual-cell">
+                        <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Таймер блокировки входа (мин.)</div>
                 <div class="panel-toggle-desc">Время ожидания после 3 неверных паролей</div>
@@ -7035,6 +7039,19 @@
               </div>
             </div>
           </div>
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell">
+              <div>
+                <div class="panel-toggle-title">Режим разработки</div>
+                <div class="panel-toggle-desc">Ускоренная проверка обновлений каждые 2 сек. (вместо 15 сек.)</div>
+              </div>
+              <label class="tg-switch">
+                <input type="checkbox" id="toggleDevMode">
+                <span class="tg-switch-slider"></span>
+              </label>
+            </div>
+          </div>
+
 
         </div>
 
@@ -7218,8 +7235,10 @@
 
       const imgQualityInput = wrap.querySelector('#imgQualityInput');
       const imgMaxWidthInput = wrap.querySelector('#imgMaxWidthInput');
-      const saveImgCompressBtn = wrap.querySelector('#saveImgCompressBtn');
+          const saveImgCompressBtn = wrap.querySelector('#saveImgCompressBtn');
       const resetImgCompressBtn = wrap.querySelector('#resetImgCompressBtn');
+      const toggleDevMode = wrap.querySelector('#toggleDevMode');
+
 
       clearLogsBtn.addEventListener('click', async () => {
         if (!liveState.logs.length) return;
@@ -7952,6 +7971,8 @@
                 if (!disablePubToggle.disabled) disablePubToggle.checked = Boolean(liveState.cfg.disableNewPosts);
                 if (!showBuildAllToggle.disabled) showBuildAllToggle.checked = Boolean(liveState.cfg.showBuildForAll);
                 if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
+                if (toggleDevMode && !toggleDevMode.disabled) toggleDevMode.checked = Boolean(liveState.cfg.devMode);
+
         const curImgEnabled = liveState.cfg.imgCompressEnabled !== false;
         if (toggleImgCompress && !toggleImgCompress.disabled) {
           toggleImgCompress.checked = curImgEnabled;
@@ -8737,13 +8758,35 @@
           imgMaxWidthInput.value = '850';
           const adminActor = getLoginName(currentUser);
           writeSiteLog(adminActor ? `${adminActor}: Сброс настроек сжатия картинок (80%, 850px)` : 'Сброс настроек сжатия картинок (80%, 850px)');
-          showToast('Возвращены базовые настройки: 80%, 850px');
+                    showToast('Возвращены базовые настройки: 80%, 850px');
         } catch (err) {
           alert('Ошибка сброса: ' + err.message);
         } finally {
           resetImgCompressBtn.disabled = false;
         }
       });
+
+      toggleDevMode.addEventListener('change', async () => {
+        const val = toggleDevMode.checked;
+        toggleDevMode.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            devMode: val
+          }, { merge: true });
+          localStorage.setItem('tgtype_dev_mode', val ? '1' : '0');
+          if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(val);
+          const adminActor = getLoginName(currentUser);
+          const msg = val ? 'Включён режим разработки (обновление каждые 2 сек.)' : 'Выключен режим разработки';
+          writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+          showToast(val ? 'Режим разработки включён (2 сек.)' : 'Режим разработки выключен (15 сек.)');
+        } catch (err) {
+          toggleDevMode.checked = !val;
+          alert('Ошибка сохранения настройки: ' + err.message);
+        } finally {
+          toggleDevMode.disabled = false;
+        }
+      });
+
 
     }
 
@@ -9826,7 +9869,17 @@ const titleText = titleEl.innerText.trim();
         }
       } catch (e) {}
     }
-    setInterval(checkSiteBuildUpdate, 10000);
+        let isDevModeActive = localStorage.getItem('tgtype_dev_mode') === '1';
+    let buildCheckTimerId = null;
+    function restartBuildCheckTimer(devFlag) {
+      const nextFlag = Boolean(devFlag);
+      if (buildCheckTimerId && isDevModeActive === nextFlag) return;
+      isDevModeActive = nextFlag;
+      if (buildCheckTimerId) clearInterval(buildCheckTimerId);
+      buildCheckTimerId = setInterval(checkSiteBuildUpdate, isDevModeActive ? 2000 : 15000);
+    }
+    buildCheckTimerId = setInterval(checkSiteBuildUpdate, isDevModeActive ? 2000 : 15000);
+
   </script>
 
 </body>
