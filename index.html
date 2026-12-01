@@ -5413,7 +5413,6 @@
                 sel.addRange(origRange);
               }
             }
-
             if (lineBlock && storyEl.contains(lineBlock)) {
               const caretInLine = getCaretCharOffset(lineBlock);
               const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
@@ -5428,11 +5427,54 @@
               }
               restoreCaretCharOffset(newEl, caretInLine);
             } else {
-              const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
-              newEl.innerHTML = '<br>';
-              curRange.insertNode(newEl);
-              placeCaretAtEnd(newEl);
+              const isLineBreaker = n => n && n.nodeType === 1 && (
+                n.tagName === 'BR' ||
+                ['P', 'DIV', 'H3', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'HR', 'IMG', 'FIGURE'].includes(n.tagName) ||
+                n.classList.contains('tg-code-block') ||
+                n.classList.contains('tg-ymusic-embed')
+              );
+              let topInStory = curRange.startContainer === storyEl
+                ? (storyEl.childNodes[curRange.startOffset] || storyEl.childNodes[Math.max(0, curRange.startOffset - 1)] || null)
+                : curRange.startContainer;
+              while (topInStory && topInStory.parentNode !== storyEl) {
+                topInStory = topInStory.parentNode;
+              }
+              if (topInStory && !isLineBreaker(topInStory)) {
+                let firstN = topInStory;
+                while (firstN.previousSibling && !isLineBreaker(firstN.previousSibling)) {
+                  firstN = firstN.previousSibling;
+                }
+                let lastN = topInStory;
+                while (lastN.nextSibling && !isLineBreaker(lastN.nextSibling)) {
+                  lastN = lastN.nextSibling;
+                }
+                const lineWrapRange = document.createRange();
+                lineWrapRange.setStartBefore(firstN);
+                lineWrapRange.setEndAfter(lastN);
+                const preCaretR = document.createRange();
+                preCaretR.setStartBefore(firstN);
+                preCaretR.setEnd(curRange.startContainer, curRange.startOffset);
+                const offsetInRawLine = preCaretR.toString().length;
+
+                const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
+                newEl.appendChild(lineWrapRange.extractContents());
+                trimBlockEdges(newEl);
+                lineWrapRange.insertNode(newEl);
+                while (newEl.previousSibling && newEl.previousSibling.nodeType === 1 && newEl.previousSibling.tagName === 'BR') {
+                  newEl.previousSibling.remove();
+                }
+                while (newEl.nextSibling && newEl.nextSibling.nodeType === 1 && newEl.nextSibling.tagName === 'BR') {
+                  newEl.nextSibling.remove();
+                }
+                restoreCaretCharOffset(newEl, offsetInRawLine);
+              } else {
+                const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
+                newEl.innerHTML = '<br>';
+                curRange.insertNode(newEl);
+                placeCaretAtEnd(newEl);
+              }
             }
+
           }
 
           updateActiveFormatButtons();
