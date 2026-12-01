@@ -5893,19 +5893,23 @@
                const pingPresence = async () => {
           if (!db) return;
           const net = await getClientNetworkInfo();
-                    const uLogin = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
+          const uLogin = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
           const uUid = auth && auth.currentUser ? auth.currentUser.uid : '';
-          db.collection('presence').doc(visitorId).set({
+          const rememberedPrev = getLastBannedAccount();
+          const presencePatch = {
             lastSeen: Date.now(),
             day: todayKey,
             uid: uUid,
             user: uLogin || 'Гость',
-            lastBannedAccount: getLastBannedAccount(),
             path: window.location.pathname || '/',
             ip: net.ip,
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
-          }, { merge: true }).catch(() => {});
+          };
+          if (rememberedPrev) {
+            presencePatch.lastBannedAccount = rememberedPrev;
+          }
+          db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
 
         };
         pingPresence();
@@ -5921,20 +5925,21 @@
             if (bannedOverlay) bannedOverlay.classList.remove('open');
             return;
           }
-                    const hit = activeBanState.user || activeBanState.ip || activeBanState.ua;
                    const hit = activeBanState.user || activeBanState.ip || activeBanState.ua;
           if (hit && isBanStillActive(hit)) {
-            const curLoggedInName = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
+            const curLoggedInName = (auth && auth.currentUser ? getLoginName(auth.currentUser) : '') || getLoginName(currentUser);
             const bannedLoginName = curLoggedInName || (activeBanState.user && activeBanState.user.login) || (hit.login && hit.login !== 'Гость' ? hit.login : '') || getLastBannedAccount();
             if (bannedLoginName && bannedLoginName !== 'Гость') {
               localStorage.setItem('tgtype_last_banned_acc', bannedLoginName);
               if (db && visitorId) {
-                db.collection('presence').doc(visitorId).set({
-                  user: 'Гость',
-                  uid: '',
-                  lastBannedAccount: bannedLoginName,
-                  lastSeen: Date.now()
-                }, { merge: true }).catch(() => {});
+                try {
+                  await db.collection('presence').doc(visitorId).set({
+                    user: 'Гость',
+                    uid: '',
+                    lastBannedAccount: bannedLoginName,
+                    lastSeen: Date.now()
+                  }, { merge: true });
+                } catch (e) {}
               }
             }
             if (auth && auth.currentUser) {
@@ -7127,7 +7132,6 @@
               floatingModMenu.style.top = Math.min(window.innerHeight - 210, rect.bottom + 6) + 'px';
               floatingModMenu.style.left = Math.max(12, Math.min(window.innerWidth - 252, rect.right - 240)) + 'px';
               floatingModMenu.classList.add('open');
-
               floatingModMenu.querySelector('.fm-ban-user')?.addEventListener('click', async () => {
                 closeFloatingModMenu();
                 const res = await openBanReasonModal('Забанить аккаунт', `Пользователь: <b>${escapeHtml(u.user)}</b>`);
@@ -7140,10 +7144,16 @@
                   bannedAt: nowTs,
                   expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                 });
+                if (u.id && u.id !== 'self') {
+                  db.collection('presence').doc(u.id).set({
+                    lastBannedAccount: u.user
+                  }, { merge: true }).catch(() => {});
+                }
                 const modActor = getLoginName(currentUser);
-                writeSiteLog(modActor ? `${modActor}: Забанен аккаунт ${u.user}${res.reason ? ' (' + res.reason + ')' : ''}` : `Забанен аккаунт ${u.user}`);
+                writeSiteLog(modActor ? `${modActor}: Забанен аккаунт ${u.user}${res.reason ? ' — ' + res.reason : ''}` : `Забанен аккаунт ${u.user}`);
                 showToast(`Аккаунт ${u.user} забанен`, true);
               });
+
                            floatingModMenu.querySelector('.fm-ban-ip')?.addEventListener('click', async () => {
                 closeFloatingModMenu();
                 const res = await openBanReasonModal('Забанить IP-адрес', `IP: <b>${renderIpWithFlagHtml(u.ip, u.countryCode)}</b>`);
