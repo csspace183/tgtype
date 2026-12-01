@@ -2513,7 +2513,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.7</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.8</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -5999,20 +5999,33 @@
             }, () => {});
           }
         });
-
         let userBanUnsub = null;
+        let userDocExistsUnsub = null;
         auth.onAuthStateChanged(u => {
           if (userBanUnsub) { try { userBanUnsub(); } catch (e) {} userBanUnsub = null; }
+          if (userDocExistsUnsub) { try { userDocExistsUnsub(); } catch (e) {} userDocExistsUnsub = null; }
           activeBanState.user = null;
           if (u && !isAdmin(u)) {
             userBanUnsub = db.collection('banned_users').doc(u.uid).onSnapshot(doc => {
               activeBanState.user = (doc.exists && isBanStillActive(doc.data())) ? doc.data() : null;
               enforceLiveBan();
             }, () => {});
+            let sawUserDoc = false;
+            userDocExistsUnsub = db.collection('users').doc(u.uid).onSnapshot(async doc => {
+              if (doc.exists) {
+                sawUserDoc = true;
+              } else if (sawUserDoc) {
+                localStorage.removeItem('tgtype_last_known_acc');
+                localStorage.removeItem('tgtype_last_banned_acc');
+                try { await auth.signOut(); } catch (e) {}
+                showToast('Ваш аккаунт был удалён администратором', true);
+              }
+            }, () => {});
           } else {
             enforceLiveBan();
           }
         });
+
                auth.onAuthStateChanged(user => {
           currentUser = user;
           const login = getLoginName(user);
@@ -6253,8 +6266,17 @@
           const ip = await getClientIp();
 
           const cred = await auth.signInWithEmailAndPassword(`${login}@tgtype.local`, pass);
-          const uid = cred?.user?.uid || null;
+                    const uid = cred?.user?.uid || null;
           if (login !== ADMIN_LOGIN) {
+            if (uid && db) {
+              const uProfileSnap = await db.collection('users').doc(uid).get();
+              if (!uProfileSnap.exists) {
+                await auth.signOut();
+                modalMsg.textContent = 'Этот аккаунт был удалён администратором.';
+                submitAuthBtn.disabled = false;
+                return;
+              }
+            }
             const ban = await checkBanStatus(uid, ip);
             if (ban) {
               await auth.signOut();
@@ -6263,6 +6285,7 @@
               return;
             }
           }
+
                             if (uid && db) {
             const userPatch = {
               uid: uid,
