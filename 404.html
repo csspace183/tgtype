@@ -982,8 +982,6 @@
     }
         #story p, #story div { margin: 0; line-height: 1.58; }
     #story h3 { margin: 0 !important; }
-    #story h3 + br, #story blockquote + br { display: none; }
-    #story p:empty, #story div:empty, #story span:empty { display: none; }
 
     #story p:last-child, #story div:last-child { margin-bottom: 0; }
     #story h3 {
@@ -4822,41 +4820,21 @@
             }
             return '';
           };
+          const trimBlockEdges = (elNode) => {
+            if (!elNode) return;
+            elNode.innerHTML = elNode.innerHTML
+              .replace(/^(?:\s|&nbsp;|<br\s*\/?>|<span[^>]*>\s*(?:<br\s*\/?>)?\s*<\/span>)+/gi, '')
+              .replace(/(?:\s|&nbsp;|<br\s*\/?>|<span[^>]*>\s*(?:<br\s*\/?>)?\s*<\/span>)+$/gi, '');
+          };
 
           if (existingBlock && storyEl.contains(existingBlock)) {
             const caretInBlock = getCaretCharOffset(existingBlock);
-            const prevSib = existingBlock.previousElementSibling;
-            const nextSib = existingBlock.nextElementSibling;
-            const canMergeWithNeighbor = (elNode) => elNode && ['P', 'DIV'].includes(elNode.tagName) && elNode.innerText.trim().length > 0 && !elNode.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed');
-
-            if (canMergeWithNeighbor(prevSib) || canMergeWithNeighbor(nextSib)) {
-              const innerFrag = document.createDocumentFragment();
-              while (existingBlock.firstChild) innerFrag.appendChild(existingBlock.firstChild);
-
-              if (canMergeWithNeighbor(prevSib)) {
-                const baseOffset = prevSib.innerText.length;
-                prevSib.appendChild(document.createElement('br'));
-                prevSib.appendChild(innerFrag);
-                existingBlock.remove();
-                if (canMergeWithNeighbor(nextSib)) {
-                  prevSib.appendChild(document.createElement('br'));
-                  while (nextSib.firstChild) prevSib.appendChild(nextSib.firstChild);
-                  nextSib.remove();
-                }
-                restoreCaretCharOffset(prevSib, baseOffset + caretInBlock);
-              } else {
-                const firstChildOfNext = nextSib.firstChild;
-                nextSib.insertBefore(document.createElement('br'), firstChildOfNext);
-                nextSib.insertBefore(innerFrag, nextSib.firstChild);
-                existingBlock.remove();
-                restoreCaretCharOffset(nextSib, caretInBlock);
-              }
-            } else {
-              const p = document.createElement('p');
-              p.innerHTML = existingBlock.innerHTML || '<br>';
-              existingBlock.replaceWith(p);
-              restoreCaretCharOffset(p, caretInBlock);
-            }
+            const p = document.createElement('p');
+            p.innerHTML = existingBlock.innerHTML || '<br>';
+            trimBlockEdges(p);
+            if (!p.innerHTML.trim()) p.innerHTML = '<br>';
+            existingBlock.replaceWith(p);
+            restoreCaretCharOffset(p, caretInBlock);
           } else {
             const curRange = sel.getRangeAt(0);
             let lineBlock = el?.closest('p, div, h3, blockquote, li');
@@ -4888,56 +4866,32 @@
                 } else {
                   newEl.appendChild(extractedLine);
                 }
-                while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
-                while (newEl.lastChild && newEl.lastChild.tagName === 'BR') newEl.lastChild.remove();
+                trimBlockEdges(newEl);
+
                 const afterRange = document.createRange();
                 afterRange.setStart(lineRange.startContainer, lineRange.startOffset);
                 afterRange.setEndAfter(targetContainer.lastChild || targetContainer);
                 const tailFrag = afterRange.extractContents();
-                const cleanEdgeBrs = (fragOrEl) => {
-                  while (fragOrEl.firstChild) {
-                    const fc = fragOrEl.firstChild;
-                    if (fc.nodeType === 1 && fc.tagName === 'BR') { fc.remove(); continue; }
-                    if (fc.nodeType === 3 && !fc.nodeValue.replace(/[\u200B\s]/g, '')) { fc.remove(); continue; }
-                    if (fc.nodeType === 1 && fc.firstChild && fc.firstChild.tagName === 'BR') { fc.firstChild.remove(); continue; }
-                    break;
-                  }
-                  while (fragOrEl.lastChild) {
-                    const lc = fragOrEl.lastChild;
-                    if (lc.nodeType === 1 && lc.tagName === 'BR') { lc.remove(); continue; }
-                    if (lc.nodeType === 3 && !lc.nodeValue.replace(/[\u200B\s]/g, '')) { lc.remove(); continue; }
-                    if (lc.nodeType === 1 && lc.lastChild && lc.lastChild.tagName === 'BR') { lc.lastChild.remove(); continue; }
-                    break;
-                  }
-                };
-                cleanEdgeBrs(tailFrag);
-                cleanEdgeBrs(targetContainer);
-                                if (targetContainer === storyEl) {
+
+                const tailP = document.createElement('p');
+                tailP.appendChild(tailFrag);
+                trimBlockEdges(tailP);
+
+                if (targetContainer === storyEl) {
                   lineRange.insertNode(newEl);
-                  const prevS = newEl.previousSibling;
-                  if (prevS && prevS.nodeType === 1 && ['P', 'DIV', 'SPAN', 'B', 'I', 'U', 'S', 'FONT'].includes(prevS.tagName) && !prevS.textContent.trim() && !prevS.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-                    prevS.remove();
-                  }
                   while (newEl.previousSibling && ((newEl.previousSibling.nodeType === 1 && newEl.previousSibling.tagName === 'BR') || (newEl.previousSibling.nodeType === 3 && !newEl.previousSibling.nodeValue.trim()))) {
                     newEl.previousSibling.remove();
                   }
                   while (newEl.nextSibling && ((newEl.nextSibling.nodeType === 1 && newEl.nextSibling.tagName === 'BR') || (newEl.nextSibling.nodeType === 3 && !newEl.nextSibling.nodeValue.trim()))) {
                     newEl.nextSibling.remove();
                   }
-                  const nextS = newEl.nextSibling;
-                  if (nextS && nextS.nodeType === 1 && ['P', 'DIV', 'SPAN', 'B', 'I', 'U', 'S', 'FONT'].includes(nextS.tagName) && !nextS.textContent.trim() && !nextS.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-                    nextS.remove();
-                  }
-                  if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-                    const tailP = document.createElement('p');
-                    tailP.appendChild(tailFrag);
+                  if (tailP.textContent.trim() || tailP.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
                     newEl.after(tailP);
                   }
                 } else {
+                  trimBlockEdges(targetContainer);
                   targetContainer.after(newEl);
-                  if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-                    const tailP = document.createElement('p');
-                    tailP.appendChild(tailFrag);
+                  if (tailP.textContent.trim() || tailP.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
                     newEl.after(tailP);
                   }
                   if (!targetContainer.textContent.trim() && !targetContainer.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
@@ -4960,6 +4914,8 @@
               const caretInLine = getCaretCharOffset(lineBlock);
               const newEl = document.createElement(targetTag === 'blockquote' ? 'blockquote' : 'h3');
               newEl.innerHTML = lineBlock.innerHTML || '<br>';
+              trimBlockEdges(newEl);
+              if (!newEl.innerHTML.trim()) newEl.innerHTML = '<br>';
               if (lineBlock.tagName === 'LI') {
                 lineBlock.innerHTML = '';
                 lineBlock.appendChild(newEl);
