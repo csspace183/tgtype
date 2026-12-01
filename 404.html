@@ -1058,8 +1058,22 @@
       0%, 49% { opacity: 1; }
       50%, 100% { opacity: 0; }
     }
-        #story .tg-code-block.is-edge-caret-before::before,
-    #story .tg-ymusic-embed.is-edge-caret-before::before {
+        #story .tg-img-block {
+      position: relative;
+      display: block;
+      margin: 18px 0;
+      user-select: none;
+    }
+    #story .tg-img-block img {
+      margin: 0 !important;
+      display: block;
+      max-width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+    #story .tg-code-block.is-edge-caret-before::before,
+    #story .tg-ymusic-embed.is-edge-caret-before::before,
+    #story .tg-img-block.is-edge-caret-before::before {
       content: "";
       position: absolute;
       left: -7px;
@@ -1072,7 +1086,8 @@
       z-index: 10;
     }
     #story .tg-code-block.is-edge-caret-after::after,
-    #story .tg-ymusic-embed.is-edge-caret-after::after {
+    #story .tg-ymusic-embed.is-edge-caret-after::after,
+    #story .tg-img-block.is-edge-caret-after::after {
       content: "";
       position: absolute;
       right: -7px;
@@ -4113,23 +4128,42 @@
       el.tagName === 'IMG' ||
       el.tagName === 'FIGURE'
     );
-    const isEdgeTargetBlock = el => el && el.nodeType === 1 && (
+        const isEdgeTargetBlock = el => el && el.nodeType === 1 && (
       el.classList.contains('tg-code-block') ||
-      el.classList.contains('tg-ymusic-embed')
+      el.classList.contains('tg-ymusic-embed') ||
+      el.classList.contains('tg-img-block')
     );
-       function clearEdgeCaret() {
+    function wrapStandaloneImagesInEditor() {
+      if (isViewMode) return;
+      storyEl.querySelectorAll('img').forEach(img => {
+        if (img.closest('.tg-img-block, .tg-code-block')) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'tg-img-block';
+        wrap.setAttribute('contenteditable', 'false');
+        img.replaceWith(wrap);
+        wrap.appendChild(img);
+      });
+    }
+    function unwrapImageBlocksToPlainImg() {
+      storyEl.querySelectorAll('.tg-img-block').forEach(wrap => {
+        const img = wrap.querySelector('img');
+        if (img) wrap.replaceWith(img);
+        else wrap.remove();
+      });
+    }
+    function clearEdgeCaret() {
       storyEl.querySelectorAll('.is-edge-caret-before, .is-edge-caret-after').forEach(b => {
         b.classList.remove('is-edge-caret-before', 'is-edge-caret-after');
       });
     }
     function getEdgeCaretState() {
-      const beforeEl = storyEl.querySelector('.tg-code-block.is-edge-caret-before, .tg-ymusic-embed.is-edge-caret-before');
+      const beforeEl = storyEl.querySelector('.tg-code-block.is-edge-caret-before, .tg-ymusic-embed.is-edge-caret-before, .tg-img-block.is-edge-caret-before');
       if (beforeEl) return { block: beforeEl, side: 'before' };
-      const afterEl = storyEl.querySelector('.tg-code-block.is-edge-caret-after, .tg-ymusic-embed.is-edge-caret-after');
+      const afterEl = storyEl.querySelector('.tg-code-block.is-edge-caret-after, .tg-ymusic-embed.is-edge-caret-after, .tg-img-block.is-edge-caret-after');
       if (afterEl) return { block: afterEl, side: 'after' };
       return null;
     }
-        function placeCaretAtBlockEdge(blockEl, side = 'before') {
+    function placeCaretAtBlockEdge(blockEl, side = 'before') {
       if (!blockEl) return;
       clearEdgeCaret();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
@@ -4140,7 +4174,7 @@
       updateActiveFormatButtons();
     }
     document.addEventListener('mousedown', e => {
-      if (!e.target.closest('.tg-code-block, .tg-ymusic-embed')) {
+      if (!e.target.closest('.tg-code-block, .tg-ymusic-embed, .tg-img-block')) {
         clearEdgeCaret();
       }
     });
@@ -5117,8 +5151,7 @@
                 }
               }
             }
-
-            const allCards = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed'));
+            const allCards = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block'));
             for (const card of allCards) {
               const cardRect = card.getBoundingClientRect();
               const distBelow = cardRect.top - (caretRect ? caretRect.bottom : 0);
@@ -5890,9 +5923,8 @@
         // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
         storyEl.addEventListener('click', e => {
       clearEdgeCaret();
-
       if (!isViewMode && e.target === storyEl) {
-        const blocks = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed'));
+        const blocks = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block'));
         for (const b of blocks) {
           const rect = b.getBoundingClientRect();
           if (e.clientY >= rect.top - 10 && e.clientY <= rect.bottom + 10) {
@@ -5908,6 +5940,7 @@
             }
           }
         }
+
                 const firstMedia = storyEl.firstElementChild;
         if (firstMedia && isSpecialBlock(firstMedia)) {
           const rect = firstMedia.getBoundingClientRect();
@@ -5931,8 +5964,8 @@
         }
 
       }
-      if (!isViewMode) {
-        const clickedCard = e.target.closest('.tg-code-block, .tg-ymusic-embed');
+            if (!isViewMode) {
+        const clickedCard = e.target.closest('.tg-code-block, .tg-ymusic-embed, .tg-img-block');
         if (clickedCard && storyEl.contains(clickedCard) && !e.target.closest('button, code, .tg-code-lang, .tg-code-tag, iframe')) {
           const rect = clickedCard.getBoundingClientRect();
           const side = (e.clientX - rect.left) > (rect.width / 2) ? 'after' : 'before';
@@ -6159,7 +6192,8 @@
         saveDraftToLocal();
         return;
       }
-      autoLinkifyTrailingWordInEditor();
+            autoLinkifyTrailingWordInEditor();
+      wrapStandaloneImagesInEditor();
       ensureLeadingParagraphBeforeMedia();
 
       if (resetAfterBlockBreak) {
@@ -10423,12 +10457,17 @@
       if (savedBtnTimer) clearTimeout(savedBtnTimer);
       finishEditingTransition(true);
     });
-
-        function setEditable(canEdit, animateOpen = false) {
+    function setEditable(canEdit, animateOpen = false) {
       titleEl.contentEditable = Boolean(canEdit);
       storyEl.contentEditable = Boolean(canEdit);
-      if (canEdit) ensureLeadingParagraphBeforeMedia();
+      if (canEdit) {
+        wrapStandaloneImagesInEditor();
+        ensureLeadingParagraphBeforeMedia();
+      } else {
+        unwrapImageBlocksToPlainImg();
+      }
       syncCodeEditableState();
+
       cancelEditBtn.style.display = (canEdit && currentSlug) ? 'inline-flex' : 'none';
       if (canEdit) {
         articleAccessWrap.classList.remove('can-manage-access');
@@ -10614,8 +10653,10 @@ const titleText = titleEl.innerText.trim();
         }
       }
             clearEdgeCaret();
+      unwrapImageBlocksToPlainImg();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
       refreshAllCodeBlocks(true);
+
       actionBtn.disabled = true;
 
       actionBtn.classList.add('is-saving');
