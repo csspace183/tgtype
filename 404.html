@@ -2515,7 +2515,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.5.2</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.5.3</a>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -4670,7 +4670,6 @@
         storyEl.focus();
         const cmd = btn.dataset.cmd;
         const arg = btn.dataset.arg || null;
-
         if (cmd === 'formatBlock' && arg) {
           const sel = window.getSelection();
           if (!sel || !sel.rangeCount) return;
@@ -4678,6 +4677,7 @@
           if (!node || !storyEl.contains(node)) return;
           const el = node.nodeType === 3 ? node.parentElement : node;
           if (el?.closest('.tg-code-block')) return;
+          pushStoryUndoState();
 
           const targetTag = arg.toLowerCase();
           const existingBlock = el?.closest(targetTag);
@@ -4929,7 +4929,45 @@
       for (const f of e.target.files || []) compressAndInsertImage(f);
       fileInput.value = '';
     });
-    let resetAfterBlockBreak = false;
+        let resetAfterBlockBreak = false;
+
+    // Стек истории отмен (Ctrl+Z / Ctrl+Y) для кнопок форматирования H, Цитата и ручных правок DOM
+    const storyUndoStack = [];
+    const storyRedoStack = [];
+    function pushStoryUndoState() {
+      const snap = storyEl.innerHTML;
+      if (storyUndoStack.length && storyUndoStack[storyUndoStack.length - 1] === snap) return;
+      storyUndoStack.push(snap);
+      if (storyUndoStack.length > 60) storyUndoStack.shift();
+      storyRedoStack.length = 0;
+    }
+    function applyStoryUndo() {
+      if (!storyUndoStack.length) return false;
+      const prevHtml = storyUndoStack.pop();
+      storyRedoStack.push(storyEl.innerHTML);
+      storyEl.innerHTML = prevHtml;
+      refreshAllCodeBlocks(false);
+      syncCodeEditableState();
+      placeCaretAtEnd(storyEl);
+      updateActiveFormatButtons();
+      updatePublishState();
+      saveDraftToLocal();
+      return true;
+    }
+    function applyStoryRedo() {
+      if (!storyRedoStack.length) return false;
+      const nextHtml = storyRedoStack.pop();
+      storyUndoStack.push(storyEl.innerHTML);
+      storyEl.innerHTML = nextHtml;
+      refreshAllCodeBlocks(false);
+      syncCodeEditableState();
+      placeCaretAtEnd(storyEl);
+      updateActiveFormatButtons();
+      updatePublishState();
+      saveDraftToLocal();
+      return true;
+    }
+
 
     function getActiveStoryBlock() {
       const sel = window.getSelection();
@@ -5180,8 +5218,24 @@
         updateCodeToggleUI(block);
       }
     });
-    storyEl.addEventListener('keydown', e => {
+        storyEl.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (e.code === 'KeyZ' && !e.shiftKey) {
+          if (applyStoryUndo()) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+        } else if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
+          if (applyStoryRedo()) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+        }
+      }
       const activeHeadField = e.target.closest('.tg-code-lang, .tg-code-tag');
+
       if (activeHeadField && storyEl.contains(activeHeadField) && e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
@@ -5448,8 +5502,13 @@
         }
       }
     });
-    storyEl.addEventListener('input', e => {
+        storyEl.addEventListener('input', e => {
+      if (e.isTrusted && storyUndoStack.length) {
+        storyUndoStack.length = 0;
+        storyRedoStack.length = 0;
+      }
       const tagEdit = e.target.closest('.tg-code-tag');
+
       if (tagEdit && storyEl.contains(tagEdit)) {
         const isEmpty = !tagEdit.textContent.trim();
         if (isEmpty && tagEdit.innerHTML !== '') tagEdit.innerHTML = '';
