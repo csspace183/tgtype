@@ -8314,12 +8314,26 @@
                 liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === firstLow && isBanStillActive(b));
               return `${prefix} <span class="${isFirstBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(first)}</b></span>${buildBanTagsSuffix(parts)}`;
             });
-            if (!/Удалена статья/.test(rawText)) {
+                        if (!/Удалена статья/.test(rawText)) {
               msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]+)\)/gi, '(<a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть статью в новой вкладке">/$1</a>)');
             }
-            li.innerHTML = `<span class="log-msg">${msgHtml}</span><span class="log-time">${formatRuDate(item.at)}</span>`;
+            const logTs = Number(item.at) || 0;
+            let logPrefixTime = '—';
+            if (logTs > 0) {
+              const dObj = new Date(logTs);
+              const timePart = dObj.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+              if (logTs >= dayStartTs) {
+                logPrefixTime = `[${timePart}]`;
+              } else {
+                const datePart = dObj.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit' });
+                logPrefixTime = `[${datePart} ${timePart}]`;
+              }
+            }
+            li.style.justifyContent = 'flex-start';
+            li.innerHTML = `<span class="log-msg"><span style="color:var(--subtle); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; margin-right:6px;" title="${formatRuDate(logTs)}">${logPrefixTime}</span>${msgHtml}</span>`;
 
             ulLogs.appendChild(li);
+
           });
 
           logsContainer.innerHTML = '';
