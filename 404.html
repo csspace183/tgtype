@@ -2513,7 +2513,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.3</a>
+                                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.3.4</a>
 
                     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -6083,16 +6083,20 @@
       setAuthMode(!isRegMode);
       loginInput.focus();
     });
-
     authBtn.addEventListener('click', async () => {
       if (authBtn.classList.contains('is-logged-out') || authBtn.classList.contains('is-logged-in')) return;
       if (currentUser) {
+        const logoutLogin = getLoginName(currentUser);
+        if (logoutLogin) {
+          writeSiteLog(`${logoutLogin}: Вышел из аккаунта`);
+        }
         isManualLogout = true;
         localStorage.removeItem(SWITCH_LINKED_KEY);
         showAuthButtonNotice('Вы вышли из системы', 'is-logged-out', 'Войти');
         await auth.signOut();
 
       } else {
+
         setAuthMode(false);
         authModal.style.display = 'flex';
         loginInput.focus();
@@ -6231,11 +6235,12 @@
             }
             db.collection('users').doc(uid).set(userPatch, { merge: true }).catch(() => {});
           }
-
           localStorage.removeItem('tgtype_login_fails');
           localStorage.removeItem('tgtype_login_lock');
+          writeSiteLog(`${login}: Вошёл в аккаунт (IP: ${ip})`);
           authModal.style.display = 'none';
           showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', `Выйти (${login})`);
+
           if (publishAfterAuth) {
             publishAfterAuth = false;
             setTimeout(() => actionBtn.click(), 80);
@@ -7149,9 +7154,9 @@
                   bannedAt: nowTs,
                   expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                 });
-                const modActor = getLoginName(currentUser);
+                               const modActor = getLoginName(currentUser);
                 const targetLabel = targetTags.length ? `${targetOwner} (${targetTags.join(', ')})` : targetOwner;
-                const logMsg = `Забанен IP ${u.ip} [${targetLabel}]${res.reason ? ' (' + res.reason + ')' : ''}`;
+                const logMsg = `Забанен IP ${u.ip} [${targetLabel}]${res.reason ? ' — ' + res.reason : ''}`;
                 writeSiteLog(modActor ? `${modActor}: ${logMsg}` : logMsg);
                 showToast(`IP ${u.ip} забанен`, true);
               });
@@ -7175,7 +7180,7 @@
                 });
                 const modActor = getLoginName(currentUser);
                 const targetLabel = targetTags.length ? `${targetOwner} (${targetTags.join(', ')})` : targetOwner;
-                const logMsg = `Забанен User-Agent [${targetLabel}]${res.reason ? ' (' + res.reason + ')' : ''}`;
+                const logMsg = `Забанен User-Agent [${targetLabel}]${res.reason ? ' — ' + res.reason : ''}`;
                 writeSiteLog(modActor ? `${modActor}: ${logMsg}` : logMsg);
                 showToast('User-Agent забанен', true);
               });
@@ -7371,8 +7376,11 @@
                     bannedAt: nowTs,
                     expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                   });
-                  const modActor = getLoginName(currentUser);
-                  writeSiteLog(modActor ? `${modActor}: Забанен IP ${u.ip} (${uLogin})${res.reason ? ' (' + res.reason + ')' : ''}` : `Забанен IP ${u.ip}`);
+                                   const modActor = getLoginName(currentUser);
+                  const uTargetTags = [...uBanTags];
+                  if (!uTargetTags.includes('ip')) uTargetTags.push('ip');
+                  const uIpTargetLabel = `${uLogin} (${uTargetTags.join(', ')})`;
+                  writeSiteLog(modActor ? `${modActor}: Забанен IP ${u.ip} [${uIpTargetLabel}]${res.reason ? ' — ' + res.reason : ''}` : `Забанен IP ${u.ip} [${uIpTargetLabel}]`);
                   showToast(`IP ${u.ip} забанен`, true);
                 });
 
@@ -7384,14 +7392,20 @@
                   await db.collection('banned_uas').doc(uaToDocKey(rawUaStr)).set({
                     userAgent: rawUaStr,
                     login: uLogin,
+                    lastBannedAccount: uPrevBanned || '',
+                    ip: u.ip || '',
                     reason: res.reason,
                     bannedAt: nowTs,
                     expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
                   });
                   const modActor = getLoginName(currentUser);
-                  writeSiteLog(modActor ? `${modActor}: Забанен User-Agent (${uLogin})` : 'Забанен User-Agent');
+                  const uUaTags = [...uBanTags];
+                  if (!uUaTags.includes('u.agent')) uUaTags.push('u.agent');
+                  const uUaTargetLabel = `${uLogin} (${uUaTags.join(', ')})`;
+                  writeSiteLog(modActor ? `${modActor}: Забанен User-Agent [${uUaTargetLabel}]${res.reason ? ' — ' + res.reason : ''}` : `Забанен User-Agent [${uUaTargetLabel}]`);
                   showToast('User-Agent забанен', true);
                 });
+
               });
             }
 
@@ -7699,16 +7713,41 @@
               if (isLogPrevBannedActive && actorLow !== logPrevLow) logTags.push(logPrevBanned);
               if (isLogIpBanned) logTags.push('ip');
               if (isLogUaBanned) logTags.push('u.agent');
-              if (logTags.length > 0) {
-                msgHtml = `${actorPart}${buildBanTagsSuffix(logTags)}${msgHtml.slice(colonIdx)}`;
-              }
+                            const isActorBanned = actorLow !== ADMIN_LOGIN && Boolean(
+                actorLow && actorLow !== 'гость' &&
+                liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === actorLow && isBanStillActive(b))
+              );
+              const actorSpan = `<span class="${isActorBanned ? 'banned-author-tag' : ''}"><b>${actorPart}</b></span>`;
+              msgHtml = `${actorSpan}${buildBanTagsSuffix(logTags)}${msgHtml.slice(colonIdx)}`;
             }
             msgHtml = msgHtml.replace(/\[([^\]]+)\]/g, (_, inner) => {
-              const m = inner.match(/^([^(]+?)(?:\s*\(([^)]+)\))?$/);
-              if (!m) return escapeHtml(inner);
-              const baseName = m[1].trim();
-              const tags = m[2] ? m[2].split(',').map(s => s.trim()).filter(Boolean) : [];
-              return `<b>${escapeHtml(baseName)}</b>${buildBanTagsSuffix(tags)}`;
+              const openIdx = inner.indexOf('(');
+              const closeIdx = inner.lastIndexOf(')');
+              let baseName = inner.trim();
+              let tags = [];
+              if (openIdx > -1 && closeIdx > openIdx) {
+                baseName = inner.slice(0, openIdx).trim();
+                tags = inner.slice(openIdx + 1, closeIdx).split(',').map(s => s.trim()).filter(Boolean);
+              }
+              const baseLow = baseName.toLowerCase();
+              const isBaseBanned = baseLow !== ADMIN_LOGIN && Boolean(
+                baseLow && baseLow !== 'гость' &&
+                liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === baseLow && isBanStillActive(b))
+              );
+              return `<span class="${isBaseBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(baseName)}</b></span>${buildBanTagsSuffix(tags)}`;
+            });
+            msgHtml = msgHtml.replace(/(Забанен аккаунт|Разбанен аккаунт)\s+([a-z0-9_-]+)(?!<)/gi, (_, verb, targetLogin) => {
+              const tLow = targetLogin.toLowerCase();
+              const isTBanned = tLow !== ADMIN_LOGIN && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === tLow && isBanStillActive(b));
+              return `${verb} <span class="${isTBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(targetLogin)}</b></span>`;
+            });
+            msgHtml = msgHtml.replace(/(Забанен User-Agent|Разбанен User-Agent|Забанен IP [^\s]+|Разбанен IP [^\s]+)\s+\(([^)]+)\)/g, (_, prefix, inside) => {
+              const parts = inside.split(',').map(s => s.trim()).filter(Boolean);
+              const first = parts.shift() || 'Гость';
+              const firstLow = first.toLowerCase();
+              const isFirstBanned = firstLow !== ADMIN_LOGIN && firstLow !== 'гость' &&
+                liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === firstLow && isBanStillActive(b));
+              return `${prefix} <span class="${isFirstBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(first)}</b></span>${buildBanTagsSuffix(parts)}`;
             });
             if (!/Удалена статья/.test(rawText)) {
               msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]+)\)/gi, '(<a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть статью в новой вкладке">/$1</a>)');
@@ -7814,13 +7853,21 @@
                 await db.collection(col).doc(b.docId).delete();
                 const modActor = getLoginName(currentUser);
                 let unbanMsg = '';
+                                const unbanTags = [];
+                if (resolvedBanPrevAcc && resolvedBanPrevAcc.toLowerCase() !== banOwnerLow) unbanTags.push(resolvedBanPrevAcc);
+                if (b.type !== 'ip' && resolvedBanIp && liveState.bannedIps.some(x => (x.docId === ipToDocKey(resolvedBanIp) || x.ip === resolvedBanIp) && isBanStillActive(x))) unbanTags.push('ip');
+                if (b.type !== 'ua' && resolvedBanUa && liveState.bannedUas.some(x => x.docId === uaToDocKey(resolvedBanUa) && isBanStillActive(x))) unbanTags.push('u.agent');
+                const unbanTargetBase = banOwnerName || 'Гость';
+                const unbanTargetLabel = unbanTags.length ? `${unbanTargetBase} (${unbanTags.join(', ')})` : unbanTargetBase;
+
                 if (b.type === 'user') {
-                  unbanMsg = `Разбанен аккаунт ${b.login || b.docId}`;
+                  unbanMsg = `Разбанен аккаунт [${unbanTargetLabel}]`;
                 } else if (b.type === 'ip') {
-                  unbanMsg = `Разбанен IP ${b.ip || b.docId}${b.login ? ' (' + b.login + ')' : ''}`;
+                  unbanMsg = `Разбанен IP ${b.ip || b.docId} [${unbanTargetLabel}]`;
                 } else {
-                  unbanMsg = `Разбанен User-Agent${b.login ? ' (' + b.login + ')' : ''}`;
+                  unbanMsg = `Разбанен User-Agent [${unbanTargetLabel}]`;
                 }
+
                 writeSiteLog(modActor ? `${modActor}: ${unbanMsg}` : unbanMsg);
                 showToast('Блокировка снята');
               } catch (err) {
