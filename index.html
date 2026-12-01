@@ -2514,7 +2514,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.5</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">build v1.4.6</a>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -6621,8 +6621,10 @@
         bannedUas: [],
         logs: [],
         reports: [],
-        logsExpanded: false,
+                logsExpanded: false,
+        logsFullHeight: false,
         userCollapsedOverride: null
+
       };
 
       const wrap = document.createElement('div');
@@ -7980,8 +7982,7 @@
           reportsContainer.appendChild(ulReports);
         }
         // 4.5. Журнал событий (5 последних, раскрывается до 25)
-
-        const sortedLogs = [...liveState.logs].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 25);
+        const sortedLogs = [...liveState.logs].sort((a, b) => (b.at || 0) - (a.at || 0));
         logsSectionTitle.textContent = sortedLogs.length > 0 ? `Журнал событий (${sortedLogs.length})` : 'Журнал событий';
         downloadLogsBtn.style.display = sortedLogs.length > 0 ? 'inline-block' : 'none';
         clearLogsBtn.style.display = sortedLogs.length > 0 ? 'inline-block' : 'none';
@@ -7991,7 +7992,8 @@
         } else {
           const visibleLogs = liveState.logsExpanded ? sortedLogs : sortedLogs.slice(0, 5);
           const ulLogs = document.createElement('ul');
-          ulLogs.className = 'logs-list' + (liveState.logsExpanded ? ' is-expanded' : '');
+          ulLogs.className = 'logs-list' + (liveState.logsExpanded && !liveState.logsFullHeight ? ' is-expanded' : '');
+
                     visibleLogs.forEach(item => {
             const li = document.createElement('li');
             li.className = 'log-item';
@@ -8068,10 +8070,10 @@
 
           logsContainer.innerHTML = '';
           logsContainer.appendChild(ulLogs);
-
           if (sortedLogs.length > 5) {
             const actionsDiv = document.createElement('div');
             actionsDiv.className = 'logs-actions';
+            actionsDiv.style.justifyContent = 'flex-start';
             const toggleMoreBtn = document.createElement('button');
             toggleMoreBtn.type = 'button';
             toggleMoreBtn.className = 'panel-online-btn';
@@ -8080,11 +8082,26 @@
               : `Показать ещё (${sortedLogs.length - 5}) ▾`;
             toggleMoreBtn.addEventListener('click', () => {
               liveState.logsExpanded = !liveState.logsExpanded;
+              if (!liveState.logsExpanded) liveState.logsFullHeight = false;
               renderLivePanel();
             });
             actionsDiv.appendChild(toggleMoreBtn);
+
+            if (liveState.logsExpanded) {
+              const fullHeightBtn = document.createElement('button');
+              fullHeightBtn.type = 'button';
+              fullHeightBtn.className = 'panel-online-btn';
+              fullHeightBtn.textContent = liveState.logsFullHeight ? 'Обычный список ▴' : 'Развернуть ▾';
+              fullHeightBtn.addEventListener('click', () => {
+                liveState.logsFullHeight = !liveState.logsFullHeight;
+                renderLivePanel();
+              });
+              actionsDiv.appendChild(fullHeightBtn);
+            }
+
             logsContainer.appendChild(actionsDiv);
           }
+
         }
 
         // 5. Забаненные
@@ -8258,11 +8275,12 @@
           loadedFlags.bannedUas = true;
           renderLivePanel();
         }, () => { loadedFlags.bannedUas = true; renderLivePanel(); }),
-               db.collection('logs').orderBy('at', 'desc').limit(25).onSnapshot(snap => {
+                       db.collection('logs').orderBy('at', 'desc').onSnapshot(snap => {
           liveState.logs = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
           loadedFlags.logs = true;
           renderLivePanel();
         }, () => { loadedFlags.logs = true; renderLivePanel(); }),
+
         db.collection('reports').orderBy('at', 'desc').limit(50).onSnapshot(snap => {
           liveState.reports = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
           loadedFlags.reports = true;
