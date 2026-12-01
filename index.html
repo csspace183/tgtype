@@ -9853,19 +9853,27 @@ const titleText = titleEl.innerText.trim();
     const initialBuildLabel = (document.getElementById('siteVerBadge')?.textContent || '').trim();
     let updateNotified = false;
     let pendingReloadAfterSave = false;
-    async function checkSiteBuildUpdate() {
+        async function checkSiteBuildUpdate() {
       if (!initialBuildLabel) return;
       try {
-        const probeUrls = ['/?_v=' + Date.now(), '/404.html?_v=' + Date.now()];
+        const ts = Date.now();
+        const probeUrls = ['/index.html?_v=' + ts, '/404.html?_v=' + ts];
         for (const u of probeUrls) {
-          const res = await fetch(u, { cache: 'reload', headers: { 'Pragma': 'no-cache', 'Cache-Control': 'no-cache' } });
+          const res = await fetch(u, {
+            cache: 'no-store',
+            headers: {
+              'Pragma': 'no-cache',
+              'Cache-Control': 'no-cache, no-store, must-revalidate'
+            }
+          });
           if (!res.ok && res.status !== 404) continue;
           const htmlText = await res.text();
           const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
           const remoteBuildLabel = match ? match[1].trim() : '';
           if (remoteBuildLabel && remoteBuildLabel !== initialBuildLabel) {
-            const isEditingUnsaved = !isViewMode && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog' && hasUnsavedChanges();
-            if (!isEditingUnsaved) {
+            const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
+            const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
+            if (!isProtectedEditor && !isArticleEditor) {
               window.location.reload();
             } else {
               pendingReloadAfterSave = true;
@@ -9879,6 +9887,7 @@ const titleText = titleEl.innerText.trim();
         }
       } catch (e) {}
     }
+
         let isDevModeActive = localStorage.getItem('tgtype_dev_mode') === '1';
     let buildCheckTimerId = null;
     function restartBuildCheckTimer(devFlag) {
