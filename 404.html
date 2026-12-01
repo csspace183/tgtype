@@ -4835,29 +4835,35 @@
               sel.removeAllRanges();
               sel.addRange(r);
             }
-                     } else if (side === 'before' && e.key === 'Backspace') {
+                            } else if (side === 'before' && e.key === 'Backspace') {
             let prev = activeEdge.previousSibling;
+            let removedSpacer = false;
             while (prev && ((prev.nodeType === 3 && !prev.textContent.replace(/[\u200B\u00A0\s]/g, '')) || (prev.nodeType === 1 && prev.tagName === 'BR') || (prev.classList && prev.classList.contains('tg-edge-anchor')))) {
               const del = prev;
               prev = prev.previousSibling;
               del.remove();
+              removedSpacer = true;
             }
             if (prev) {
               const prevTxt = (prev.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
-              const isEmptyPrev = !isSpecialBlock(prev) && !prevTxt && !(prev.querySelector && prev.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed'));
-              if (isEdgeTargetBlock(prev)) {
-                placeCaretAtBlockEdge(prev, 'after');
-              } else if (isEmptyPrev) {
+              const isEmptyPrev = !isSpecialBlock(prev) && !prevTxt && !(prev.querySelector && prev.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed, .tg-img-block'));
+              if (isEmptyPrev) {
                 prev.remove();
-              } else {
-                clearEdgeCaret();
-                placeCaretAtEnd(prev);
+              } else if (!removedSpacer) {
+                if (isEdgeTargetBlock(prev)) {
+                  placeCaretAtBlockEdge(prev, 'after');
+                } else {
+                  clearEdgeCaret();
+                  placeCaretAtEnd(prev);
+                  document.execCommand('delete', false, null);
+                }
               }
             } else {
               while (storyEl.firstChild && storyEl.firstChild !== activeEdge) {
                 storyEl.firstChild.remove();
               }
             }
+
 
           } else if (side === 'after' && e.key === 'Delete') {
             let next = activeEdge.nextSibling;
