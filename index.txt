@@ -2554,7 +2554,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.2</a>
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.3</a>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -2906,9 +2906,11 @@
           articleAccessDropdown.classList.remove('open');
           if (!db || !currentSlug || Boolean(currentArticleIsPrivate) === nextState) return;
           articleAccessBtn.disabled = true;
-          try {
+                    try {
             await db.collection('articles').doc(currentSlug).update({ isPrivate: nextState });
+            db.collection('articles_meta').doc(currentSlug).set({ isPrivate: nextState }, { merge: true }).catch(() => {});
             currentArticleIsPrivate = nextState;
+
             updateArticleAccessButtonUI();
                           const actor = getLoginName(currentUser);
               const accessMsg = nextState ? `Закрыт доступ к статье (/${currentSlug})` : `Открыт доступ к статье (/${currentSlug})`;
@@ -3315,11 +3317,13 @@
         'Удалить',
                        {
           countdown: 0,
-          onConfirm: async () => {
+                    onConfirm: async () => {
             await db.collection('articles').doc(currentSlug).delete();
+            await db.collection('articles_meta').doc(currentSlug).delete().catch(() => {});
             const actor = getLoginName(currentUser);
             await writeSiteLog(actor ? `${actor}: Удалена статья (/${currentSlug})` : `Удалена статья (/${currentSlug})`);
           }
+
         }
 
       );
@@ -7344,8 +7348,8 @@
 
         let articlesTotalBytes = 0;
         let todayViewsCount = 0;
-        const rankedArticles = liveState.articleDocs.map(a => {
-          const bytes = calcDocBytes(a);
+                const rankedArticles = liveState.articleDocs.map(a => {
+          const bytes = Number(a.bytesSize) > 0 ? Number(a.bytesSize) : calcDocBytes(a);
           articlesTotalBytes += bytes;
           if (Array.isArray(a.viewsLog)) {
             a.viewsLog.forEach(v => {
@@ -7356,7 +7360,7 @@
           tmpDiv.innerHTML = a.title || a.id || 'Без названия';
           const cleanName = tmpDiv.innerText.trim() || a.id || 'Без названия';
           const ownerStr = Array.isArray(a.ownerLogin) ? a.ownerLogin[0] : (a.ownerLogin || 'неизвестен');
-          const imgCount = ((a.story || '').match(/<img\b/gi) || []).length;
+          const imgCount = a.imgCount !== undefined ? Number(a.imgCount) : ((a.story || '').match(/<img\b/gi) || []).length;
           return {
             id: a.id || '',
             title: cleanName,
@@ -7365,6 +7369,7 @@
             imgCount
           };
         });
+
 
         let otherBytes = 0;
         liveState.userDocs.forEach(u => { otherBytes += calcDocBytes(u); });
@@ -7975,8 +7980,11 @@
                             lastBannedAccount: ''
                           }, { merge: true }).catch(() => {})));
                         }
-                        if (userPosts.length > 0) {
-                          await Promise.all(userPosts.map(p => db.collection('articles').doc(p.id).delete().catch(() => {})));
+                                                if (userPosts.length > 0) {
+                          await Promise.all(userPosts.flatMap(p => [
+                            db.collection('articles').doc(p.id).delete().catch(() => {}),
+                            db.collection('articles_meta').doc(p.id).delete().catch(() => {})
+                          ]));
                         }
 
                         const modActor = getLoginName(currentUser);
@@ -8571,8 +8579,36 @@
           liveState.userPrivateMap = map;
           renderLivePanel();
         }, () => {}),
-
-                db.collection('articles').onSnapshot(snap => {
+                db.collection('articles_meta').onSnapshot(snap => {
+          if (snap.empty) {
+            db.collection('articles').get().then(fullSnap => {
+              const enc = new TextEncoder();
+              const migrated = [];
+              fullSnap.docs.forEach(doc => {
+                const d = doc.data() || {};
+                const lightObj = {
+                  title: d.title || doc.id,
+                  ownerUid: d.ownerUid || '',
+                  ownerLogin: d.ownerLogin || '',
+                  createdAt: d.createdAt || d.updatedAt || 0,
+                  updatedAt: d.updatedAt || 0,
+                  isPrivate: Boolean(d.isPrivate),
+                  views: Number(d.views) || 0,
+                  ip: d.ip || '',
+                  countryCode: d.countryCode || '',
+                  userAgent: d.userAgent || '',
+                  bytesSize: enc.encode(JSON.stringify(d)).length + 64,
+                  imgCount: (String(d.story || '').match(/<img\b/gi) || []).length
+                };
+                migrated.push({ id: doc.id, ...lightObj });
+                db.collection('articles_meta').doc(doc.id).set(lightObj, { merge: true }).catch(() => {});
+              });
+              liveState.articleDocs = migrated;
+              loadedFlags.articles = true;
+              renderLivePanel();
+            }).catch(() => { loadedFlags.articles = true; renderLivePanel(); });
+            return;
+          }
           liveState.articleDocs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           loadedFlags.articles = true;
           renderLivePanel();
@@ -8889,21 +8925,51 @@
         : 'Мои публикации';
       document.title = `${titleEl.textContent} — tgtype`;
       setStatus('Загрузка публикаций...');
-
       try {
-        let query = db.collection('articles');
+        let metaQuery = db.collection('articles_meta');
         if (!adminMode) {
-          query = query.where('ownerUid', '==', currentUser.uid);
+          metaQuery = metaQuery.where('ownerUid', '==', currentUser.uid);
         }
-        const snap = await query.get();
+        let snap = await metaQuery.get();
 
+        // Одноразовая фоновая миграция старых статей в лёгкую коллекцию articles_meta
         if (snap.empty) {
-          setStatus(adminMode ? 'Пока нет ни одной статьи.' : 'Здесь пока пусто — вы ещё ничего не опубликовали.');
-          return;
+          let fullQuery = db.collection('articles');
+          if (!adminMode) {
+            fullQuery = fullQuery.where('ownerUid', '==', currentUser.uid);
+          }
+          const fullSnap = await fullQuery.get();
+          if (fullSnap.empty) {
+            setStatus(adminMode ? 'Пока нет ни одной статьи.' : 'Здесь пока пусто — вы ещё ничего не опубликовали.');
+            return;
+          }
+          const enc = new TextEncoder();
+          const posts = [];
+          await Promise.all(fullSnap.docs.map(doc => {
+            const d = doc.data() || {};
+            const lightObj = {
+              title: d.title || doc.id,
+              ownerUid: d.ownerUid || '',
+              ownerLogin: d.ownerLogin || '',
+              createdAt: d.createdAt || d.updatedAt || 0,
+              updatedAt: d.updatedAt || 0,
+              isPrivate: Boolean(d.isPrivate),
+              views: Number(d.views) || 0,
+              ip: d.ip || '',
+              countryCode: d.countryCode || '',
+              userAgent: d.userAgent || '',
+              bytesSize: enc.encode(JSON.stringify(d)).length + 64,
+              imgCount: (String(d.story || '').match(/<img\b/gi) || []).length
+            };
+            posts.push({ id: doc.id, ...lightObj });
+            return db.collection('articles_meta').doc(doc.id).set(lightObj, { merge: true }).catch(() => {});
+          }));
+          snap = { docs: posts.map(p => ({ id: p.id, data: () => p })), forEach: cb => posts.forEach(p => cb({ id: p.id, data: () => p })) };
         }
 
         const posts = [];
         snap.forEach(doc => posts.push({ id: doc.id, ...doc.data() }));
+
         posts.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         const bannedUidSet = new Set();
         const bannedIpSet = new Set();
@@ -9051,13 +9117,24 @@
                 <button class="mini-btn del del-btn" type="button">Удалить</button>
               </div>
             `;
-
             const blogViewsBtn = li.querySelector('.blog-views-link');
             if (blogViewsBtn) {
-              blogViewsBtn.addEventListener('click', () => {
-                openViewsModal(Number(post.views) || 0, Array.isArray(post.viewsLog) ? post.viewsLog : []);
+              blogViewsBtn.addEventListener('click', async () => {
+                if (Array.isArray(post.viewsLog)) {
+                  openViewsModal(Number(post.views) || 0, post.viewsLog);
+                  return;
+                }
+                try {
+                  const fullArtSnap = await db.collection('articles').doc(post.id).get();
+                  const fullData = fullArtSnap.exists ? fullArtSnap.data() : {};
+                  post.viewsLog = Array.isArray(fullData.viewsLog) ? fullData.viewsLog : [];
+                  openViewsModal(Number(fullData.views ?? post.views) || 0, post.viewsLog);
+                } catch (e) {
+                  openViewsModal(Number(post.views) || 0, []);
+                }
               });
             }
+
             if (adminMode) {
               const modWrap = li.querySelector('.mod-wrap');
               const modBtn = modWrap.querySelector('.mod-pill');
@@ -9221,9 +9298,13 @@
                   `Удалить <b>ВСЕ</b> публикации автора <b>${escapeHtml(ownerName)}</b> (${authorPosts.length} шт.)? Это действие необратимо.`
                 );
                 if (!ok) return;
-                try {
-                                    await Promise.all(authorPosts.map(p => db.collection('articles').doc(p.id).delete()));
+                                try {
+                  await Promise.all(authorPosts.flatMap(p => [
+                    db.collection('articles').doc(p.id).delete(),
+                    db.collection('articles_meta').doc(p.id).delete().catch(() => {})
+                  ]));
                   const modActor = getLoginName(currentUser);
+
                   const delAllMsg = `Удалены все публикации автора ${ownerName} (${authorPosts.length} шт.)`;
                   writeSiteLog(modActor ? `${modActor}: ${delAllMsg}` : delAllMsg);
                   for (let i = posts.length - 1; i >= 0; i--) {
@@ -9258,11 +9339,13 @@
                 if (Boolean(post.isPrivate) === nextState) return;
 
                 accessBtn.disabled = true;
-                                try {
+                                             try {
                   await db.collection('articles').doc(post.id).update({
                     isPrivate: nextState
                   });
+                  db.collection('articles_meta').doc(post.id).set({ isPrivate: nextState }, { merge: true }).catch(() => {});
                   post.isPrivate = nextState;
+
                   updateAccessUI(accessWrap, nextState);
                   const actor = getLoginName(currentUser);
                   const accessMsg = nextState ? `Закрыт доступ к статье (/${post.id})` : `Открыт доступ к статье (/${post.id})`;
@@ -9288,8 +9371,9 @@
                 'Удалить',
                 {
                   countdown: 0,
-                    onConfirm: async () => {
+                                      onConfirm: async () => {
                     await db.collection('articles').doc(post.id).delete();
+                    await db.collection('articles_meta').doc(post.id).delete().catch(() => {});
                     const actor = getLoginName(currentUser);
                     await writeSiteLog(actor ? `${actor}: Удалена статья (/${post.id})` : `Удалена статья (/${post.id})`);
                   }
@@ -9833,9 +9917,30 @@ const titleText = titleEl.innerText.trim();
           payload.createdAt = now;
           currentArticleOwner = currentUser.uid;
         }
-                const isBrandNewPost = !currentSlug;
-        await db.collection('articles').doc(targetSlug).set(payload, { merge: true });
+                       const isBrandNewPost = !currentSlug;
+        const approxBytes = new TextEncoder().encode(JSON.stringify(payload)).length + 64;
+        const imgMatchesCount = (String(payload.story || '').match(/<img\b/gi) || []).length;
+        const metaPayload = {
+          title: payload.title,
+          updatedAt: payload.updatedAt,
+          ip: payload.ip || '',
+          countryCode: payload.countryCode || '',
+          userAgent: payload.userAgent || '',
+          isPrivate: Boolean(currentArticleIsPrivate),
+          bytesSize: approxBytes,
+          imgCount: imgMatchesCount
+        };
+        if (payload.ownerUid) metaPayload.ownerUid = payload.ownerUid;
+        if (payload.ownerLogin) metaPayload.ownerLogin = payload.ownerLogin;
+        if (payload.createdAt) metaPayload.createdAt = payload.createdAt;
+        if (isBrandNewPost) metaPayload.views = 0;
+
+        await Promise.all([
+          db.collection('articles').doc(targetSlug).set(payload, { merge: true }),
+          db.collection('articles_meta').doc(targetSlug).set(metaPayload, { merge: true }).catch(() => {})
+        ]);
         const actor = getLoginName(currentUser);
+
                if (isBrandNewPost) {
           let hourPosts = [];
           try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
