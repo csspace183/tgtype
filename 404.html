@@ -1087,21 +1087,15 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
       transition: box-shadow 0.15s ease, border-color 0.15s ease;
     }
-    #story .tg-code-block.is-selected-block {
+        #story .tg-code-block.is-selected-block {
       border-color: #1a73e8 !important;
-      user-select: none !important;
-      -webkit-user-select: none !important;
-    }
-    #story .tg-code-block.is-selected-block * {
-      user-select: none !important;
-      -webkit-user-select: none !important;
     }
     #story .tg-code-block.is-selected-block *::selection {
       background: transparent !important;
     }
-    #story .tg-code-block:not(.is-selected-block) code,
-    #story .tg-code-block:not(.is-selected-block) .tg-code-lang,
-    #story .tg-code-block:not(.is-selected-block) .tg-code-tag {
+    #story .tg-code-block code,
+    #story .tg-code-block .tg-code-lang,
+    #story .tg-code-block .tg-code-tag {
       user-select: text !important;
       -webkit-user-select: text !important;
       cursor: text;
@@ -4600,7 +4594,7 @@
       quoteBtn?.classList.toggle('active', Boolean(el?.closest('blockquote')));
       linkBtn?.classList.toggle('active', Boolean(el?.closest('a')));
     }
-        let isDraggingStorySelection = false;
+         let isDraggingStorySelection = false;
     let didDragStorySelection = false;
     let dragStartY = 0;
     let dragStartX = 0;
@@ -4661,6 +4655,32 @@
           sel.removeAllRanges();
           sel.addRange(r);
         }
+      }
+    });
+
+    storyEl.addEventListener('copy', e => {
+      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block'));
+      const sel = window.getSelection();
+      if (!selectedBlocks.length && (!sel || !sel.rangeCount || sel.isCollapsed)) return;
+
+      const wrap = document.createElement('div');
+      if (sel && sel.rangeCount && !sel.isCollapsed) {
+        wrap.appendChild(sel.getRangeAt(0).cloneContents());
+      }
+      selectedBlocks.forEach(b => {
+        const alreadyInWrap = Array.from(wrap.querySelectorAll('.tg-code-block')).some(wb => wb.innerText === b.innerText);
+        if (!alreadyInWrap) {
+          const clone = b.cloneNode(true);
+          clone.classList.remove('is-selected-block');
+          wrap.appendChild(clone);
+        }
+      });
+      wrap.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
+
+      if (wrap.innerHTML.trim() && e.clipboardData) {
+        e.preventDefault();
+        e.clipboardData.setData('text/html', wrap.innerHTML);
+        e.clipboardData.setData('text/plain', wrap.innerText);
       }
     });
 
