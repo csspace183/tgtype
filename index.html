@@ -4764,23 +4764,30 @@
               sel.removeAllRanges();
               sel.addRange(r);
             }
-          } else if (side === 'before' && e.key === 'Backspace') {
+                    } else if (side === 'before' && e.key === 'Backspace') {
             let prev = activeEdge.previousSibling;
-            while (prev && ((prev.nodeType === 3 && !prev.textContent.trim()) || (prev.classList && prev.classList.contains('tg-edge-anchor')))) {
+            while (prev && ((prev.nodeType === 3 && !prev.textContent.replace(/[\u200B\u00A0\s]/g, '')) || (prev.classList && prev.classList.contains('tg-edge-anchor')))) {
               const del = prev;
               prev = prev.previousSibling;
               del.remove();
             }
             if (prev) {
+              const prevTxt = (prev.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
+              const isEmptyPrev = !isSpecialBlock(prev) && !prevTxt && !(prev.querySelector && prev.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed'));
               if (isEdgeTargetBlock(prev)) {
                 placeCaretAtBlockEdge(prev, 'after');
-              } else if (!(prev.textContent || '').trim() && !isSpecialBlock(prev)) {
+              } else if (isEmptyPrev) {
                 prev.remove();
               } else {
                 clearEdgeCaret();
                 placeCaretAtEnd(prev);
               }
+            } else if (storyEl.firstChild && storyEl.firstChild !== activeEdge) {
+              while (storyEl.firstChild && storyEl.firstChild !== activeEdge) {
+                storyEl.firstChild.remove();
+              }
             }
+
           } else if (side === 'after' && e.key === 'Delete') {
             let next = activeEdge.nextSibling;
             while (next && ((next.nodeType === 3 && !next.textContent.trim()) || (next.classList && next.classList.contains('tg-edge-anchor')))) {
