@@ -9892,44 +9892,63 @@ const titleText = titleEl.innerText.trim();
     });
     window.addEventListener('focus', syncLatestArticleSilently);
     setInterval(syncLatestArticleSilently, 2500);
-        // Автоматическая перезагрузка страницы после выката новой версии на GitHub Pages
+         // Автоматическая перезагрузка страницы после выката любого изменения на GitHub Pages
     const initialBuildLabel = (document.getElementById('siteVerBadge')?.textContent || '').trim();
+    let baselineHtmlSignature = null;
     let updateNotified = false;
     let pendingReloadAfterSave = false;
-        async function checkSiteBuildUpdate() {
-      if (!initialBuildLabel) return;
+
+    function computeHtmlSignature(txt) {
+      const normalized = String(txt || '').replace(/\s+/g, ' ').trim();
+      let h = 2166136261;
+      for (let i = 0; i < normalized.length; i++) {
+        h ^= normalized.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return normalized.length + ':' + (h >>> 0).toString(16);
+    }
+
+    async function checkSiteBuildUpdate() {
       try {
         const ts = Date.now();
-        const probeUrls = ['/index.html?_v=' + ts, '/404.html?_v=' + ts];
-        for (const u of probeUrls) {
-          const res = await fetch(u, {
-            cache: 'no-store',
-            headers: {
-              'Pragma': 'no-cache',
-              'Cache-Control': 'no-cache, no-store, must-revalidate'
+        const probeUrl = (pathSlug === '' ? '/index.html' : '/404.html') + '?_nocache=' + ts + '_' + Math.random().toString(36).slice(2, 7);
+        const res = await fetch(probeUrl, {
+          cache: 'no-store',
+          headers: {
+            'Pragma': 'no-cache',
+            'Cache-Control': 'no-cache, no-store, must-revalidate'
+          }
+        });
+        if (!res.ok && res.status !== 404) return;
+        const htmlText = await res.text();
+        if (!htmlText || htmlText.length < 5000) return;
+
+        const remoteSig = computeHtmlSignature(htmlText);
+        if (!baselineHtmlSignature) {
+          baselineHtmlSignature = remoteSig;
+          return;
+        }
+
+        const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
+        const remoteBuildLabel = match ? match[1].trim() : initialBuildLabel;
+
+        if (remoteSig !== baselineHtmlSignature) {
+          const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
+          const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
+          if (!isProtectedEditor && !isArticleEditor) {
+            const cleanPath = window.location.pathname;
+            window.location.replace(cleanPath + '?_r=' + Date.now());
+          } else {
+            pendingReloadAfterSave = true;
+            if (!updateNotified) {
+              updateNotified = true;
+              showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`);
             }
-          });
-          if (!res.ok && res.status !== 404) continue;
-          const htmlText = await res.text();
-          const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
-          const remoteBuildLabel = match ? match[1].trim() : '';
-          if (remoteBuildLabel && remoteBuildLabel !== initialBuildLabel) {
-            const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
-            const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
-            if (!isProtectedEditor && !isArticleEditor) {
-              window.location.reload();
-            } else {
-              pendingReloadAfterSave = true;
-              if (!updateNotified) {
-                updateNotified = true;
-                showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`);
-              }
-            }
-            return;
           }
         }
       } catch (e) {}
     }
+    checkSiteBuildUpdate();
 
         let isDevModeActive = localStorage.getItem('tgtype_dev_mode') === '1';
     let buildCheckTimerId = null;
