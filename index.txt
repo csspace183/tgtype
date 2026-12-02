@@ -3208,11 +3208,16 @@
         ip: cachedClientIp || '',
         userAgent: navigator.userAgent || ''
       };
-      const prevBanned = getLastBannedAccount();
+            const prevBanned = getLastBannedAccount();
       if (prevBanned) {
         logPayload.lastBannedAccount = prevBanned;
       }
+      const prevKnown = getLastKnownAccount();
+      if (prevKnown) {
+        logPayload.lastKnownAccount = prevKnown;
+      }
       return db.collection('logs').add(logPayload).catch(() => {});
+
     }
 
     let currentUser = null;
@@ -10323,16 +10328,37 @@
                 logUa &&
                 liveState.bannedUas.some(b => b.docId === uaToDocKey(logUa) && isBanStillActive(b))
               );
-              const logTags = [];
-              if (isLogPrevBannedActive && actorLow !== logPrevLow) logTags.push(logPrevBanned);
-              if (isLogIpBanned) logTags.push('ip');
-              if (isLogUaBanned) logTags.push('u.agent');
+                            const matchedPresenceForLog = liveState.presenceDocs.find(pd =>
+                (logIp && logIp !== 'не определён' && logIp !== '—' && pd.ip === logIp) ||
+                (logUa && pd.userAgent === logUa)
+              );
+              const logPrevKnown = String(item.lastKnownAccount || matchedPresenceForLog?.lastKnownAccount || '').trim();
+              const logKnownLow = logPrevKnown.toLowerCase();
+              const isLogKnownBanned = Boolean(
+                logKnownLow &&
+                liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === logKnownLow && isBanStillActive(b))
+              );
+              const hasDifferentLogKnown = Boolean(
+                logKnownLow &&
+                logKnownLow !== 'гость' &&
+                logKnownLow !== actorLow
+              );
+
+              const logDisplayTags = [];
+              if (isLogPrevBannedActive && actorLow !== logPrevLow) {
+                logDisplayTags.push({ text: logPrevBanned, banned: true });
+              } else if (hasDifferentLogKnown) {
+                logDisplayTags.push({ text: logPrevKnown, banned: isLogKnownBanned });
+              }
+              if (isLogIpBanned) logDisplayTags.push({ text: 'ip', banned: true });
+              if (isLogUaBanned) logDisplayTags.push({ text: 'u.agent', banned: true });
                             const isActorBanned = actorLow !== ADMIN_LOGIN && Boolean(
                 actorLow && actorLow !== 'гость' &&
                 liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === actorLow && isBanStillActive(b))
               );
               const actorSpan = `<span class="${isActorBanned ? 'banned-author-tag' : ''}"><b>${actorPart}</b></span>`;
-              msgHtml = `${actorSpan}${buildBanTagsSuffix(logTags)}${msgHtml.slice(colonIdx)}`;
+              msgHtml = `${actorSpan}${buildSessionTagsSuffix(logDisplayTags)}${msgHtml.slice(colonIdx)}`;
+
             }
             msgHtml = msgHtml.replace(/\[([^\]]+)\]/g, (_, inner) => {
               const openIdx = inner.indexOf('(');
