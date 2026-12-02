@@ -5040,10 +5040,11 @@
             const fallbackThumb = thumbsList[thumbIdx++] || m.slice(5, -1);
             return `alt="__TG_CLIP_IMG_${clipId}_${idx}__" data-clip-ref="__TG_CLIP_IMG_${clipId}_${idx}__" src="${fallbackThumb}"`;
           });
-                   window.__tgClipImages[clipId] = imgsList;
+                      window.__tgClipImages[clipId] = imgsList;
           saveClipImagesToIdb(clipId, imgsList);
           if ((!imgCompressEnabled || isAdmin(currentUser)) && db) {
             let doneCount = 0;
+
             showProgressPill(`Подождите, копирую оригиналы (0/${imgsList.length})...`);
             Promise.all(imgsList.map(async (fullDataUrl, idx) => {
               const parts = splitStringByUtf8Bytes(fullDataUrl, 720000);
@@ -6973,21 +6974,26 @@
             hideProgressPill();
           }
         }
-        let cleanHtml = sanitizePastedHtml(html);
-        if (cleanHtml.trim() && imgCompressEnabled && !isAdmin(currentUser)) {
+               let cleanHtml = sanitizePastedHtml(html);
+        if (cleanHtml.trim()) {
           const tmpCompressBox = document.createElement('div');
           tmpCompressBox.innerHTML = cleanHtml;
           const pastedImgs = Array.from(tmpCompressBox.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
           if (pastedImgs.length > 0) {
-            showProgressPill(`Сжатие изображений (${imgCompressQuality}%, ${imgCompressMaxWidth}px)...`);
-            try {
-              await Promise.all(pastedImgs.map(async im => {
-                im.src = await compressDataUrlWithSettings(im.src);
-              }));
-              cleanHtml = tmpCompressBox.innerHTML;
-            } finally {
-              hideProgressPill();
+            pastedImgs.forEach(im => {
+              if ((im.getAttribute('alt') || '').startsWith('__TG_CLIP_IMG_')) im.removeAttribute('alt');
+            });
+            if (imgCompressEnabled && !isAdmin(currentUser)) {
+              showProgressPill(`Сжатие изображений (${imgCompressQuality}%, ${imgCompressMaxWidth}px)...`);
+              try {
+                await Promise.all(pastedImgs.map(async im => {
+                  im.src = await compressDataUrlWithSettings(im.src);
+                }));
+              } finally {
+                hideProgressPill();
+              }
             }
+            cleanHtml = tmpCompressBox.innerHTML;
           }
         }
 
@@ -11367,9 +11373,19 @@ const titleText = titleEl.innerText.trim();
           }
         }
       }
-      clearEdgeCaret();
+           clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
+      if (imgCompressEnabled && !isAdmin(currentUser)) {
+        const imgsToShrink = Array.from(storyEl.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
+        if (imgsToShrink.length > 0) {
+          setActionBtnText('СЖАТИЕ...');
+          await Promise.all(imgsToShrink.map(async im => {
+            im.src = await compressDataUrlWithSettings(im.src);
+          }));
+          setActionBtnText('СОХРАНЕНИЕ...');
+        }
+      }
       refreshAllCodeBlocks(true);
 
       try {
