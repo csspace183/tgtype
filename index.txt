@@ -12762,15 +12762,31 @@ const titleText = titleEl.innerText.trim();
              clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
-            if (imgbbApiKey && imgbbUploadEnabled) {
+           if (db && currentUser) {
+        try {
+          const freshCfgSnap = await db.collection('settings').doc('global').get();
+          if (freshCfgSnap.exists) {
+            const freshCfg = freshCfgSnap.data() || {};
+            if (freshCfg.imgbbApiKey !== undefined) {
+              imgbbApiKey = String(freshCfg.imgbbApiKey || '').trim();
+              localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+            }
+            if (freshCfg.imgbbUploadEnabled !== undefined) {
+              imgbbUploadEnabled = freshCfg.imgbbUploadEnabled !== false;
+              localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
+            }
+          }
+        } catch (e) {}
+      }
+      if (imgbbApiKey && imgbbUploadEnabled) {
         const rawImgs = Array.from(storyEl.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
-
         if (rawImgs.length > 0) {
           setActionBtnText('ЗАГРУЗКА ФОТО...');
           await Promise.all(rawImgs.map(im => scheduleImgbbUploadForElement(im)));
           setActionBtnText('СОХРАНЕНИЕ...');
         }
       }
+
       refreshAllCodeBlocks(true);
 
       try {
@@ -12876,17 +12892,19 @@ const titleText = titleEl.innerText.trim();
           storyEl.innerHTML = savedStoryHtmlSnapshot;
           refreshAllCodeBlocks(true);
         }
-        const actor = getLoginName(currentUser);
-        const allSavedImgs = Array.from(storyEl.querySelectorAll('img')).map(im => im.src || '');
+               const actor = getLoginName(currentUser);
+        const tmpLogBox = document.createElement('div');
+        tmpLogBox.innerHTML = fullStoryStr;
+        const allSavedImgs = Array.from(tmpLogBox.querySelectorAll('img')).map(im => im.getAttribute('src') || '');
         const imgbbImgsCount = allSavedImgs.filter(s => /^https?:\/\/[^/]*ibb\.co\//i.test(s)).length;
         const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
         let imgTargetTag = '';
         if (imgbbImgsCount > 0 && dbImgsCount > 0) {
-          imgTargetTag = ` [фото: ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})]`;
+          imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})`;
         } else if (imgbbImgsCount > 0) {
-          imgTargetTag = ` [фото: ImgBB (${imgbbImgsCount})]`;
+          imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount})`;
         } else if (dbImgsCount > 0) {
-          imgTargetTag = ` [фото: Firebase (${dbImgsCount})]`;
+          imgTargetTag = ` • фото: Firebase (${dbImgsCount})`;
         }
 
         if (isBrandNewPost) {
