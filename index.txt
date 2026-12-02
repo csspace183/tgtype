@@ -6218,44 +6218,66 @@
       fileInput.value = '';
     });
         let resetAfterBlockBreak = false;
-
-    // Стек истории отмен (Ctrl+Z / Ctrl+Y) для кнопок форматирования H, Цитата и ручных правок DOM
+    // Единый стек истории отмен (Ctrl+Z / Ctrl+Y) для всего контента редактора
     const storyUndoStack = [];
     const storyRedoStack = [];
-    function pushStoryUndoState() {
-      const snap = storyEl.innerHTML;
-      if (storyUndoStack.length && storyUndoStack[storyUndoStack.length - 1] === snap) return;
+    let isApplyingUndoRedo = false;
+    let lastRecordedStoryHtml = storyEl.innerHTML;
+    let storyUndoTypingTimer = null;
+
+    function pushStoryUndoState(forcedHtml = null) {
+      if (isApplyingUndoRedo || isViewMode) return;
+      const snap = forcedHtml !== null ? forcedHtml : storyEl.innerHTML;
+      if (storyUndoStack.length && storyUndoStack[storyUndoStack.length - 1] === snap) {
+        lastRecordedStoryHtml = storyEl.innerHTML;
+        return;
+      }
       storyUndoStack.push(snap);
-      if (storyUndoStack.length > 60) storyUndoStack.shift();
+      if (storyUndoStack.length > 80) storyUndoStack.shift();
       storyRedoStack.length = 0;
+      lastRecordedStoryHtml = storyEl.innerHTML;
     }
     function applyStoryUndo() {
+      if (storyUndoTypingTimer) {
+        clearTimeout(storyUndoTypingTimer);
+        storyUndoTypingTimer = null;
+      }
+      if (storyEl.innerHTML !== lastRecordedStoryHtml) {
+        pushStoryUndoState(lastRecordedStoryHtml);
+      }
       if (!storyUndoStack.length) return false;
+      isApplyingUndoRedo = true;
       const prevHtml = storyUndoStack.pop();
       storyRedoStack.push(storyEl.innerHTML);
       storyEl.innerHTML = prevHtml;
+      lastRecordedStoryHtml = prevHtml;
       refreshAllCodeBlocks(false);
+      wrapStandaloneImagesInEditor();
       syncCodeEditableState();
       placeCaretAtEnd(storyEl);
       updateActiveFormatButtons();
       updatePublishState();
       saveDraftToLocal();
+      isApplyingUndoRedo = false;
       return true;
     }
     function applyStoryRedo() {
       if (!storyRedoStack.length) return false;
+      isApplyingUndoRedo = true;
       const nextHtml = storyRedoStack.pop();
       storyUndoStack.push(storyEl.innerHTML);
       storyEl.innerHTML = nextHtml;
+      lastRecordedStoryHtml = nextHtml;
       refreshAllCodeBlocks(false);
+      wrapStandaloneImagesInEditor();
       syncCodeEditableState();
       placeCaretAtEnd(storyEl);
       updateActiveFormatButtons();
       updatePublishState();
       saveDraftToLocal();
+      isApplyingUndoRedo = false;
       return true;
     }
-
 
     function getActiveStoryBlock() {
       const sel = window.getSelection();
@@ -6479,8 +6501,8 @@
         lightboxOverlay.classList.add('open');
         return;
       }
-      // Быстрый вход в режим редактирования по 1 клику в текст своей статьи
-      if (isViewMode && currentSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
+            // Быстрый вход в режим редактирования по 1 клику в текст своей статьи (включая /changelog)
+      if (isViewMode && currentSlug && pathSlug !== 'blog' && pathSlug !== 'panel') {
         const canEditHere = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
         const selCheck = window.getSelection();
         const isJustClick = !selCheck || selCheck.isCollapsed;
@@ -6760,10 +6782,29 @@
         }
       }
     });
+               storyEl.addEventListener('beforeinput', e => {
+      if (isApplyingUndoRedo || isViewMode) return;
+      if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+        e.preventDefault();
+        if (e.inputType === 'historyUndo') applyStoryUndo();
+        else applyStoryRedo();
+        return;
+      }
+      if (e.inputType && (e.inputType.startsWith('insertFromPaste') || e.inputType === 'insertParagraph' || e.inputType.startsWith('delete'))) {
+        pushStoryUndoState(lastRecordedStoryHtml);
+      }
+    }, true);
+
         storyEl.addEventListener('input', e => {
-      if (e.isTrusted && storyUndoStack.length) {
-        storyUndoStack.length = 0;
-        storyRedoStack.length = 0;
+      if (!isApplyingUndoRedo && !isViewMode) {
+        if (storyUndoTypingTimer) clearTimeout(storyUndoTypingTimer);
+        const snapBeforeChunk = lastRecordedStoryHtml;
+        storyUndoTypingTimer = setTimeout(() => {
+          storyUndoTypingTimer = null;
+          if (storyEl.innerHTML !== snapBeforeChunk) {
+            pushStoryUndoState(snapBeforeChunk);
+          }
+        }, 650);
       }
       const tagEdit = e.target.closest('.tg-code-tag');
 
@@ -7208,12 +7249,35 @@
         }
 
         if (cleanHtml.trim()) {
-
-          if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block')) {
+          if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed')) {
             storyEl.innerHTML = '';
           }
-                    const sel = window.getSelection();
-          if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+          const edgePasteState = getEdgeCaretState();
+          const sel = window.getSelection();
+          if (edgePasteState && edgePasteState.block && storyEl.contains(edgePasteState.block)) {
+            clearEdgeCaret();
+            const tmpWrap = document.createElement('div');
+            tmpWrap.innerHTML = cleanHtml;
+            const frag = document.createDocumentFragment();
+            let lastInserted = null;
+            while (tmpWrap.firstChild) {
+              lastInserted = tmpWrap.firstChild;
+              frag.appendChild(lastInserted);
+            }
+            if (edgePasteState.side === 'before') {
+              edgePasteState.block.before(frag);
+            } else {
+              edgePasteState.block.after(frag);
+            }
+            if (lastInserted && sel) {
+              const r = document.createRange();
+              r.setStartAfter(lastInserted);
+              r.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
+          } else if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+
             const range = sel.getRangeAt(0);
             range.deleteContents();
             const tmpWrap = document.createElement('div');
@@ -7258,10 +7322,25 @@
 
         }
       }
-
       if (text) {
         const cleanText = text.replace(/\r\n/g, '\n');
-        if (/https?:\/\/[^\s<>"'()]+/i.test(cleanText)) {
+        const edgeTextPaste = getEdgeCaretState();
+        if (edgeTextPaste && edgeTextPaste.block && storyEl.contains(edgeTextPaste.block)) {
+          clearEdgeCaret();
+          const p = document.createElement('p');
+          cleanText.split('\n').forEach((line, idx) => {
+            if (idx > 0) p.appendChild(document.createElement('br'));
+            p.appendChild(linkifyTextWithUrls(line));
+          });
+          if (!p.textContent && !p.querySelector('a')) p.innerHTML = '<br>';
+          if (edgeTextPaste.side === 'before') {
+            edgeTextPaste.block.before(p);
+          } else {
+            edgeTextPaste.block.after(p);
+          }
+          placeCaretAtEnd(p);
+        } else if (/https?:\/\/[^\s<>"'()]+/i.test(cleanText)) {
+
           const sel = window.getSelection();
           if (sel && sel.rangeCount) {
             const range = sel.getRangeAt(0);
@@ -11778,9 +11857,11 @@
         titleSideLabel.classList.add('is-hiding');
         storyEl.classList.add('is-hiding-code-del');
       }
-
       setEditable(true, inMiddle);
       setActionBtnText('ОПУБЛИКОВАТЬ');
+      storyUndoStack.length = 0;
+      storyRedoStack.length = 0;
+      lastRecordedStoryHtml = storyEl.innerHTML;
       captureInitialSnapshot();
 
       if (inMiddle) {
