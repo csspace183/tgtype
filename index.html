@@ -1275,9 +1275,40 @@
       user-select: none;
       margin-left: -10px;
     }
-    body.is-dev-mode.is-admin-user .dev-mode-badge,
+        body.is-dev-mode.is-admin-user .dev-mode-badge,
     body.is-dev-mode.show-ver-for-all .dev-mode-badge {
       display: inline-block;
+    }
+    .dev-download-wrap {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      margin-left: -8px;
+    }
+    body.is-dev-mode.is-admin-user .dev-download-wrap {
+      display: inline-flex;
+    }
+    .dev-download-btn {
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 6px;
+      color: var(--muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+    .dev-download-btn:hover {
+      color: var(--text);
+      border-color: var(--text);
+    }
+    .dev-updated-label {
+      font-size: 11px;
+      color: var(--subtle);
+      white-space: nowrap;
+      user-select: none;
     }
 
     .tg-code-foot-right {
@@ -2690,8 +2721,9 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.0</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span>
+                                 <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.0</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span><span id="devDownloadWrap" class="dev-download-wrap"><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
+
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
           </button>
@@ -12112,9 +12144,88 @@ const titleText = titleEl.innerText.trim();
     setInterval(syncLatestArticleSilently, 2500);
          // Автоматическая перезагрузка страницы после выката любого изменения на GitHub Pages
     const initialBuildLabel = (document.getElementById('siteVerBadge')?.textContent || '').trim();
-    let baselineHtmlSignature = null;
+       let baselineHtmlSignature = null;
     let updateNotified = false;
     let pendingReloadAfterSave = false;
+    const BUILD_UPDATED_AT_KEY = 'tgtype_site_code_updated_at';
+    const BUILD_SIG_KEY = 'tgtype_site_code_sig';
+    const devDownloadCodeBtn = document.getElementById('devDownloadCodeBtn');
+    const devUpdatedLabel = document.getElementById('devUpdatedLabel');
+
+    function formatDevCodeUpdatedText(ts) {
+      if (!ts) return '';
+      const now = Date.now();
+      const diffSec = Math.max(0, Math.floor((now - ts) / 1000));
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const todayStartTs = todayStart.getTime();
+      const yesterdayStartTs = todayStartTs - 86400000;
+
+      if (ts < yesterdayStartTs) {
+        return formatRuDate(ts);
+      }
+      if (ts < todayStartTs) {
+        const hm = new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        return `вчера ${hm}`;
+      }
+      if (diffSec < 5) return 'только что';
+      if (diffSec < 10) return '5 секунд назад';
+      if (diffSec < 30) return '10 секунд назад';
+      if (diffSec < 60) return '30 секунд назад';
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) {
+        const mod10 = diffMin % 10;
+        const mod100 = diffMin % 100;
+        const word = (mod100 >= 11 && mod100 <= 14) ? 'минут' : (mod10 === 1 ? 'минуту' : (mod10 >= 2 && mod10 <= 4 ? 'минуты' : 'минут'));
+        return `${diffMin} ${word} назад`;
+      }
+      const diffHours = Math.floor(diffMin / 60);
+      const hMod10 = diffHours % 10;
+      const hMod100 = diffHours % 100;
+      const hWord = (hMod100 >= 11 && hMod100 <= 14) ? 'часов' : (hMod10 === 1 ? 'час' : (hMod10 >= 2 && hMod10 <= 4 ? 'часа' : 'часов'));
+      return `${diffHours} ${hWord} назад`;
+    }
+
+    function refreshDevUpdatedLabel() {
+      if (!devUpdatedLabel) return;
+      const ts = Number(localStorage.getItem(BUILD_UPDATED_AT_KEY) || 0);
+      devUpdatedLabel.textContent = ts ? formatDevCodeUpdatedText(ts) : '';
+    }
+    refreshDevUpdatedLabel();
+    setInterval(refreshDevUpdatedLabel, 1000);
+
+    if (devDownloadCodeBtn) {
+      devDownloadCodeBtn.addEventListener('click', async () => {
+        if (!currentUser || !isAdmin(currentUser)) return;
+        devDownloadCodeBtn.disabled = true;
+        try {
+          const probeUrl = '/index.html?_nocache=' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          const res = await fetch(probeUrl, {
+            cache: 'no-store',
+            headers: {
+              'Pragma': 'no-cache',
+              'Cache-Control': 'no-cache, no-store, must-revalidate'
+            }
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const htmlCode = await res.text();
+          const blob = new Blob([htmlCode], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'index.txt';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast('Скачано: index.txt');
+        } catch (err) {
+          showToast('Ошибка скачивания: ' + err.message, true);
+        } finally {
+          devDownloadCodeBtn.disabled = false;
+        }
+      });
+    }
 
     function computeHtmlSignature(txt) {
       const normalized = String(txt || '').replace(/\s+/g, ' ').trim();
@@ -12142,6 +12253,20 @@ const titleText = titleEl.innerText.trim();
         if (!htmlText || htmlText.length < 5000) return;
 
         const remoteSig = computeHtmlSignature(htmlText);
+        const lastModHeader = res.headers.get('last-modified');
+        const headerTs = lastModHeader ? Date.parse(lastModHeader) : 0;
+        const savedSig = localStorage.getItem(BUILD_SIG_KEY);
+
+        if (!savedSig || savedSig !== remoteSig) {
+          localStorage.setItem(BUILD_SIG_KEY, remoteSig);
+          const resolvedTs = (headerTs && !isNaN(headerTs)) ? headerTs : Date.now();
+          localStorage.setItem(BUILD_UPDATED_AT_KEY, String(resolvedTs));
+          refreshDevUpdatedLabel();
+        } else if (headerTs && !isNaN(headerTs) && !localStorage.getItem(BUILD_UPDATED_AT_KEY)) {
+          localStorage.setItem(BUILD_UPDATED_AT_KEY, String(headerTs));
+          refreshDevUpdatedLabel();
+        }
+
         if (!baselineHtmlSignature) {
           baselineHtmlSignature = remoteSig;
           return;
