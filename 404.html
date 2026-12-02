@@ -7823,8 +7823,18 @@
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
 
         };
-               pingPresence();
+                       pingPresence();
         setInterval(pingPresence, 90000);
+        const saveLastExitTab = () => {
+          if (!db || !visitorId) return;
+          const exitPath = window.location.pathname || '/';
+          db.collection('presence').doc(visitorId).set({
+            lastExitPath: exitPath,
+            lastSeen: Date.now()
+          }, { merge: true }).catch(() => {});
+        };
+        window.addEventListener('pagehide', saveLastExitTab);
+        window.addEventListener('beforeunload', saveLastExitTab);
 
         // Live-проверка бана: если админ забанил по логину, IP или User-Agent — сразу выкидываем с сайта
         const bannedOverlay = document.getElementById('bannedOverlay');
@@ -8500,16 +8510,40 @@
               <span id="panelLastSyncText">Обновлено: —</span>
             </div>
           </div>
-          <div class="panel-stats-grid">
+                    <div class="panel-stats-grid">
             <div class="panel-stat-card">
               <div class="panel-stat-val" id="statUniqueTodayVal">0</div>
-              <div class="panel-stat-lbl">Уникальных посетителей за сегодня</div>
+              <div class="panel-stat-lbl" style="margin-top:6px;"><button type="button" id="toggleTodayVisitorsBtn" class="panel-online-btn" style="padding:4px 12px; font-size:12px;">Уникальных посетителей за сегодня</button></div>
             </div>
                         <div class="panel-stat-card">
               <div class="panel-stat-val" id="statArticlesTotalVal">0</div>
               <div class="panel-stat-lbl">Всего статей (за сегодня)</div>
             </div>
           </div>
+          <div class="online-box is-collapsed" id="todayVisitorsBox" style="display:none;">
+            <div class="online-box-head">
+              <span id="todayVisitorsBoxTitle">Посетители за сегодня (0)</span>
+              <button type="button" id="collapseTodayVisitorsBtn" class="panel-online-btn">Свернуть ▴</button>
+            </div>
+            <div class="online-table-wrap">
+              <table class="online-table">
+                <thead>
+                  <tr>
+                    <th>Пользователь</th>
+                    <th>Последняя вкладка</th>
+                    <th>IP</th>
+                    <th>Браузер / ОС</th>
+                    <th>User-Agent</th>
+                    <th>Регистрация</th>
+                    <th>Последняя активность</th>
+                    <th>Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="todayVisitorsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
           <div class="quota-box" id="quotaBox">
             <div class="quota-box-head">
               <span class="quota-box-title">Лимиты базы Firestore (тариф Spark)</span>
@@ -8840,11 +8874,29 @@
         const collapsed = quotaHeavyList.classList.toggle('is-collapsed');
         toggleHeavyListBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
       });
-
       const onlineBox = wrap.querySelector('#onlineBox');
       const cleanOldPresenceBtn = wrap.querySelector('#cleanOldPresenceBtn');
+      const toggleTodayVisitorsBtn = wrap.querySelector('#toggleTodayVisitorsBtn');
+      const todayVisitorsBox = wrap.querySelector('#todayVisitorsBox');
+      const todayVisitorsBoxTitle = wrap.querySelector('#todayVisitorsBoxTitle');
+      const todayVisitorsBody = wrap.querySelector('#todayVisitorsBody');
+      const collapseTodayVisitorsBtn = wrap.querySelector('#collapseTodayVisitorsBtn');
+
+      const toggleTodayVisitorsVisibility = () => {
+        const isCurrentlyOpen = todayVisitorsBox.style.display !== 'none' && !todayVisitorsBox.classList.contains('is-collapsed');
+        if (isCurrentlyOpen) {
+          todayVisitorsBox.classList.add('is-collapsed');
+          todayVisitorsBox.style.display = 'none';
+        } else {
+          todayVisitorsBox.style.display = 'block';
+          todayVisitorsBox.classList.remove('is-collapsed');
+        }
+      };
+      if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.addEventListener('click', toggleTodayVisitorsVisibility);
+      if (collapseTodayVisitorsBtn) collapseTodayVisitorsBtn.addEventListener('click', toggleTodayVisitorsVisibility);
 
       const toggleOnlineBoxBtn = wrap.querySelector('#toggleOnlineBoxBtn');
+
       const inlineOnlineBody = wrap.querySelector('#inlineOnlineBody');
       const onlineBoxTitle = wrap.querySelector('#onlineBoxTitle');
       const usersDirBox = wrap.querySelector('#usersDirBox');
@@ -9477,11 +9529,248 @@
         }
         onlineUsersList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
         const onlineCount = onlineUsersList.length;
+        const uniqueTodayTotal = Math.max(uniqueVisitorsSet.size, 1);
+        statUniqueTodayVal.textContent = String(uniqueTodayTotal);
+        if (todayVisitorsBoxTitle) todayVisitorsBoxTitle.textContent = `Посетители за сегодня (${uniqueTodayTotal})`;
 
-        statUniqueTodayVal.textContent = String(Math.max(uniqueVisitorsSet.size, 1));
+        if (todayVisitorsBody) {
+          const uniqueMap = new Map();
+          const allTodaySource = liveState.presenceDocs.length > 0 ? liveState.presenceDocs : onlineUsersList;
+          allTodaySource.forEach((rec, idx) => {
+            if (!rec) return;
+            const lKey = String(rec.user || '').trim().toLowerCase();
+            const dedupKey = (lKey && lKey !== 'гость')
+              ? ('u:' + lKey)
+              : ((rec.ip && rec.ip !== 'не определён' && rec.ip !== '—') ? ('ip:' + rec.ip) : ('vid:' + (rec.id || idx)));
+            const existing = uniqueMap.get(dedupKey);
+            if (!existing || (Number(rec.lastSeen) || 0) > (Number(existing.lastSeen) || 0)) {
+              uniqueMap.set(dedupKey, rec);
+            }
+          });
+          const sortedTodayVisitors = Array.from(uniqueMap.values()).sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0));
+
+          todayVisitorsBody.innerHTML = '';
+          sortedTodayVisitors.forEach(u => {
+            const tr = document.createElement('tr');
+            const rawUaStr = u.userAgent || '';
+            const rawUa = escapeHtml(rawUaStr || '—');
+            const rawPathStr = u.lastExitPath || u.path || '/';
+            const rawPath = escapeHtml(rawPathStr);
+            const browserOsHtml = renderBrowserOsHtml(rawUaStr);
+            const ipHtml = renderIpWithFlagHtml(u.ip, u.countryCode);
+            const loginKey = String(u.user || '').toLowerCase();
+            const regTs = (loginKey && loginKey !== 'гость') ? userRegDateMap[loginKey] : 0;
+            const regStr = (loginKey === 'гость' || !loginKey) ? 'Гость' : (regTs ? formatRuDate(regTs) : '—');
+            const isSelfAdmin = loginKey === ADMIN_LOGIN;
+            const onlineTargetUid = u.uid || (loginKey && loginKey !== 'гость' ? userUidByLogin[loginKey] : '');
+            const isOnlineUserBanned = !isSelfAdmin && Boolean(
+              (onlineTargetUid && liveState.bannedUsers.some(b => b.docId === onlineTargetUid && isBanStillActive(b))) ||
+              (loginKey && loginKey !== 'гость' && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === loginKey && isBanStillActive(b)))
+            );
+            const resolvedPrevBanned = String(u.lastBannedAccount || '').trim();
+            const resolvedPrevLow = resolvedPrevBanned.toLowerCase();
+            const isPrevStillBanned = Boolean(
+              resolvedPrevLow &&
+              resolvedPrevLow !== loginKey &&
+              liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === resolvedPrevLow && isBanStillActive(b))
+            );
+            const resolvedPrevKnown = String(u.lastKnownAccount || '').trim();
+            const resolvedKnownLow = resolvedPrevKnown.toLowerCase();
+            const isKnownBanned = Boolean(
+              resolvedKnownLow &&
+              liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === resolvedKnownLow && isBanStillActive(b))
+            );
+            const hasDifferentPrevKnown = Boolean(
+              resolvedKnownLow &&
+              resolvedKnownLow !== 'гость' &&
+              resolvedKnownLow !== loginKey
+            );
+            const isOnlineIpBanned = !isSelfAdmin && Boolean(
+              u.ip && u.ip !== 'не определён' && u.ip !== '—' &&
+              liveState.bannedIps.some(b => (b.docId === ipToDocKey(u.ip) || b.ip === u.ip) && isBanStillActive(b))
+            );
+            const isOnlineUaBanned = !isSelfAdmin && Boolean(
+              rawUaStr &&
+              liveState.bannedUas.some(b => b.docId === uaToDocKey(rawUaStr) && isBanStillActive(b))
+            );
+            const onlineDisplayTags = [];
+            const onlineBanTags = [];
+            if (isPrevStillBanned) {
+              onlineDisplayTags.push({ text: resolvedPrevBanned, banned: true });
+              onlineBanTags.push(resolvedPrevBanned);
+            } else if (hasDifferentPrevKnown) {
+              onlineDisplayTags.push({ text: resolvedPrevKnown, banned: isKnownBanned });
+              if (isKnownBanned) onlineBanTags.push(resolvedPrevKnown);
+            }
+            if (isOnlineIpBanned) {
+              onlineDisplayTags.push({ text: 'ip', banned: true });
+              onlineBanTags.push('ip');
+            }
+            if (isOnlineUaBanned) {
+              onlineDisplayTags.push({ text: 'u.agent', banned: true });
+              onlineBanTags.push('u.agent');
+            }
+            const prevBannedSuffixHtml = buildSessionTagsSuffix(onlineDisplayTags);
+            const buildOnlineTargetTags = (extraTag = '') => {
+              const list = [...onlineBanTags];
+              if (extraTag && !list.includes(extraTag)) list.push(extraTag);
+              return list;
+            };
+            const isNowOnline = Boolean(u.lastSeen && (now - u.lastSeen) <= 3.5 * 60 * 1000);
+            const lastActHtml = isNowOnline
+              ? `<span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>`
+              : formatRuDate(u.lastSeen);
+
+            tr.innerHTML = `
+              <td><span class="${isOnlineUserBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(u.user || 'Гость')}</b></span>${prevBannedSuffixHtml}</td>
+              <td title="${rawPath}">
+                <div class="path-cell-wrap">
+                  <span class="path-short-txt" title="${rawPath}">${rawPath}</span>
+                  <button type="button" class="path-copy-btn" title="Скопировать ссылку вкладки">${COPY_ICON_SVG}</button>
+                </div>
+              </td>
+              <td>${ipHtml}</td>
+              <td title="${rawUa}">${browserOsHtml}</td>
+              <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
+              <td>${regStr}</td>
+              <td>${lastActHtml}</td>
+              <td>${isSelfAdmin ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : '<button type="button" class="online-ban-btn">Бан ▾</button>'}</td>
+            `;
+            tr.querySelector('.path-copy-btn')?.addEventListener('click', () => {
+              navigator.clipboard?.writeText(rawPathStr);
+              showToast('Вкладка скопирована');
+            });
+            tr.querySelector('.ua-raw-input')?.addEventListener('click', e => e.target.select());
+            const tvBanBtn = tr.querySelector('.online-ban-btn');
+            if (tvBanBtn) {
+              tvBanBtn.addEventListener('click', e => {
+                e.stopPropagation();
+                const rect = tvBanBtn.getBoundingClientRect();
+                const targetUid = u.uid || (loginKey && loginKey !== 'гость' ? userUidByLogin[loginKey] : '');
+                const hasAccount = Boolean(targetUid && loginKey && loginKey !== 'гость');
+                const hasIp = Boolean(u.ip && u.ip !== 'не определён' && u.ip !== '—');
+                const hasUa = Boolean(rawUaStr);
+
+                floatingModMenu.innerHTML = `
+                  <div class="access-dropdown-header">Модерация сессии</div>
+                  ${hasAccount ? `
+                  <button type="button" class="access-option fm-ban-user">
+                    <span class="access-opt-text">
+                      <div class="access-opt-title">Забанить аккаунт</div>
+                      <div class="access-opt-desc">${escapeHtml(u.user)}</div>
+                    </span>
+                  </button>` : ''}
+                  ${hasIp ? `
+                  <button type="button" class="access-option fm-ban-ip">
+                    <span class="access-opt-text">
+                      <div class="access-opt-title">Забанить IP</div>
+                      <div class="access-opt-desc">${renderIpWithFlagHtml(u.ip, u.countryCode)}</div>
+                    </span>
+                  </button>` : ''}
+                  ${hasUa ? `
+                  <button type="button" class="access-option fm-ban-ua">
+                    <span class="access-opt-text">
+                      <div class="access-opt-title">Забанить User-Agent</div>
+                      <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(rawUaStr))}</div>
+                    </span>
+                  </button>` : ''}
+                `;
+
+                floatingModMenu.style.top = Math.min(window.innerHeight - 210, rect.bottom + 6) + 'px';
+                floatingModMenu.style.left = Math.max(12, Math.min(window.innerWidth - 252, rect.right - 240)) + 'px';
+                floatingModMenu.classList.add('open');
+
+                floatingModMenu.querySelector('.fm-ban-user')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  const res = await openBanReasonModal('Забанить аккаунт', `Пользователь: <b>${escapeHtml(u.user)}</b>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_users').doc(targetUid).set({
+                    uid: targetUid,
+                    login: u.user,
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  if (u.id && u.id !== 'self') {
+                    db.collection('presence').doc(u.id).set({ lastBannedAccount: u.user }, { merge: true }).catch(() => {});
+                  }
+                  const modActor = getLoginName(currentUser);
+                  const d = Number(res.days || 0);
+if (u.id && u.id !== 'self') {
+                    db.collection('presence').doc(u.id).set({ lastBannedAccount: u.user }, { merge: true }).catch(() => {});
+                  }
+                  const modActor = getLoginName(currentUser);
+                  const d = Number(res.days || 0);
+                  const w = (d % 100 >= 11 && d % 100 <= 14) ? 'дней' : (d % 10 === 1 ? 'день' : (d % 10 >= 2 && d % 10 <= 4 ? 'дня' : 'дней'));
+                  const banInfo = `${d > 0 ? ` (${d} ${w})` : ''}${res.reason ? ` Причина: ${res.reason}` : ''}`;
+                  writeSiteLog(modActor ? `${modActor}: Забанен аккаунт ${u.user}${banInfo}` : `Забанен аккаунт ${u.user}${banInfo}`);
+                  showToast(`Аккаунт ${u.user} забанен`, true);
+                });
+
+                floatingModMenu.querySelector('.fm-ban-ip')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  const res = await openBanReasonModal('Забанить IP-адрес', `IP: <b>${renderIpWithFlagHtml(u.ip, u.countryCode)}</b>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  const targetOwner = u.user || 'Гость';
+                  const targetTags = buildOnlineTargetTags('ip');
+                  await db.collection('banned_ips').doc(ipToDocKey(u.ip)).set({
+                    ip: u.ip,
+                    countryCode: u.countryCode || '',
+                    login: targetOwner,
+                    targetUid: onlineTargetUid || '',
+                    lastBannedAccount: resolvedPrevBanned || '',
+                    userAgent: rawUaStr || '',
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  const modActor = getLoginName(currentUser);
+                  const fullIpTags = [...targetTags];
+                  if (hasDifferentPrevKnown && !isKnownBanned && !fullIpTags.includes(resolvedPrevKnown)) {
+                    fullIpTags.unshift(resolvedPrevKnown);
+                  }
+                  const targetLabel = fullIpTags.length ? `${targetOwner} (${fullIpTags.join(', ')})` : targetOwner;
+                  const logMsg = `Забанен IP ${u.ip} [${targetLabel}]${res.reason ? ' — ' + res.reason : ''}`;
+                  writeSiteLog(modActor ? `${modActor}: ${logMsg}` : logMsg);
+                  showToast(`IP ${u.ip} забанен`, true);
+                });
+
+                floatingModMenu.querySelector('.fm-ban-ua')?.addEventListener('click', async () => {
+                  closeFloatingModMenu();
+                  const res = await openBanReasonModal('Забанить User-Agent', `User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(rawUaStr)}</span>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  const targetOwner = u.user || 'Гость';
+                  const targetTags = buildOnlineTargetTags('u.agent');
+                  await db.collection('banned_uas').doc(uaToDocKey(rawUaStr)).set({
+                    userAgent: rawUaStr,
+                    login: targetOwner,
+                    targetUid: onlineTargetUid || '',
+                    lastBannedAccount: resolvedPrevBanned || '',
+                    ip: u.ip || '',
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  const modActor = getLoginName(currentUser);
+                  const fullUaTags = [...targetTags];
+                  if (hasDifferentPrevKnown && !isKnownBanned && !fullUaTags.includes(resolvedPrevKnown)) {
+                    fullUaTags.unshift(resolvedPrevKnown);
+                  }
+                  const targetLabel = fullUaTags.length ? `${targetOwner} (${fullUaTags.join(', ')})` : targetOwner;
+                  const logMsg = `Забанен User-Agent [${targetLabel}]${res.reason ? ' — ' + res.reason : ''}`;
+                  writeSiteLog(modActor ? `${modActor}: ${logMsg}` : logMsg);
+                  showToast('User-Agent забанен', true);
+                });
+              });
+            }
+            todayVisitorsBody.appendChild(tr);
+          });
+        }
 
         onlineBoxTitle.textContent = `Онлайн сейчас (${onlineCount})`;
-
         const shouldCollapse = liveState.userCollapsedOverride !== null
           ? liveState.userCollapsedOverride
           : onlineCount > 10;
