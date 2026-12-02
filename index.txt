@@ -1578,9 +1578,18 @@
       color: #d9534f;
       transform: scale(1.06);
     }
-
     /* Список /blog */
+    .blog-scope-toggle {
+      cursor: pointer;
+      border-bottom: 2px dashed var(--border);
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+    .blog-scope-toggle:hover {
+      color: var(--link);
+      border-bottom-color: var(--link);
+    }
     .blog-search {
+
       width: 100%; box-sizing: border-box; padding: 9px 14px; margin: 10px 0 15px;
       border: 1px solid var(--border); border-radius: 20px; font-size: 14px; outline: none;
       background: var(--bg); color: var(--text);
@@ -2678,7 +2687,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.9</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span>
+                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.0</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -10711,12 +10720,29 @@
 
         return;
       }
-      const adminMode = isAdmin(currentUser);
+            const adminMode = isAdmin(currentUser);
       const isInitialToday = new URLSearchParams(window.location.search).get('today') === '1';
-      titleEl.textContent = adminMode
-        ? (isInitialToday ? 'Все публикации (За сегодня)' : 'Все публикации (Все публикации)')
-        : 'Мои публикации';
-      document.title = `${titleEl.textContent} — tgtype`;
+      let adminOnlyMine = false;
+      function updateBlogHeaderUI() {
+        if (!adminMode) {
+          titleEl.textContent = 'Мои публикации';
+          document.title = 'Мои публикации — tgtype';
+          return;
+        }
+        const scopeLabel = adminOnlyMine ? 'Мои публикации' : 'Все публикации';
+        const suffixLabel = onlyTodayFilter ? ' (За сегодня)' : ' (Все публикации)';
+        titleEl.innerHTML = `<span id="blogScopeToggleBtn" class="blog-scope-toggle" title="Нажмите, чтобы переключить: Все публикации ↔ Мои публикации">${scopeLabel}</span>${suffixLabel}`;
+        document.title = `${scopeLabel}${suffixLabel} — tgtype`;
+        const toggleSpan = titleEl.querySelector('#blogScopeToggleBtn');
+        if (toggleSpan) {
+          toggleSpan.addEventListener('click', () => {
+            adminOnlyMine = !adminOnlyMine;
+            updateBlogHeaderUI();
+            renderList(searchInput.value);
+          });
+        }
+      }
+
       setStatus('Загрузка публикаций...');
       try {
         let metaQuery = db.collection('articles_meta');
@@ -10808,7 +10834,8 @@
           if (checks[0]) checks[0].textContent = isPrivate ? '' : '✓';
           if (checks[1]) checks[1].textContent = isPrivate ? '✓' : '';
         }
-                let onlyTodayFilter = new URLSearchParams(window.location.search).get('today') === '1';
+                       let onlyTodayFilter = new URLSearchParams(window.location.search).get('today') === '1';
+        updateBlogHeaderUI();
         const blogTodayStart = new Date();
         blogTodayStart.setHours(0, 0, 0, 0);
         const blogTodayStartTs = blogTodayStart.getTime();
@@ -10818,11 +10845,26 @@
           const q = filterText.toLowerCase().trim();
           let count = 0;
 
-          posts.forEach(post => {
+          const basePosts = (adminMode && adminOnlyMine)
+            ? posts.filter(p => p.ownerUid === currentUser.uid)
+            : posts;
+
+          const prioritizePrivate = !adminMode || adminOnlyMine;
+          const orderedPosts = [...basePosts].sort((a, b) => {
+            if (prioritizePrivate) {
+              const aPriv = a.isPrivate ? 1 : 0;
+              const bPriv = b.isPrivate ? 1 : 0;
+              if (aPriv !== bPriv) return bPriv - aPriv;
+            }
+            return (b.updatedAt || 0) - (a.updatedAt || 0);
+          });
+
+          orderedPosts.forEach(post => {
             if (onlyTodayFilter) {
               const createdTs = Number(post.createdAt || post.updatedAt || 0);
               if (createdTs < blogTodayStartTs) return;
             }
+
             const temp = document.createElement('div');
             temp.innerHTML = post.title || post.id;
             const cleanTitle = temp.innerText.trim() || post.id;
@@ -11137,10 +11179,14 @@
                     isPrivate: nextState
                   });
                   db.collection('articles_meta').doc(post.id).set({ isPrivate: nextState }, { merge: true }).catch(() => {});
-                  post.isPrivate = nextState;
+                                   post.isPrivate = nextState;
 
                   updateAccessUI(accessWrap, nextState);
+                  if (!adminMode || adminOnlyMine) {
+                    renderList(searchInput.value);
+                  }
                   const actor = getLoginName(currentUser);
+
                   const accessMsg = nextState ? `Закрыт доступ к статье (/${post.id})` : `Открыт доступ к статье (/${post.id})`;
                   writeSiteLog(actor ? `${actor}: ${accessMsg}` : accessMsg);
                 } catch (err) {
@@ -11194,13 +11240,10 @@
           if (onlyTodayFilter) {
             statusEl.className = 'status';
             statusEl.innerHTML = `Показано статей за сегодня: <b>${count}</b> (из ${posts.length}) • <button type="button" id="resetTodayFilterBtn" class="mini-btn" style="padding:2px 9px; font-size:11.5px; margin-left:4px;">Показать все</button>`;
-                        statusEl.querySelector('#resetTodayFilterBtn')?.addEventListener('click', () => {
+                                 statusEl.querySelector('#resetTodayFilterBtn')?.addEventListener('click', () => {
               onlyTodayFilter = false;
               window.history.replaceState({}, '', '/blog');
-              if (adminMode) {
-                titleEl.textContent = 'Все публикации (Все публикации)';
-                document.title = `${titleEl.textContent} — tgtype`;
-              }
+              updateBlogHeaderUI();
               renderList(searchInput.value);
             });
 
