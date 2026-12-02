@@ -4862,6 +4862,30 @@
             } catch (e) { resolve(null); }
           });
         }
+                function shrinkDataUrlForClipboard(dataUrl, maxW = 640, quality = 0.62) {
+          return new Promise(resolve => {
+            const img = new Image();
+            img.onload = () => {
+              const c = document.createElement('canvas');
+              let w = img.width;
+              let h = img.height;
+              if (w > maxW) {
+                h = Math.round(h * maxW / w);
+                w = maxW;
+              }
+              c.width = w;
+              c.height = h;
+              const ctx = c.getContext('2d');
+              ctx.fillStyle = '#fff';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(c.toDataURL('image/jpeg', quality));
+            };
+            img.onerror = () => resolve(dataUrl);
+            img.src = dataUrl;
+          });
+        }
+
         async function saveClipImagesToIdb(clipId, images) {
           const idb = await openClipIdb();
           if (!idb) return;
@@ -4870,6 +4894,7 @@
             tx.objectStore('clips').put({ images, at: Date.now() }, clipId);
           } catch (e) {}
         }
+
         async function loadClipImagesFromIdb(clipId) {
           if (window.__tgClipImages[clipId]) return window.__tgClipImages[clipId];
           const idb = await openClipIdb();
@@ -4883,9 +4908,9 @@
             } catch (e) { resolve(null); }
           });
         }
-
-        document.addEventListener('copy', e => {
+        document.addEventListener('copy', async e => {
       const edgeCopyState = getEdgeCaretState();
+
       const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block, .tg-ymusic-embed.is-selected-block'));
       if (edgeCopyState && edgeCopyState.block && !selectedBlocks.includes(edgeCopyState.block)) {
         selectedBlocks.push(edgeCopyState.block);
@@ -4922,20 +4947,31 @@
       const plainOut = wrap.textContent || '';
       if ((htmlOut.trim() || plainOut.trim()) && e.clipboardData) {
         e.preventDefault();
-        if (htmlOut.length > 750000) {
+                if (htmlOut.length > 750000) {
           const clipId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
           const imgsList = [];
-          htmlOut = htmlOut.replace(/src="data:image\/[^"]+"/gi, m => {
+          const rawMarked = htmlOut.replace(/src="data:image\/[^"]+"/gi, m => {
             const idx = imgsList.length;
             imgsList.push(m.slice(5, -1));
             return `src="__TG_CLIP_IMG_${clipId}_${idx}__"`;
           });
-                   window.__tgClipImages[clipId] = imgsList;
+          window.__tgClipImages[clipId] = imgsList;
           saveClipImagesToIdb(clipId, imgsList);
 
+          const perImgBudget = Math.max(40000, Math.floor(650000 / Math.max(1, imgsList.length)));
+          const shrunkList = await Promise.all(imgsList.map(async dUrl => {
+            if (dUrl.length <= perImgBudget) return dUrl;
+            let s1 = await shrinkDataUrlForClipboard(dUrl, 640, 0.6);
+            if (s1.length > perImgBudget) s1 = await shrinkDataUrlForClipboard(dUrl, 420, 0.45);
+            return s1;
+          }));
+          htmlOut = rawMarked.replace(new RegExp(`__TG_CLIP_IMG_${clipId}_(\\d+)__`, 'g'), (_, idxStr) => {
+            return shrunkList[Number(idxStr)] || '';
+          });
         }
         e.clipboardData.setData('text/html', htmlOut);
         e.clipboardData.setData('text/plain', plainOut);
+
       }
     });
 
