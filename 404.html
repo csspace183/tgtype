@@ -2609,7 +2609,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.8</a>😴
+          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.9</a>😴
 
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -3372,10 +3372,9 @@
         `Точно удалить статью <b>«${escapeHtml(cleanTitle)}»</b> (/${escapeHtml(currentSlug)})? Это действие необратимо.`,
         'Удалить',
                        {
-          countdown: 0,
-                    onConfirm: async () => {
-            await db.collection('articles').doc(currentSlug).delete();
-            await db.collection('articles_meta').doc(currentSlug).delete().catch(() => {});
+                  countdown: 0,
+          onConfirm: async () => {
+            await deleteArticleWithChunks(currentSlug);
             const actor = getLoginName(currentUser);
             await writeSiteLog(actor ? `${actor}: Удалена статья (/${currentSlug})` : `Удалена статья (/${currentSlug})`);
           }
@@ -6755,8 +6754,70 @@
     });
         let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
-    let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
+      let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
+    let articleLimitEnabled = localStorage.getItem('tgtype_article_limit_enabled') !== '0';
     let maxArticleSizeKb = Math.min(980, Math.max(50, Number(localStorage.getItem('tgtype_max_article_kb') || 750) || 750));
+
+    function splitStringByUtf8Bytes(str, maxBytes = 720000) {
+      const s = String(str || '');
+      if (!s) return [''];
+      const enc = new TextEncoder();
+      if (enc.encode(s).length <= maxBytes) return [s];
+      const parts = [];
+      let cur = '';
+      let curBytes = 0;
+      for (const ch of s) {
+        const b = enc.encode(ch).length;
+        if (curBytes + b > maxBytes && cur.length > 0) {
+          parts.push(cur);
+          cur = ch;
+          curBytes = b;
+        } else {
+          cur += ch;
+          curBytes += b;
+        }
+      }
+      if (cur) parts.push(cur);
+      return parts;
+    }
+
+    async function deleteArticleWithChunks(slug) {
+      if (!db || !slug) return;
+      try {
+        const chunksSnap = await db.collection('articles').doc(slug).collection('chunks').get();
+        if (!chunksSnap.empty) {
+          await Promise.all(chunksSnap.docs.map(d => d.ref.delete().catch(() => {})));
+        }
+      } catch (e) {}
+      await db.collection('articles').doc(slug).delete();
+      await db.collection('articles_meta').doc(slug).delete().catch(() => {});
+    }
+
+    async function hydrateChunkedStory(slug, data) {
+      if (!data || !Number(data.chunksCount)) return data?.story || '';
+      const count = Number(data.chunksCount);
+      if (db) {
+        const snap = await db.collection('articles').doc(slug).collection('chunks').get();
+        const byIdx = {};
+        snap.forEach(d => {
+          const item = d.data() || {};
+          byIdx[Number(item.idx ?? d.id)] = String(item.part || '');
+        });
+        const joined = [];
+        for (let i = 0; i < count; i++) joined.push(byIdx[i] || '');
+        return joined.join('');
+      }
+      const restHost = 'https://firestore.' + 'googleapis.com';
+      const parts = await Promise.all(Array.from({ length: count }, async (_, idx) => {
+        const u = `${restHost}/v1/projects/tgtype-a41aa/databases/(default)/documents/articles/${encodeURIComponent(slug)}/chunks/${idx}`;
+        const r = await fetch(u);
+        if (!r.ok) return '';
+        const j = await r.json();
+        return parseFirestoreRestDoc(j.fields).part || '';
+      }));
+      return parts.join('');
+    }
+
     function insertImageNodeWithoutTrailingLine(src) {
       storyEl.focus();
       const wrap = document.createElement('div');
@@ -6988,11 +7049,12 @@
                    const cfgImgW = Number(cfg.imgCompressMaxWidth);
           imgCompressMaxWidth = (!isNaN(cfgImgW) && cfgImgW >= 200 && cfgImgW <= 4000) ? Math.round(cfgImgW) : 850;
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
+          articleLimitEnabled = cfg.articleLimitEnabled !== false;
+          localStorage.setItem('tgtype_article_limit_enabled', articleLimitEnabled ? '1' : '0');
 
           const cfgMaxKb = Number(cfg.maxArticleSizeKb);
           maxArticleSizeKb = (!isNaN(cfgMaxKb) && cfgMaxKb >= 50 && cfgMaxKb <= 980) ? Math.round(cfgMaxKb) : 750;
           localStorage.setItem('tgtype_max_article_kb', String(maxArticleSizeKb));
-
 
           const cfgLockMins = Number(cfg.loginLockMinutes);
           if (!isNaN(cfgLockMins) && cfgLockMins >= 1) {
@@ -8019,17 +8081,26 @@
                 <span class="tg-switch-slider"></span>
               </label>
             </div>
-            <div class="panel-dual-cell">
-              <div>
+                       <div class="panel-dual-cell" style="align-items: flex-start;">
+              <div style="min-width:0;">
                 <div class="panel-toggle-title">Макс. размер статьи (КБ)</div>
-                <div class="panel-toggle-desc">Лимит веса статьи для пользователей (до 980 КБ)</div>
+                <div class="panel-toggle-desc">Лимит веса статьи (до 980 КБ)</div>
+                <div style="margin-top:8px;">
+                  <label class="tg-switch">
+                    <input type="checkbox" id="toggleArticleLimit" checked>
+                    <span class="tg-switch-slider"></span>
+                  </label>
+                </div>
               </div>
-              <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                <input type="number" id="maxArticleKbInput" min="50" max="980" step="10" value="750" style="width:62px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
-                <button type="button" id="saveMaxArticleKbBtn" class="panel-online-btn">ОК</button>
-                <button type="button" id="resetMaxArticleKbBtn" class="panel-online-btn" title="Вернуть по умолчанию: 750 КБ">Сброс</button>
+              <div id="maxArticleLimitControls" style="display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0; transition: opacity 0.2s ease;">
+                <input type="number" id="maxArticleKbInput" min="50" max="980" step="10" value="750" style="width:66px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                <div style="display:flex; align-items:center; gap:5px;">
+                  <button type="button" id="saveMaxArticleKbBtn" class="panel-online-btn">ОК</button>
+                  <button type="button" id="resetMaxArticleKbBtn" class="panel-online-btn" title="Вернуть по умолчанию: вкл., 750 КБ">Сброс</button>
+                </div>
               </div>
             </div>
+
           </div>
 
         </div>
@@ -8225,7 +8296,9 @@
       const imgMaxWidthInput = wrap.querySelector('#imgMaxWidthInput');
       const saveImgCompressBtn = wrap.querySelector('#saveImgCompressBtn');
       const resetImgCompressBtn = wrap.querySelector('#resetImgCompressBtn');
-      const toggleDevMode = wrap.querySelector('#toggleDevMode');
+            const toggleDevMode = wrap.querySelector('#toggleDevMode');
+      const toggleArticleLimit = wrap.querySelector('#toggleArticleLimit');
+      const maxArticleLimitControls = wrap.querySelector('#maxArticleLimitControls');
       const maxArticleKbInput = wrap.querySelector('#maxArticleKbInput');
       const saveMaxArticleKbBtn = wrap.querySelector('#saveMaxArticleKbBtn');
       const resetMaxArticleKbBtn = wrap.querySelector('#resetMaxArticleKbBtn');
@@ -8999,10 +9072,19 @@
           const curCfgMins = Number(liveState.cfg.loginLockMinutes);
           loginLockMinsInput.value = (!isNaN(curCfgMins) && curCfgMins >= 1) ? String(Math.round(curCfgMins)) : '5';
         }
+               const curArticleLimitOn = liveState.cfg.articleLimitEnabled !== false;
+        if (toggleArticleLimit && !toggleArticleLimit.disabled) {
+          toggleArticleLimit.checked = curArticleLimitOn;
+        }
+        if (maxArticleLimitControls) {
+          maxArticleLimitControls.style.opacity = curArticleLimitOn ? '1' : '0.45';
+          maxArticleLimitControls.style.pointerEvents = curArticleLimitOn ? 'auto' : 'none';
+        }
         if (maxArticleKbInput && document.activeElement !== maxArticleKbInput && !saveMaxArticleKbBtn.disabled) {
           const curMaxKb = Number(liveState.cfg.maxArticleSizeKb);
           maxArticleKbInput.value = (!isNaN(curMaxKb) && curMaxKb >= 50 && curMaxKb <= 980) ? String(Math.round(curMaxKb)) : '750';
         }
+
 
 
 
@@ -9885,19 +9967,43 @@
           applyMaxArticleKbSave();
         }
       });
+      toggleArticleLimit.addEventListener('change', async () => {
+        const val = toggleArticleLimit.checked;
+        toggleArticleLimit.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            articleLimitEnabled: val
+          }, { merge: true });
+          articleLimitEnabled = val;
+          localStorage.setItem('tgtype_article_limit_enabled', val ? '1' : '0');
+          const adminActor = getLoginName(currentUser);
+          const msg = val ? 'Включён лимит размера статьи' : 'Отключён лимит размера статьи';
+          writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+          showToast(val ? 'Лимит размера статьи включён' : 'Лимит размера статьи отключён');
+        } catch (err) {
+          toggleArticleLimit.checked = !val;
+          alert('Ошибка сохранения настройки: ' + err.message);
+        } finally {
+          toggleArticleLimit.disabled = false;
+        }
+      });
 
       resetMaxArticleKbBtn.addEventListener('click', async () => {
         resetMaxArticleKbBtn.disabled = true;
         try {
           await db.collection('settings').doc('global').set({
+            articleLimitEnabled: true,
             maxArticleSizeKb: 750
           }, { merge: true });
+          articleLimitEnabled = true;
           maxArticleSizeKb = 750;
+          localStorage.setItem('tgtype_article_limit_enabled', '1');
           localStorage.setItem('tgtype_max_article_kb', '750');
+          toggleArticleLimit.checked = true;
           maxArticleKbInput.value = '750';
           const adminActor = getLoginName(currentUser);
-          writeSiteLog(adminActor ? `${adminActor}: Сброс лимита размера статьи (750 КБ)` : 'Сброс лимита размера статьи (750 КБ)');
-          showToast('Возвращён лимит по умолчанию: 750 КБ');
+          writeSiteLog(adminActor ? `${adminActor}: Сброс лимита размера статьи (вкл., 750 КБ)` : 'Сброс лимита размера статьи (вкл., 750 КБ)');
+          showToast('Возвращены настройки по умолчанию: вкл., 750 КБ');
         } catch (err) {
           alert('Ошибка сброса: ' + err.message);
         } finally {
@@ -10388,10 +10494,9 @@
                 `Точно удалить статью <b>«${escapeHtml(cleanTitle)}»</b> (/${escapeHtml(post.id)})? Это действие необратимо.`,
                 'Удалить',
                 {
-                  countdown: 0,
-                                      onConfirm: async () => {
-                    await db.collection('articles').doc(post.id).delete();
-                    await db.collection('articles_meta').doc(post.id).delete().catch(() => {});
+                                   countdown: 0,
+                  onConfirm: async () => {
+                    await deleteArticleWithChunks(post.id);
                     const actor = getLoginName(currentUser);
                     await writeSiteLog(actor ? `${actor}: Удалена статья (/${post.id})` : `Удалена статья (/${post.id})`);
                   }
@@ -10522,13 +10627,13 @@
               return;
             }
           }
-
+          const fullStoryHtml = await hydrateChunkedStory(slug, data);
           lockedPrivateArticle = false;
           metaInfoEl.style.display = '';
           toolbarRow.style.display = '';
           storyEl.style.display = '';
           titleEl.innerHTML = sanitizePastedHtml(data.title || '');
-          storyEl.innerHTML = sanitizePastedHtml(data.story || '');
+          storyEl.innerHTML = sanitizePastedHtml(fullStoryHtml);
           refreshAllCodeBlocks(true);
 
           syncCodeEditableState();
@@ -10879,16 +10984,15 @@ const titleText = titleEl.innerText.trim();
         titleErrorTimer = setTimeout(clearTitleError, 3000);
         return;
       }
-
       clearTitleError();
+      const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyEl.innerHTML).length;
+      if (articleLimitEnabled && !isAdmin(currentUser) && rawPayloadSize > maxArticleSizeKb * 1024) {
+        setStatus(`Статья слишком большая (максимум ${maxArticleSizeKb} КБ). Уменьшите размер или количество картинок.`, 'error');
+        return;
+      }
       if (!isAdmin(currentUser)) {
-        const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyEl.innerHTML).length;
-        if (rawPayloadSize > maxArticleSizeKb * 1024) {
-          setStatus(`Статья слишком большая (максимум ${maxArticleSizeKb} КБ). Уменьшите размер или количество картинок.`, 'error');
-          return;
-        }
-
         if (!currentSlug) {
+
           let hourPosts = [];
           try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
           const hourAgo = Date.now() - ONE_HOUR;
@@ -10967,9 +11071,19 @@ const titleText = titleEl.innerText.trim();
           payload.createdAt = now;
           currentArticleOwner = currentUser.uid;
         }
-                              const isBrandNewPost = !currentSlug;
+               const isBrandNewPost = !currentSlug;
         const approxBytes = new TextEncoder().encode(String(payload.title || '') + String(payload.story || '')).length + 256;
         const imgMatchesCount = (String(payload.story || '').match(/<img\b/gi) || []).length;
+
+        const fullStoryStr = String(payload.story || '');
+        const storyChunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
+        const isChunked = storyChunks.length > 1;
+        if (isChunked) {
+          payload.story = '';
+          payload.chunksCount = storyChunks.length;
+        } else {
+          payload.chunksCount = 0;
+        }
 
         const metaPayload = {
           title: payload.title,
@@ -10986,10 +11100,25 @@ const titleText = titleEl.innerText.trim();
         if (payload.createdAt) metaPayload.createdAt = payload.createdAt;
         if (isBrandNewPost) metaPayload.views = 0;
 
+        const articleRef = db.collection('articles').doc(targetSlug);
+        const existingChunksSnap = await articleRef.collection('chunks').get().catch(() => null);
+        if (existingChunksSnap && !existingChunksSnap.empty) {
+          await Promise.all(existingChunksSnap.docs.map(d => d.ref.delete().catch(() => {})));
+        }
+        if (isChunked) {
+          for (let i = 0; i < storyChunks.length; i++) {
+            await articleRef.collection('chunks').doc(String(i)).set({
+              idx: i,
+              part: storyChunks[i]
+            });
+          }
+        }
+
         await Promise.all([
-          db.collection('articles').doc(targetSlug).set(payload, { merge: true }),
+          articleRef.set(payload, { merge: true }),
           db.collection('articles_meta').doc(targetSlug).set(metaPayload, { merge: true }).catch(() => {})
         ]);
+
         const actor = getLoginName(currentUser);
 
                if (isBrandNewPost) {
