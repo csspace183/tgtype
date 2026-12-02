@@ -4967,9 +4967,23 @@
             const fallbackThumb = thumbsList[thumbIdx++] || m.slice(5, -1);
             return `data-clip-ref="__TG_CLIP_IMG_${clipId}_${idx}__" src="${fallbackThumb}"`;
           });
-          window.__tgClipImages[clipId] = imgsList;
+                   window.__tgClipImages[clipId] = imgsList;
           saveClipImagesToIdb(clipId, imgsList);
+          if (!imgCompressEnabled && db) {
+            imgsList.forEach((fullDataUrl, idx) => {
+              const parts = splitStringByUtf8Bytes(fullDataUrl, 720000);
+              db.collection('clip_buffers').doc(`${clipId}_${idx}`).set({
+                partsCount: parts.length,
+                at: Date.now()
+              }).then(() => {
+                parts.forEach((p, pi) => {
+                  db.collection('clip_buffers').doc(`${clipId}_${idx}_${pi}`).set({ part: p }).catch(() => {});
+                });
+              }).catch(() => {});
+            });
+          }
         }
+
         e.clipboardData.setData('text/html', htmlOut);
         e.clipboardData.setData('text/plain', plainOut);
       }
@@ -6842,12 +6856,28 @@
         const clipIdsInPaste = Array.from(new Set(
           Array.from(html.matchAll(/__TG_CLIP_IMG_([^_"']+)_\d+__/g)).map(m => m[1])
         ));
-        if (clipIdsInPaste.length > 0) {
+               if (clipIdsInPaste.length > 0) {
           await Promise.all(clipIdsInPaste.map(async cid => {
-            const imgs = await loadClipImagesFromIdb(cid);
+            let imgs = await loadClipImagesFromIdb(cid);
+            if (!Array.isArray(imgs) && !imgCompressEnabled && db) {
+              const loadedRemote = [];
+              for (let idx = 0; idx < 30; idx++) {
+                const metaSnap = await db.collection('clip_buffers').doc(`${cid}_${idx}`).get().catch(() => null);
+                if (!metaSnap || !metaSnap.exists) break;
+                const pCount = Number(metaSnap.data().partsCount || 0);
+                const partDocs = await Promise.all(Array.from({ length: pCount }, (_, pi) =>
+                  db.collection('clip_buffers').doc(`${cid}_${idx}_${pi}`).get().catch(() => null)
+                ));
+                loadedRemote.push(partDocs.map(d => (d && d.exists ? d.data().part : '')).join(''));
+                metaSnap.ref.delete().catch(() => {});
+                partDocs.forEach(d => d && d.exists && d.ref.delete().catch(() => {}));
+              }
+              if (loadedRemote.length > 0) imgs = loadedRemote;
+            }
             if (Array.isArray(imgs)) window.__tgClipImages[cid] = imgs;
           }));
         }
+
         const cleanHtml = sanitizePastedHtml(html);
 
         if (cleanHtml.trim()) {
