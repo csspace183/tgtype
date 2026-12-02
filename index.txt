@@ -11175,12 +11175,27 @@
           if (checks[1]) checks[1].textContent = isPrivate ? '✓' : '';
         }
                 updateBlogHeaderUI();
-
         const blogTodayStart = new Date();
         blogTodayStart.setHours(0, 0, 0, 0);
         const blogTodayStartTs = blogTodayStart.getTime();
+        const BLOG_PAGE_STEP = 50;
+        let blogVisibleLimit = BLOG_PAGE_STEP;
 
-        function renderList(filterText = '') {
+        const loadMoreWrap = document.createElement('div');
+        loadMoreWrap.style.cssText = 'display:none; justify-content:center; margin-top:16px;';
+        const loadMoreBtn = document.createElement('button');
+        loadMoreBtn.type = 'button';
+        loadMoreBtn.className = 'mini-btn';
+        loadMoreBtn.style.cssText = 'padding:8px 18px; font-size:13px; font-weight:600;';
+        loadMoreBtn.addEventListener('click', () => {
+          blogVisibleLimit += BLOG_PAGE_STEP;
+          renderList(searchInput.value, true);
+        });
+        loadMoreWrap.appendChild(loadMoreBtn);
+
+        function renderList(filterText = '', keepLimit = false) {
+          if (!keepLimit) blogVisibleLimit = BLOG_PAGE_STEP;
+
           ul.innerHTML = '';
           const q = filterText.toLowerCase().trim();
           let count = 0;
@@ -11213,9 +11228,10 @@
             if (q && !cleanTitle.toLowerCase().includes(q) && !post.id.toLowerCase().includes(q) && !(adminMode && ownerName.toLowerCase().includes(q))) {
               return;
             }
-
             count++;
+            if (count > blogVisibleLimit) return;
             const dateStr = formatRuDate(post.updatedAt);
+
             const fullUrl = `${window.location.origin}/${post.id}`;
             const isOwnerBanned = adminMode && post.ownerUid && bannedUidSet.has(post.ownerUid);
             const authorHtml = isOwnerBanned
@@ -11577,23 +11593,33 @@
 
             ul.appendChild(li);
           });
+                    const shownCount = Math.min(count, blogVisibleLimit);
+          const remainingCount = Math.max(0, count - shownCount);
+          if (remainingCount > 0) {
+            const nextBatch = Math.min(BLOG_PAGE_STEP, remainingCount);
+            loadMoreBtn.textContent = `Показать ещё (+${nextBatch})`;
+            loadMoreWrap.style.display = 'flex';
+          } else {
+            loadMoreWrap.style.display = 'none';
+          }
+
           if (onlyTodayFilter) {
             statusEl.className = 'status';
-            statusEl.innerHTML = `Показано статей за сегодня: <b>${count}</b> (из ${posts.length}) • <button type="button" id="resetTodayFilterBtn" class="mini-btn" style="padding:2px 9px; font-size:11.5px; margin-left:4px;">Показать все</button>`;
-                                 statusEl.querySelector('#resetTodayFilterBtn')?.addEventListener('click', () => {
+            statusEl.innerHTML = `Показано статей за сегодня: <b>${shownCount}</b> (из ${count}) • <button type="button" id="resetTodayFilterBtn" class="mini-btn" style="padding:2px 9px; font-size:11.5px; margin-left:4px;">Показать все</button>`;
+            statusEl.querySelector('#resetTodayFilterBtn')?.addEventListener('click', () => {
               onlyTodayFilter = false;
               window.history.replaceState({}, '', '/blog');
               updateBlogHeaderUI();
               renderList(searchInput.value);
             });
-
           } else {
-            setStatus(`Показано статей: ${count} из ${posts.length}`);
+            setStatus(`Показано статей: ${shownCount} из ${count}`);
           }
         }
 
         searchInput.addEventListener('input', () => renderList(searchInput.value));
-        storyEl.after(searchInput, ul);
+        storyEl.after(searchInput, ul, loadMoreWrap);
+
         renderList();
       } catch (e) {
         setStatus('Ошибка загрузки списка: ' + e.message, 'error');
