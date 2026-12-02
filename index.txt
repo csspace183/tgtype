@@ -7774,12 +7774,26 @@
         const startOfToday = new Date();
         startOfToday.setHours(0, 0, 0, 0);
         const todayKey = `${startOfToday.getFullYear()}-${String(startOfToday.getMonth() + 1).padStart(2, '0')}-${String(startOfToday.getDate()).padStart(2, '0')}`;
-               let visitorId = localStorage.getItem('tgtype_vid');
+                       let visitorId = localStorage.getItem('tgtype_vid');
         if (!visitorId) {
           visitorId = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
           localStorage.setItem('tgtype_vid', visitorId);
         }
+        const getActiveVisitStartTs = () => {
+          const nowTs = Date.now();
+          const savedDay = localStorage.getItem('tgtype_visit_day');
+          let startedAt = Number(localStorage.getItem('tgtype_visit_start') || 0);
+          const lastPingAt = Number(localStorage.getItem('tgtype_visit_last_ping') || 0);
+          if (savedDay !== todayKey || !startedAt || (lastPingAt > 0 && nowTs - lastPingAt > 4 * 60 * 1000)) {
+            startedAt = nowTs;
+            localStorage.setItem('tgtype_visit_day', todayKey);
+            localStorage.setItem('tgtype_visit_start', String(startedAt));
+          }
+          localStorage.setItem('tgtype_visit_last_ping', String(nowTs));
+          return startedAt;
+        };
         window.triggerPresenceUpdate = () => { if (typeof pingPresence === 'function') pingPresence(); };
+
         const pingPresence = async () => {
 
           if (!db) return;
@@ -7810,9 +7824,11 @@
             ? (activeAttemptLogin ? ` (${authLabelBase}: ${activeAttemptLogin})` : ` (${authLabelBase})`)
             : '';
           const hasAuthAttemptError = isAuthModalOpen && Boolean(window.lastAuthAttemptFailed);
-          const presencePatch = {
+                    const presencePatch = {
+            visitStartedAt: getActiveVisitStartTs(),
             lastSeen: Date.now(),
             day: todayKey,
+
             uid: uUid,
             user: uLogin || 'Гость',
             lastBannedAccount: rememberedPrev,
@@ -9623,11 +9639,31 @@
               if (extraTag && !list.includes(extraTag)) list.push(extraTag);
               return list;
             };
-            const isNowOnline = Boolean(u.lastSeen && (now - u.lastSeen) <= 3.5 * 60 * 1000);
+                      const isNowOnline = Boolean(u.lastSeen && (now - u.lastSeen) <= 3.5 * 60 * 1000);
+            const vStart = Number(u.visitStartedAt) || 0;
+            const vEnd = isNowOnline ? now : (Number(u.lastSeen) || 0);
+            let durLabel = '';
+            if (vStart > 0 && vEnd >= vStart) {
+              const totalSec = Math.floor((vEnd - vStart) / 1000);
+              if (totalSec < 60) {
+                durLabel = '< 1 мин.';
+              } else {
+                const mins = Math.floor(totalSec / 60);
+                if (mins < 60) {
+                  durLabel = `${mins} мин.`;
+                } else {
+                  const hrs = Math.floor(mins / 60);
+                  const remM = mins % 60;
+                  durLabel = remM > 0 ? `${hrs} ч. ${remM} мин.` : `${hrs} ч.`;
+                }
+              }
+            }
+            const durSubHtml = durLabel
+              ? `<div style="font-size:10.5px; color:var(--muted); font-weight:400; margin-top:1px;">${isNowOnline ? `на сайте ${durLabel}` : `был ${durLabel}`}</div>`
+              : '';
             const lastActHtml = isNowOnline
-              ? `<span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>`
-              : formatRuDate(u.lastSeen);
-
+              ? `<div><span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>${durSubHtml}</div>`
+              : `<div>${formatRuDate(u.lastSeen)}${durSubHtml}</div>`;
             tr.innerHTML = `
               <td><span class="${isOnlineUserBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(u.user || 'Гость')}</b></span>${prevBannedSuffixHtml}</td>
               <td title="${rawPath}">
