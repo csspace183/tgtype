@@ -12655,20 +12655,24 @@ const titleText = titleEl.innerText.trim();
         if (payload.ownerLogin) metaPayload.ownerLogin = payload.ownerLogin;
         if (payload.createdAt) metaPayload.createdAt = payload.createdAt;
         if (isBrandNewPost) metaPayload.views = 0;
+        const savedStoryHtmlSnapshot = fullStoryStr;
         const articleRef = db.collection('articles').doc(targetSlug);
-        await Promise.all([
-          articleRef.set(payload, { merge: true }),
-          db.collection('articles_meta').doc(targetSlug).set(metaPayload, { merge: true }).catch(() => {})
-        ]);
+        await articleRef.set(payload, { merge: true });
+        currentArticleUpdatedAt = now;
 
         const existingChunksSnap = await articleRef.collection('chunks').get().catch(() => null);
         if (existingChunksSnap && !existingChunksSnap.empty) {
           await Promise.all(existingChunksSnap.docs.map(d => d.ref.delete().catch(() => {})));
         }
         if (isChunked) {
-          await Promise.all(storyChunks.map((part, i) =>
-            articleRef.collection('chunks').doc(String(i)).set({ idx: i, part })
-          ));
+          for (let i = 0; i < storyChunks.length; i++) {
+            await articleRef.collection('chunks').doc(String(i)).set({ idx: i, part: storyChunks[i] });
+          }
+        }
+        db.collection('articles_meta').doc(targetSlug).set(metaPayload, { merge: true }).catch(() => {});
+        if (!storyEl.innerHTML.trim() && savedStoryHtmlSnapshot.trim()) {
+          storyEl.innerHTML = savedStoryHtmlSnapshot;
+          refreshAllCodeBlocks(true);
         }
 
         const actor = getLoginName(currentUser);
