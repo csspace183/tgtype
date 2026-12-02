@@ -3926,25 +3926,33 @@
         try { handleIncomingLiveEdit(JSON.parse(e.newValue)); } catch (err) {}
       }
     });
-
     // Автосохранение и восстановление черновика для новой записи на /
+    let draftSaveTimer = null;
     function saveDraftToLocal() {
-      broadcastLiveEdit();
-      if (currentSlug || isViewMode) return;
-      const hasTitle = titleEl.innerText.trim().length > 0;
-      const hasStory = storyEl.innerText.trim().length > 0 || storyEl.querySelector('img, iframe, .tg-code-block');
-      if (!hasTitle && !hasStory) {
-        localStorage.removeItem(DRAFT_KEY);
-        return;
-      }
-      try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify({
-          title: titleEl.innerHTML,
-          story: storyEl.innerHTML,
-          at: Date.now()
-        }));
-      } catch (e) {}
+      if (draftSaveTimer) clearTimeout(draftSaveTimer);
+      draftSaveTimer = setTimeout(() => {
+        draftSaveTimer = null;
+        const titleHtml = titleEl.innerHTML;
+        const storyHtml = storyEl.innerHTML;
+        if (titleHtml.length + storyHtml.length > 450000) return;
+        broadcastLiveEdit();
+        if (currentSlug || isViewMode) return;
+        const hasTitle = titleEl.innerText.trim().length > 0;
+        const hasStory = storyEl.innerText.trim().length > 0 || storyEl.querySelector('img, iframe, .tg-code-block');
+        if (!hasTitle && !hasStory) {
+          localStorage.removeItem(DRAFT_KEY);
+          return;
+        }
+        try {
+          localStorage.setItem(DRAFT_KEY, JSON.stringify({
+            title: titleHtml,
+            story: storyHtml,
+            at: Date.now()
+          }));
+        } catch (e) {}
+      }, 300);
     }
+
     function clearDraftFromLocal() {
       localStorage.removeItem(DRAFT_KEY);
     }
@@ -6400,9 +6408,16 @@
       updatePublishState();
       saveDraftToLocal();
     });
-         function sanitizePastedHtml(rawHtml) {
-      const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+                 function sanitizePastedHtml(rawHtml) {
+      const imgDataPlaceholders = [];
+      const lightHtml = String(rawHtml || '').replace(/src=(["'])(data:image\/[^"']{2048,})\1/gi, (_, q, dataUrl) => {
+        const idx = imgDataPlaceholders.length;
+        imgDataPlaceholders.push(dataUrl);
+        return `src=${q}__TG_IMG_SLOT_${idx}__${q}`;
+      });
+      const doc = new DOMParser().parseFromString(lightHtml, 'text/html');
       const allowedTags = new Set([
+
         'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL',
         'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'A', 'SPAN', 'DIV', 'FONT', 'IMG'
       ]);
@@ -6565,12 +6580,15 @@
           return safeBlock;
 
         }
-
         if (tag === 'IMG') {
-          const src = node.getAttribute('src') || '';
-          if (/^(data:image\/|https?:\/\/)/i.test(src.trim())) {
+          let src = (node.getAttribute('src') || '').trim();
+          const slotMatch = src.match(/^__TG_IMG_SLOT_(\d+)__$/);
+          if (slotMatch) {
+            src = imgDataPlaceholders[Number(slotMatch[1])] || '';
+          }
+          if (/^(data:image\/|https?:\/\/)/i.test(src)) {
             const img = document.createElement('img');
-            img.src = src.trim();
+            img.src = src;
             return img;
           }
           return null;
