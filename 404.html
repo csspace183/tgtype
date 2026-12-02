@@ -6479,9 +6479,10 @@
         lightboxOverlay.classList.add('open');
         return;
       }
-      // Быстрый вход в режим редактирования по 1 клику в текст своей статьи
-      if (isViewMode && currentSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
+            // Быстрый вход в режим редактирования по 1 клику в текст своей статьи
+      if (isViewMode && currentSlug && pathSlug !== 'blog' && pathSlug !== 'panel') {
         const canEditHere = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
+
         const selCheck = window.getSelection();
         const isJustClick = !selCheck || selCheck.isCollapsed;
         const isInteractiveTarget = e.target.closest('a, button, iframe, .tg-code-head, .tg-code-foot, .tg-ymusic-embed');
@@ -6760,10 +6761,13 @@
         }
       }
     });
+              let storySnapshotTimer = null;
         storyEl.addEventListener('input', e => {
-      if (e.isTrusted && storyUndoStack.length) {
-        storyUndoStack.length = 0;
-        storyRedoStack.length = 0;
+      if (e.isTrusted) {
+        clearTimeout(storySnapshotTimer);
+        storySnapshotTimer = setTimeout(() => {
+          pushStoryUndoState();
+        }, 450);
       }
       const tagEdit = e.target.closest('.tg-code-tag');
 
@@ -7219,15 +7223,21 @@
             const tmpWrap = document.createElement('div');
             tmpWrap.innerHTML = cleanHtml;
             const hasBlockItem = Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol'));
+                        const hasBlockItem = Boolean(tmpWrap.querySelector('h3, p, div, .tg-code-block, .tg-ymusic-embed, blockquote, ul, ol'));
             if (hasBlockItem) {
               const ancEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
-              const inlineOrHeading = ancEl?.closest('h3, b, strong, i, em, u, s, span, font');
+              const inlineOrHeading = ancEl && ancEl !== storyEl ? ancEl.closest('h3, b, strong, i, em, u, s, span, font') : null;
               if (inlineOrHeading && storyEl.contains(inlineOrHeading)) {
                 let topWrap = inlineOrHeading;
                 while (topWrap.parentElement && topWrap.parentElement !== storyEl) {
                   topWrap = topWrap.parentElement;
                 }
-                range.setStartAfter(topWrap);
+                const atStartOfHeading = range.startOffset === 0 && (range.startContainer === topWrap || range.startContainer === topWrap.firstChild);
+                if (atStartOfHeading) {
+                  range.setStartBefore(topWrap);
+                } else {
+                  range.setStartAfter(topWrap);
+                }
                 range.collapse(true);
               }
             }
