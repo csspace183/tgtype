@@ -4262,12 +4262,13 @@
         actionBtn.disabled = false;
         return;
       }
-      if (activeImgbbUploadsCount > 0) {
+            if ((window.__activeImgbbUploads || 0) > 0) {
         actionBtn.disabled = true;
         actionBtn.classList.add('is-saving');
         setActionBtnText('ЗАГРУЗКА ФОТО...');
         return;
       }
+
       if (actionBtn.classList.contains('is-saving') && actionBtn.querySelector('.btn-label')?.textContent === 'ЗАГРУЗКА ФОТО...') {
         actionBtn.classList.remove('is-saving');
         setActionBtnText('ОПУБЛИКОВАТЬ');
@@ -7642,12 +7643,12 @@
     function scheduleImgbbUploadForElement(imgEl) {
       if (!imgEl || !imgbbApiKey || !imgbbUploadEnabled || !imgEl.src || !imgEl.src.startsWith('data:image/')) return null;
       if (pendingImgbbUploads.has(imgEl)) return pendingImgbbUploads.get(imgEl);
-      const rawSrc = imgEl.src;
-      activeImgbbUploadsCount++;
+            const rawSrc = imgEl.src;
+      window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
       updatePublishState();
       const task = uploadDataUrlToImgbb(rawSrc, 5000).then(cdnUrl => {
         pendingImgbbUploads.delete(imgEl);
-        activeImgbbUploadsCount = Math.max(0, activeImgbbUploadsCount - 1);
+        window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
         if (cdnUrl && imgEl.isConnected && imgEl.src === rawSrc) {
           imgEl.src = cdnUrl;
           delete imgEl.dataset.clipThumb;
@@ -7657,10 +7658,11 @@
         return cdnUrl;
       }).catch(() => {
         pendingImgbbUploads.delete(imgEl);
-        activeImgbbUploadsCount = Math.max(0, activeImgbbUploadsCount - 1);
+        window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
         updatePublishState();
         return null;
       });
+
       pendingImgbbUploads.set(imgEl, task);
       return task;
     }
@@ -12977,9 +12979,10 @@ const titleText = titleEl.innerText.trim();
             if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы' || e.code === 'KeyS')) {
         if (!isViewMode && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
           e.preventDefault();
-          if (!actionBtn.disabled && activeImgbbUploadsCount === 0) {
+                    if (!actionBtn.disabled && !(window.__activeImgbbUploads > 0)) {
             actionBtn.click();
           }
+
         }
       }
 
