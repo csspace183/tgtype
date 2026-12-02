@@ -11930,14 +11930,12 @@
         try {
           const freshSnap = await db.collection('articles').doc(currentSlug).get();
           if (freshSnap.exists && !isViewMode && !hasUnsavedChanges()) {
-            const fresh = freshSnap.data();
-                       const freshTs = Number(fresh.updatedAt) || 0;
-                    if (freshTs <= currentArticleUpdatedAt) return;
-        const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
-        isApplyingRemoteLiveEdit = true;
-        titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
-        storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
-
+                        const fresh = freshSnap.data();
+            const freshTs = Number(fresh.updatedAt) || 0;
+            if (freshTs > currentArticleUpdatedAt) {
+              const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
+              titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
+              storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
               refreshAllCodeBlocks(false);
 
               syncCodeEditableState();
@@ -12216,11 +12214,13 @@ const titleText = titleEl.innerText.trim();
         const snap = await db.collection('articles').doc(currentSlug).get();
         if (!snap.exists) return;
         const fresh = snap.data();
-        const freshTs = Number(fresh.updatedAt) || 0;
+                const freshTs = Number(fresh.updatedAt) || 0;
         if (freshTs <= currentArticleUpdatedAt) return;
+        const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
         isApplyingRemoteLiveEdit = true;
         titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
-        storyEl.innerHTML = sanitizePastedHtml(fresh.story || '');
+        storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
+
         refreshAllCodeBlocks(isViewMode);
         wrapStandaloneImagesInEditor();
         syncCodeEditableState();
