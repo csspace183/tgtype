@@ -8247,12 +8247,25 @@
                    const login = getLoginName(user);
           const adminFlag = Boolean(user && isAdmin(user));
           document.body.classList.toggle('is-admin-user', adminFlag);
-                    if (user && db) {
-            db.collection('settings').doc('global').get().then(gSnap => {
+                              if (user && db) {
+            db.collection('settings').doc('global').get().then(async gSnap => {
               const gData = gSnap.exists ? (gSnap.data() || {}) : {};
-              if (gData.imgbbApiKey !== undefined) {
+              if (gData.imgbbApiKey) {
                 imgbbApiKey = String(gData.imgbbApiKey || '').trim();
                 localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+              } else if (adminFlag) {
+                try {
+                  const privSnap = await db.collection('user_private').doc(user.uid).get();
+                  const pKey = privSnap.exists ? String(privSnap.data()?.imgbbApiKey || '').trim() : '';
+                  if (pKey) {
+                    imgbbApiKey = pKey;
+                    localStorage.setItem('tgtype_imgbb_api_key', pKey);
+                    await db.collection('settings').doc('global').set({
+                      imgbbApiKey: pKey,
+                      imgbbUploadEnabled: imgbbUploadEnabled
+                    }, { merge: true });
+                  }
+                } catch (e) {}
               }
               if (gData.imgbbUploadEnabled !== undefined) {
                 imgbbUploadEnabled = gData.imgbbUploadEnabled !== false;
@@ -8262,6 +8275,7 @@
               if (keyInp && document.activeElement !== keyInp) keyInp.value = imgbbApiKey;
             }).catch(() => {});
           } else {
+
             imgbbApiKey = '';
             localStorage.removeItem('tgtype_imgbb_api_key');
           }
