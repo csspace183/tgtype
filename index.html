@@ -4879,11 +4879,35 @@
         e.clipboardData.setData('text/plain', wrap.innerText);
       }
     });
-       window.addEventListener('keydown', e => {
+              window.addEventListener('keydown', e => {
       if (isViewMode) return;
       if (e.target && e.target.closest && e.target.closest('code, .tg-code-lang, .tg-code-tag, input, textarea, .modal-bg')) return;
+
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        const selAll = window.getSelection();
+        if (selAll && selAll.rangeCount && !selAll.isCollapsed && storyEl.contains(selAll.anchorNode)) {
+          const rAll = selAll.getRangeAt(0);
+          const allBlocks = storyEl.querySelectorAll('.tg-code-block, .tg-img-block, .tg-ymusic-embed');
+          const coversAllBlocks = allBlocks.length > 0 && Array.from(allBlocks).every(b => {
+            try { return rAll.intersectsNode(b); } catch (err) { return false; }
+          });
+          const coversAllText = rAll.toString().replace(/\s+/g, '') === storyEl.innerText.replace(/\s+/g, '');
+          if (coversAllBlocks && coversAllText) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            pushStoryUndoState();
+            storyEl.innerHTML = '';
+            storyEl.focus();
+            updatePublishState();
+            saveDraftToLocal();
+            return;
+          }
+        }
+      }
+
       const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block'));
       if (selectedBlocks.length > 0 && (e.key === 'Backspace' || e.key === 'Delete')) {
+
         e.preventDefault();
         e.stopImmediatePropagation();
         const firstB = selectedBlocks.at(0);
