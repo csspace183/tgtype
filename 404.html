@@ -7593,20 +7593,23 @@
             let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
       let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
-    let imgbbApiKey = (localStorage.getItem('tgtype_imgbb_api_key') || '').trim();
+       let imgbbApiKey = (localStorage.getItem('tgtype_imgbb_api_key') || '').trim();
+    let imgbbUploadEnabled = localStorage.getItem('tgtype_imgbb_enabled') !== '0';
     const pendingImgbbUploads = new WeakMap();
 
     async function uploadDataUrlToImgbb(dataUrl) {
+      if (!imgbbUploadEnabled) return null;
       const key = (imgbbApiKey || '').trim();
       if (!key || !dataUrl || !dataUrl.startsWith('data:image/')) return null;
       const commaIdx = dataUrl.indexOf(',');
       if (commaIdx === -1) return null;
       const base64Body = dataUrl.slice(commaIdx + 1);
       try {
-              const fd = new FormData();
+        const fd = new FormData();
         fd.append('key', key);
         fd.append('image', base64Body);
-        const imgbbEndpoint = ['https:', '', '://imgbb.com', '1', 'upload'].join('/');
+        const imgbbHost = ['api', 'imgbb', 'com'].join('.');
+        const imgbbEndpoint = ['https:', '', imgbbHost, '1', 'upload'].join('/');
         const res = await fetch(imgbbEndpoint, {
           method: 'POST',
           body: fd
@@ -7969,8 +7972,18 @@
           const cfgImgW = Number(cfg.imgCompressMaxWidth);
           imgCompressMaxWidth = (!isNaN(cfgImgW) && cfgImgW >= 200 && cfgImgW <= 4000) ? Math.round(cfgImgW) : 850;
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
-          imgbbApiKey = String(cfg.imgbbApiKey || '').trim();
-          localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+                    if (cfg.imgbbApiKey !== undefined && auth && auth.currentUser && isAdmin(auth.currentUser)) {
+            db.collection('user_private').doc(auth.currentUser.uid).set({
+              imgbbApiKey: String(cfg.imgbbApiKey || '').trim(),
+              imgbbUploadEnabled: cfg.imgbbUploadEnabled !== false
+            }, { merge: true }).catch(() => {});
+            db.collection('settings').doc('global').update({
+              imgbbApiKey: firebase.firestore.FieldValue.delete(),
+              imgbbUploadEnabled: firebase.firestore.FieldValue.delete()
+            }).catch(() => {});
+          }
+
+
 
           articleLimitEnabled = cfg.articleLimitEnabled !== false;
           localStorage.setItem('tgtype_article_limit_enabled', articleLimitEnabled ? '1' : '0');
@@ -8187,9 +8200,28 @@
 
                auth.onAuthStateChanged(user => {
           currentUser = user;
-          const login = getLoginName(user);
-                    const adminFlag = Boolean(user && isAdmin(user));
-                   document.body.classList.toggle('is-admin-user', adminFlag);
+                   const login = getLoginName(user);
+          const adminFlag = Boolean(user && isAdmin(user));
+          document.body.classList.toggle('is-admin-user', adminFlag);
+          if (adminFlag && user && db) {
+            db.collection('user_private').doc(user.uid).get().then(privSnap => {
+              const pData = privSnap.exists ? (privSnap.data() || {}) : {};
+              if (pData.imgbbApiKey !== undefined) {
+                imgbbApiKey = String(pData.imgbbApiKey || '').trim();
+                localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+              }
+              if (pData.imgbbUploadEnabled !== undefined) {
+                imgbbUploadEnabled = pData.imgbbUploadEnabled !== false;
+                localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
+              }
+              const keyInp = document.getElementById('imgbbApiKeyInput');
+              if (keyInp && document.activeElement !== keyInp) keyInp.value = imgbbApiKey;
+            }).catch(() => {});
+          } else {
+            imgbbApiKey = '';
+            localStorage.removeItem('tgtype_imgbb_api_key');
+          }
+
           updateSwitchAccButtonVisibility();
           applyPersonalSnowState();
 
@@ -9076,19 +9108,26 @@
               </div>
             </div>
           </div>
-          <div class="panel-dual-row">
-            <div class="panel-dual-cell" style="grid-column: 1 / -1;">
-              <div style="min-width:0;">
-                <div class="panel-toggle-title">ImgBB API ключ (внешнее хранение картинок)</div>
-                <div class="panel-toggle-desc">Если указан — фото грузятся на ImgBB по прямой ссылке (экономит 1 ГБ базы). Ключ: <a href="https://imgbb.com" target="_blank" style="color:var(--link); text-decoration:underline;">://imgbb.com ↗</a></div>
+                   <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-wrap:wrap;">
+              <div style="min-width:0; flex:1;">
+                <div class="panel-toggle-title">Хранилище картинок: <span id="imgStorageTargetBadge" style="color:#28a745;">ImgBB</span></div>
+                <div class="panel-toggle-desc">Тумблер вкл. — фото улетают в ImgBB (экономит 1 ГБ базы). Выкл. — сохраняются в Firebase.</div>
               </div>
-              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                <input type="password" id="imgbbApiKeyInput" placeholder="Вставьте API ключ..." style="width:190px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
-                <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
-                <button type="button" id="clearImgbbApiKeyBtn" class="panel-online-btn" title="Очистить ключ и вернуть сохранение в базу">Сброс</button>
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex-shrink:0;">
+                <label class="tg-switch" title="Вкл: ImgBB / Выкл: Firebase">
+                  <input type="checkbox" id="toggleImgbbStorage">
+                  <span class="tg-switch-slider"></span>
+                </label>
+                <div id="imgbbKeyControlsWrap" style="display:flex; align-items:center; gap:6px;">
+                  <input type="password" id="imgbbApiKeyInput" placeholder="Вставьте API ключ..." style="width:175px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                  <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
+                  <button type="button" id="clearImgbbApiKeyBtn" class="panel-online-btn" title="Очистить ключ">Сброс</button>
+                </div>
               </div>
             </div>
           </div>
+
 
         </div>
         <div class="panel-section">
@@ -9902,21 +9941,68 @@
       const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
                   const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
       const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
+           const toggleImgbbStorage = wrap.querySelector('#toggleImgbbStorage');
+      const imgStorageTargetBadge = wrap.querySelector('#imgStorageTargetBadge');
+      const imgbbKeyControlsWrap = wrap.querySelector('#imgbbKeyControlsWrap');
       const imgbbApiKeyInput = wrap.querySelector('#imgbbApiKeyInput');
       const saveImgbbApiKeyBtn = wrap.querySelector('#saveImgbbApiKeyBtn');
       const clearImgbbApiKeyBtn = wrap.querySelector('#clearImgbbApiKeyBtn');
       if (imgbbApiKeyInput) imgbbApiKeyInput.value = imgbbApiKey || '';
 
-      const applyImgbbKeySave = async (valToSave) => {
+      const syncImgbbToggleUI = () => {
+        const isImgbb = Boolean(imgbbUploadEnabled);
+        if (toggleImgbbStorage) toggleImgbbStorage.checked = isImgbb;
+        if (imgStorageTargetBadge) {
+          imgStorageTargetBadge.textContent = isImgbb ? 'ImgBB' : 'Firebase';
+          imgStorageTargetBadge.style.color = isImgbb ? '#28a745' : '#f5b014';
+        }
+        if (imgbbKeyControlsWrap) {
+          imgbbKeyControlsWrap.style.opacity = isImgbb ? '1' : '0.45';
+          imgbbKeyControlsWrap.style.pointerEvents = isImgbb ? 'auto' : 'none';
+        }
+      };
+      syncImgbbToggleUI();
+
+      if (toggleImgbbStorage) {
+        toggleImgbbStorage.addEventListener('change', async () => {
+          const nextVal = toggleImgbbStorage.checked;
+                    if (nextVal && !imgbbApiKey) {
+            toggleImgbbStorage.checked = false;
+            showToast('Сначала вставьте API-ключ ImgBB', true);
+            imgbbApiKeyInput?.focus();
+            return;
+          }
+          toggleImgbbStorage.disabled = true;
+          try {
+            await db.collection('user_private').doc(currentUser.uid).set({
+              imgbbUploadEnabled: nextVal
+            }, { merge: true });
+            imgbbUploadEnabled = nextVal;
+            localStorage.setItem('tgtype_imgbb_enabled', nextVal ? '1' : '0');
+            syncImgbbToggleUI();
+            const adminActor = getLoginName(currentUser);
+            const msg = nextVal ? 'Хранилище картинок переключено на ImgBB' : 'Хранилище картинок переключено на Firebase';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(nextVal ? 'Картинки грузятся в ImgBB' : 'Картинки грузятся в Firebase');
+          } catch (err) {
+            toggleImgbbStorage.checked = !nextVal;
+            alert('Ошибка переключения хранилища: ' + err.message);
+          } finally {
+            toggleImgbbStorage.disabled = false;
+          }
+        });
+      }
+            const applyImgbbKeySave = async (valToSave) => {
         const cleanKey = String(valToSave || '').trim();
         saveImgbbApiKeyBtn.disabled = true;
         clearImgbbApiKeyBtn.disabled = true;
         try {
-          await db.collection('settings').doc('global').set({
+          await db.collection('user_private').doc(currentUser.uid).set({
             imgbbApiKey: cleanKey
           }, { merge: true });
           imgbbApiKey = cleanKey;
           localStorage.setItem('tgtype_imgbb_api_key', cleanKey);
+
           imgbbApiKeyInput.value = cleanKey;
           const adminActor = getLoginName(currentUser);
           writeSiteLog(adminActor
@@ -12674,8 +12760,9 @@ const titleText = titleEl.innerText.trim();
              clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
-      if (imgbbApiKey) {
+            if (imgbbApiKey && imgbbUploadEnabled) {
         const rawImgs = Array.from(storyEl.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
+
         if (rawImgs.length > 0) {
           setActionBtnText('ЗАГРУЗКА ФОТО...');
           await Promise.all(rawImgs.map(im => scheduleImgbbUploadForElement(im)));
@@ -13023,18 +13110,20 @@ const titleText = titleEl.innerText.trim();
         const remoteBuildLabel = match ? match[1].trim() : initialBuildLabel;
 
         if (remoteSig !== baselineHtmlSignature) {
-          const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
+                    const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
           const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
-                    if (!isProtectedEditor && !isArticleEditor) {
-            window.location.reload();
+          if (!isProtectedEditor && !isArticleEditor) {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('_r', Date.now().toString(36));
+            window.location.replace(nextUrl.toString());
           } else {
             pendingReloadAfterSave = true;
-                        if (!updateNotified) {
+            if (!updateNotified) {
               updateNotified = true;
               showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`, false, true);
             }
-
           }
+
         }
       } catch (e) {}
     }
