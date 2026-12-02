@@ -2582,10 +2582,38 @@
     .tg-toast.is-ban {
       background: #d9534f;
     }
-    .tg-toast.show {
+        .tg-toast.show {
       opacity: 1;
       transform: translate(-50%, -50%) scale(1);
     }
+    .tg-toast.is-sticky {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding-right: 14px;
+    }
+    .tg-toast-close {
+      background: rgba(0, 0, 0, 0.22);
+      border: none;
+      color: #ffffff;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease;
+    }
+    .tg-toast-close:hover {
+      background: rgba(0, 0, 0, 0.42);
+    }
+
     .btn-danger {
       position: relative;
       overflow: hidden;
@@ -3193,20 +3221,36 @@
       }
       tgProgressPill.classList.remove('show', 'is-done');
     }
-
         const tgToast = document.getElementById('tgToast');
     let toastTimer = null;
-    function showToast(msg, isBan = false) {
-
+    function hideToast() {
       if (!tgToast) return;
-      tgToast.textContent = msg;
-      tgToast.classList.toggle('is-ban', Boolean(isBan));
-      tgToast.classList.add('show');
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        tgToast.classList.remove('show');
-      }, 2600);
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      tgToast.classList.remove('show', 'is-sticky', 'is-ban');
     }
+    function showToast(msg, isBan = false, isSticky = false) {
+      if (!tgToast) return;
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      tgToast.classList.toggle('is-ban', Boolean(isBan));
+      tgToast.classList.toggle('is-sticky', Boolean(isSticky));
+      if (isSticky) {
+        tgToast.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="tg-toast-close" title="Закрыть">✕</button>`;
+        tgToast.querySelector('.tg-toast-close')?.addEventListener('click', hideToast);
+      } else {
+        tgToast.textContent = msg;
+        toastTimer = setTimeout(() => {
+          tgToast.classList.remove('show', 'is-sticky');
+        }, 2600);
+      }
+      tgToast.classList.add('show');
+    }
+
         function getLastBannedAccount() {
       return (localStorage.getItem('tgtype_last_banned_acc') || '').trim();
     }
@@ -12666,10 +12710,12 @@ const titleText = titleEl.innerText.trim();
 
         currentArticleUpdatedAt = now;
         currentSlug = targetSlug;
-        window.history.pushState({}, '', '/' + targetSlug);
+                window.history.pushState({}, '', '/' + targetSlug);
         document.title = titleText;
         setStatus('');
+        if (pendingReloadAfterSave) hideToast();
         // 1. Заливаем кнопку зелёным слева направо
+
         actionBtn.classList.remove('is-saving');
         actionBtn.disabled = false;
         setActionBtnText('СОХРАНЕНО');
