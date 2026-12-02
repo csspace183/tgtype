@@ -3969,19 +3969,21 @@
         story: storyEl.innerHTML,
         meta: metaInfoEl.innerText.trim()
       };
-    }
-
-    function captureInitialSnapshot() {
+    }    function captureInitialSnapshot() {
+      storyDirtyFast = false;
       initialSnapshot = getCurrentSnapshot();
       updatePublishState();
     }
 
+    let storyDirtyFast = false;
+    storyEl.addEventListener('input', () => { storyDirtyFast = true; }, true);
+    storyEl.addEventListener('paste', () => { storyDirtyFast = true; }, true);
+
     function hasUnsavedChanges() {
-      const cur = getCurrentSnapshot();
-      if (cur.title !== initialSnapshot.title) return true;
-      if (cur.story !== initialSnapshot.story) return true;
-      if (currentUser && isAdmin(currentUser) && cur.meta !== initialSnapshot.meta) return true;
-      return false;
+      if (titleEl.innerHTML !== initialSnapshot.title) return true;
+      if (currentUser && isAdmin(currentUser) && metaInfoEl.innerText.trim() !== initialSnapshot.meta) return true;
+      if (storyDirtyFast) return true;
+      return storyEl.innerHTML !== initialSnapshot.story;
     }
 
     function updatePublishState() {
@@ -6415,13 +6417,19 @@
       updatePublishState();
       saveDraftToLocal();
     });
-                 function sanitizePastedHtml(rawHtml) {
+             function sanitizePastedHtml(rawHtml) {
       const imgDataPlaceholders = [];
-      const lightHtml = String(rawHtml || '').replace(/src=(["'])(data:image\/[^"']{2048,})\1/gi, (_, q, dataUrl) => {
-        const idx = imgDataPlaceholders.length;
-        imgDataPlaceholders.push(dataUrl);
-        return `src=${q}__TG_IMG_SLOT_${idx}__${q}`;
-      });
+      const lightHtml = String(rawHtml || '')
+        .replace(/src="data:image\/[^"]+"/gi, m => {
+          const idx = imgDataPlaceholders.length;
+          imgDataPlaceholders.push(m.slice(5, -1));
+          return `src="__TG_IMG_SLOT_${idx}__"`;
+        })
+        .replace(/src='data:image\/[^']+'/gi, m => {
+          const idx = imgDataPlaceholders.length;
+          imgDataPlaceholders.push(m.slice(5, -1));
+          return `src='__TG_IMG_SLOT_${idx}__'`;
+        });
       const doc = new DOMParser().parseFromString(lightHtml, 'text/html');
       const allowedTags = new Set([
 
