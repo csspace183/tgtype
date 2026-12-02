@@ -12876,22 +12876,30 @@ const titleText = titleEl.innerText.trim();
           storyEl.innerHTML = savedStoryHtmlSnapshot;
           refreshAllCodeBlocks(true);
         }
-
         const actor = getLoginName(currentUser);
+        const allSavedImgs = Array.from(storyEl.querySelectorAll('img')).map(im => im.src || '');
+        const imgbbImgsCount = allSavedImgs.filter(s => /^https?:\/\/[^/]*ibb\.co\//i.test(s)).length;
+        const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
+        let imgTargetTag = '';
+        if (imgbbImgsCount > 0 && dbImgsCount > 0) {
+          imgTargetTag = ` [фото: ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})]`;
+        } else if (imgbbImgsCount > 0) {
+          imgTargetTag = ` [фото: ImgBB (${imgbbImgsCount})]`;
+        } else if (dbImgsCount > 0) {
+          imgTargetTag = ` [фото: Firebase (${dbImgsCount})]`;
+        }
 
-               if (isBrandNewPost) {
+        if (isBrandNewPost) {
           let hourPosts = [];
           try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
           const hourAgo = Date.now() - ONE_HOUR;
           hourPosts = hourPosts.filter(ts => Number(ts) > hourAgo);
           hourPosts.push(Date.now());
           localStorage.setItem('tgtype_hour_posts_ts', JSON.stringify(hourPosts));
-          writeSiteLog(actor ? `${actor}: Опубликована статья (/${targetSlug})` : `Опубликована статья (/${targetSlug})`);
+          writeSiteLog(actor ? `${actor}: Опубликована статья (/${targetSlug})${imgTargetTag}` : `Опубликована статья (/${targetSlug})${imgTargetTag}`);
         } else {
-
-          writeSiteLog(actor ? `${actor}: Отредактирована статья (/${targetSlug})` : `Отредактирована статья (/${targetSlug})`);
+          writeSiteLog(actor ? `${actor}: Отредактирована статья (/${targetSlug})${imgTargetTag}` : `Отредактирована статья (/${targetSlug})${imgTargetTag}`);
         }
-
 
         clearDraftFromLocal();
 
