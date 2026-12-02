@@ -4847,46 +4847,96 @@
         }
       }
     });
+        window.__tgClipImages = window.__tgClipImages || {};
+        const clipSyncCh = ('BroadcastChannel' in window) ? new BroadcastChannel('tgtype_clip_imgs') : null;
+        if (clipSyncCh) {
+          clipSyncCh.onmessage = ev => {
+            if (ev.data && ev.data.clipId && Array.isArray(ev.data.images)) {
+              window.__tgClipImages[ev.data.clipId] = ev.data.images;
+            }
+          };
+        }
 
         document.addEventListener('copy', e => {
-                  const edgeCopyState = getEdgeCaretState();
-      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block'));
+      const edgeCopyState = getEdgeCaretState();
+      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block, .tg-ymusic-embed.is-selected-block'));
       if (edgeCopyState && edgeCopyState.block && !selectedBlocks.includes(edgeCopyState.block)) {
         selectedBlocks.push(edgeCopyState.block);
       }
       const sel = window.getSelection();
-      const insideStory = Boolean(edgeCopyState) || (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) || selectedBlocks.length > 0;
+      const insideStory = Boolean(edgeCopyState) || (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode))) || selectedBlocks.length > 0;
       if (!insideStory) return;
       if (!selectedBlocks.length && (!sel || !sel.rangeCount || sel.isCollapsed)) return;
 
       const wrap = document.createElement('div');
       if (sel && sel.rangeCount && !sel.isCollapsed) {
-        wrap.appendChild(sel.getRangeAt(0).cloneContents());
-      }
-      wrap.querySelectorAll('.tg-code-block, .tg-img-block').forEach(partial => partial.remove());
-      selectedBlocks.forEach(b => {
-        if (b.classList.contains('tg-img-block')) {
-          const img = b.querySelector('img');
-          if (img) wrap.appendChild(img.cloneNode(true));
-        } else {
-          const clone = b.cloneNode(true);
-          clone.classList.remove('is-selected-block', 'is-edge-caret-before', 'is-edge-caret-after');
-          wrap.appendChild(clone);
+        const rawRange = sel.getRangeAt(0).cloneRange();
+        if (!storyEl.contains(rawRange.startContainer) && rawRange.startContainer !== storyEl) {
+          rawRange.setStart(storyEl, 0);
         }
+        if (!storyEl.contains(rawRange.endContainer) && rawRange.endContainer !== storyEl) {
+          rawRange.setEnd(storyEl, storyEl.childNodes.length);
+        }
+        wrap.appendChild(rawRange.cloneContents());
+      } else {
+        selectedBlocks.forEach(b => wrap.appendChild(b.cloneNode(true)));
+      }
+
+      wrap.querySelectorAll('.tg-img-block').forEach(ib => {
+        const img = ib.querySelector('img');
+        if (img) ib.replaceWith(img);
+        else ib.remove();
+      });
+      wrap.querySelectorAll('.tg-code-block').forEach(cb => {
+        cb.classList.remove('is-selected-block', 'is-edge-caret-before', 'is-edge-caret-after');
       });
 
-      if (wrap.innerHTML.trim() && e.clipboardData) {
+      let htmlOut = wrap.innerHTML;
+      const plainOut = wrap.textContent || '';
+      if ((htmlOut.trim() || plainOut.trim()) && e.clipboardData) {
         e.preventDefault();
-        e.clipboardData.setData('text/html', wrap.innerHTML);
-        e.clipboardData.setData('text/plain', wrap.innerText);
+        if (htmlOut.length > 750000) {
+          const clipId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          const imgsList = [];
+          htmlOut = htmlOut.replace(/src="data:image\/[^"]+"/gi, m => {
+            const idx = imgsList.length;
+            imgsList.push(m.slice(5, -1));
+            return `src="__TG_CLIP_IMG_${clipId}_${idx}__"`;
+          });
+          window.__tgClipImages[clipId] = imgsList;
+          if (clipSyncCh) {
+            try { clipSyncCh.postMessage({ clipId, images: imgsList }); } catch (err) {}
+          }
+        }
+        e.clipboardData.setData('text/html', htmlOut);
+        e.clipboardData.setData('text/plain', plainOut);
       }
     });
+
               window.addEventListener('keydown', e => {
       if (isViewMode) return;
       if (e.target && e.target.closest && e.target.closest('code, .tg-code-lang, .tg-code-tag, input, textarea, .modal-bg')) return;
+      if (e.target === titleEl || titleEl.contains(e.target) || e.target === metaInfoEl || metaInfoEl.contains(e.target)) return;
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyA') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        clearEdgeCaret();
+        storyEl.focus({ preventScroll: true });
+        const rAll = document.createRange();
+        rAll.selectNodeContents(storyEl);
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(rAll);
+        }
+        storyEl.querySelectorAll('.tg-code-block, .tg-img-block, .tg-ymusic-embed').forEach(b => b.classList.add('is-selected-block'));
+        return;
+      }
+
       if (e.key === 'Backspace' || e.key === 'Delete') {
         const selAll = window.getSelection();
-        const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block'));
+        const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block, .tg-ymusic-embed.is-selected-block'));
         const hasRangeInStory = selAll && selAll.rangeCount && !selAll.isCollapsed &&
           (selAll.anchorNode === storyEl || storyEl.contains(selAll.anchorNode));
 
@@ -4900,13 +4950,21 @@
             e.preventDefault();
             e.stopImmediatePropagation();
             pushStoryUndoState();
-            if (r) r.deleteContents();
-            selectedBlocks.forEach(b => { if (b.isConnected) b.remove(); });
-            if (!storyEl.innerText.replace(/[\u200B\u00A0\s]/g, '') && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed')) {
+            const isFullSelect = r && r.startContainer === storyEl && r.startOffset === 0 && r.endContainer === storyEl && r.endOffset === storyEl.childNodes.length;
+            if (isFullSelect) {
               storyEl.innerHTML = '';
               storyEl.focus();
+            } else {
+              selectedBlocks.forEach(b => { if (b.isConnected) b.remove(); });
+              if (r) {
+                try { r.deleteContents(); } catch (err) {}
+              }
+              if (!storyEl.textContent.replace(/[\u200B\u00A0\s]/g, '') && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed')) {
+                storyEl.innerHTML = '';
+                storyEl.focus();
+              }
             }
-                        updatePublishState();
+            updatePublishState();
             saveDraftToLocal();
             return;
           }
@@ -6595,11 +6653,15 @@
           return safeBlock;
 
         }
-        if (tag === 'IMG') {
+                if (tag === 'IMG') {
           let src = (node.getAttribute('src') || '').trim();
           const slotMatch = src.match(/^__TG_IMG_SLOT_(\d+)__$/);
           if (slotMatch) {
             src = imgDataPlaceholders[Number(slotMatch[1])] || '';
+          }
+          const clipMatch = src.match(/^__TG_CLIP_IMG_([^_]+)_(\d+)__$/);
+          if (clipMatch && window.__tgClipImages && window.__tgClipImages[clipMatch[1]]) {
+            src = window.__tgClipImages[clipMatch[1]][Number(clipMatch[2])] || '';
           }
           if (/^(data:image\/|https?:\/\/)/i.test(src)) {
             const img = document.createElement('img');
