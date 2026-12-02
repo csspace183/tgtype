@@ -4847,14 +4847,41 @@
         }
       }
     });
-        window.__tgClipImages = window.__tgClipImages || {};
-        const clipSyncCh = ('BroadcastChannel' in window) ? new BroadcastChannel('tgtype_clip_imgs') : null;
-        if (clipSyncCh) {
-          clipSyncCh.onmessage = ev => {
-            if (ev.data && ev.data.clipId && Array.isArray(ev.data.images)) {
-              window.__tgClipImages[ev.data.clipId] = ev.data.images;
-            }
-          };
+             window.__tgClipImages = window.__tgClipImages || {};
+        function openClipIdb() {
+          return new Promise(resolve => {
+            try {
+              const req = indexedDB.open('tgtype_clip_db', 1);
+              req.onupgradeneeded = () => {
+                if (!req.result.objectStoreNames.contains('clips')) {
+                  req.result.createObjectStore('clips');
+                }
+              };
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () => resolve(null);
+            } catch (e) { resolve(null); }
+          });
+        }
+        async function saveClipImagesToIdb(clipId, images) {
+          const idb = await openClipIdb();
+          if (!idb) return;
+          try {
+            const tx = idb.transaction('clips', 'readwrite');
+            tx.objectStore('clips').put({ images, at: Date.now() }, clipId);
+          } catch (e) {}
+        }
+        async function loadClipImagesFromIdb(clipId) {
+          if (window.__tgClipImages[clipId]) return window.__tgClipImages[clipId];
+          const idb = await openClipIdb();
+          if (!idb) return null;
+          return new Promise(resolve => {
+            try {
+              const tx = idb.transaction('clips', 'readonly');
+              const req = tx.objectStore('clips').get(clipId);
+              req.onsuccess = () => resolve(req.result ? req.result.images : null);
+              req.onerror = () => resolve(null);
+            } catch (e) { resolve(null); }
+          });
         }
 
         document.addEventListener('copy', e => {
@@ -4903,10 +4930,9 @@
             imgsList.push(m.slice(5, -1));
             return `src="__TG_CLIP_IMG_${clipId}_${idx}__"`;
           });
-          window.__tgClipImages[clipId] = imgsList;
-          if (clipSyncCh) {
-            try { clipSyncCh.postMessage({ clipId, images: imgsList }); } catch (err) {}
-          }
+                   window.__tgClipImages[clipId] = imgsList;
+          saveClipImagesToIdb(clipId, imgsList);
+
         }
         e.clipboardData.setData('text/html', htmlOut);
         e.clipboardData.setData('text/plain', plainOut);
@@ -6728,9 +6754,9 @@
       }
       return container.innerHTML;
     }
-
-    storyEl.addEventListener('paste', e => {
+    storyEl.addEventListener('paste', async e => {
       const cd = e.clipboardData || window.clipboardData;
+
       // Вставка внутрь блока кода — сохраняем все переносы строк и отступы 1-в-1 как в Блокноте
       const targetCode = e.target.closest('.tg-code-block code');
       if (targetCode && storyEl.contains(targetCode)) {
@@ -6773,9 +6799,19 @@
           return;
         }
       }
-                  const html = cd ? cd.getData('text/html') : '';
+                         const html = cd ? cd.getData('text/html') : '';
       if (html) {
+        const clipIdsInPaste = Array.from(new Set(
+          Array.from(html.matchAll(/__TG_CLIP_IMG_([^_"']+)_\d+__/g)).map(m => m[1])
+        ));
+        if (clipIdsInPaste.length > 0) {
+          await Promise.all(clipIdsInPaste.map(async cid => {
+            const imgs = await loadClipImagesFromIdb(cid);
+            if (Array.isArray(imgs)) window.__tgClipImages[cid] = imgs;
+          }));
+        }
         const cleanHtml = sanitizePastedHtml(html);
+
         if (cleanHtml.trim()) {
           if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block')) {
             storyEl.innerHTML = '';
