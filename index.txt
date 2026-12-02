@@ -3874,10 +3874,13 @@
           }
                     await db.collection('reports').add(reportDoc);
           localStorage.setItem('tgtype_last_report_at', String(Date.now()));
-          const repRoute = activeSlug ? `/${activeSlug}` : '/';
-          const repShotInfo = reportScreenshotDataUrl ? 'со скриншотом' : 'без скриншота';
-          const repTextInfo = reason ? ` — «${reason}»` : '';
-          writeSiteLog(`${sender}: Отправил жалобу (${repRoute}, ${repShotInfo}${repTextInfo})`);
+                    const repRoute = activeSlug ? `/${activeSlug}` : '/';
+          const hasShot = Boolean(reportScreenshotDataUrl);
+          const repDetail = hasShot
+            ? (reason ? `Скриншот. Текст: ${reason}` : 'Скриншот без текста')
+            : `Без скриншота. Текст: ${reason}`;
+          writeSiteLog(`${sender}: Отправил жалобу → ${repRoute}: ${repDetail}`);
+
           closeReportModal();
           showToast('Жалоба отправлена');
 
@@ -10061,11 +10064,17 @@
             const slugSafe = encodeURIComponent(rep.slug || '');
             const slugLabel = escapeHtml(rep.slug || '—');
             const senderLabel = escapeHtml(rep.sender || 'Гость');
-            const ipPart = rep.ip && rep.ip !== 'не определён' ? ` • IP: ${escapeHtml(rep.ip)}` : '';
-            const reasonLabel = escapeHtml(rep.reason || 'Без причины');
-            const shotHtml = rep.screenshot && /^data:image\//i.test(rep.screenshot)
+                        const ipPart = rep.ip && rep.ip !== 'не определён' ? ` • IP: ${escapeHtml(rep.ip)}` : '';
+            const hasRepShot = Boolean(rep.screenshot && /^data:image\//i.test(rep.screenshot));
+            const rawRepText = (rep.reason && rep.reason !== 'Скриншот без текста') ? String(rep.reason).trim() : '';
+            const formattedReason = hasRepShot
+              ? (rawRepText ? `Скриншот. Текст: ${rawRepText}` : 'Скриншот без текста')
+              : `Без скриншота. Текст: ${rawRepText || '—'}`;
+            const reasonLabel = escapeHtml(formattedReason);
+            const shotHtml = hasRepShot
               ? `<div style="margin-top:6px;"><img class="report-log-shot" src="${rep.screenshot}" alt="Скриншот" title="Нажмите, чтобы увеличить" style="max-width:180px; max-height:95px; border-radius:6px; border:1px solid var(--border); cursor:zoom-in; display:block;"></div>`
               : '';
+
                         const senderLow = String(rep.sender || '').trim().toLowerCase();
             const isRepAdmin = senderLow === ADMIN_LOGIN;
             const repMatchedUser = senderLow && senderLow !== 'гость'
@@ -10116,10 +10125,14 @@
                   await db.collection('reports').doc(rep.docId).delete();
                   const adminActor = getLoginName(currentUser);
                   const repAuthor = rep.sender || 'Гость';
-                  const repRoute = rep.slug ? `/${rep.slug}` : '/';
-                  const repShotInfo = (rep.screenshot && /^data:image\//i.test(rep.screenshot)) ? 'со скриншотом' : 'без скриншота';
-                  const repTextInfo = (rep.reason && rep.reason !== 'Скриншот без текста') ? ` — «${rep.reason}»` : '';
-                  const delRepMsg = `Удалил жалобу пользователя [${repAuthor}] (${repRoute}, ${repShotInfo}${repTextInfo})`;
+                                    const repRoute = rep.slug ? `/${rep.slug}` : '/';
+                  const hasShot = Boolean(rep.screenshot && /^data:image\//i.test(rep.screenshot));
+                  const cleanRepText = (rep.reason && rep.reason !== 'Скриншот без текста') ? rep.reason : '';
+                  const repDetail = hasShot
+                    ? (cleanRepText ? `Скриншот. Текст: ${cleanRepText}` : 'Скриншот без текста')
+                    : `Без скриншота. Текст: ${cleanRepText || '—'}`;
+                  const delRepMsg = `Удалил жалобу пользователя [${repAuthor}] → ${repRoute}: ${repDetail}`;
+
                   writeSiteLog(adminActor ? `${adminActor}: ${delRepMsg}` : delRepMsg);
                   showToast('Жалоба удалена');
                 } catch (err) {
@@ -10349,8 +10362,10 @@
               return `${prefix} <span class="${isFirstBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(first)}</b></span>${buildBanTagsSuffix(parts)}`;
             });
                                     if (!/Удалена статья/.test(rawText)) {
-              msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]+)(?=[),])/gi, '(<a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть статью в новой вкладке">/$1</a>');
+              msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]*)(?=[),])/gi, '(<a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть страницу в новой вкладке">/$1</a>');
+              msgHtml = msgHtml.replace(/→ \/([a-z0-9_-]*):/gi, '→ <a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть страницу в новой вкладке">/$1</a>:');
             }
+
             const logTs = Number(item.at) || 0;
             let logPrefixTime = '—';
             if (logTs > 0) {
