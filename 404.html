@@ -2441,10 +2441,19 @@
       pointer-events: none;
       transition: opacity 0.18s ease, transform 0.18s ease;
     }
-    .tg-progress-pill.show {
+        .tg-progress-pill.show {
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
+    .tg-progress-pill.is-done {
+      background: #28a745;
+      border-color: rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+    }
+    .tg-progress-pill.is-done .tg-progress-spin {
+      display: none;
+    }
+
     .tg-progress-spin {
       width: 14px;
       height: 14px;
@@ -3032,16 +3041,32 @@
           });
         }
       }
-        const tgProgressPill = document.getElementById('tgProgressPill');
+              const tgProgressPill = document.getElementById('tgProgressPill');
     const tgProgressText = document.getElementById('tgProgressText');
-    function showProgressPill(msg) {
+    let progressPillTimer = null;
+    function showProgressPill(msg, isDone = false) {
       if (!tgProgressPill) return;
-      if (tgProgressText) tgProgressText.textContent = msg || 'Загрузка...';
+      if (progressPillTimer) {
+        clearTimeout(progressPillTimer);
+        progressPillTimer = null;
+      }
+      tgProgressPill.classList.toggle('is-done', Boolean(isDone));
+      if (tgProgressText) tgProgressText.textContent = msg || 'Подождите, сохраняю...';
       tgProgressPill.classList.add('show');
+      if (isDone) {
+        progressPillTimer = setTimeout(() => {
+          progressPillTimer = null;
+          tgProgressPill.classList.remove('show', 'is-done');
+        }, 2400);
+      }
     }
     function hideProgressPill() {
       if (!tgProgressPill) return;
-      tgProgressPill.classList.remove('show');
+      if (progressPillTimer) {
+        clearTimeout(progressPillTimer);
+        progressPillTimer = null;
+      }
+      tgProgressPill.classList.remove('show', 'is-done');
     }
 
         const tgToast = document.getElementById('tgToast');
@@ -5015,9 +5040,9 @@
           });
           window.__tgClipImages[clipId] = imgsList;
           saveClipImagesToIdb(clipId, imgsList);
-          if (!imgCompressEnabled && db) {
+                   if (!imgCompressEnabled && db) {
             let doneCount = 0;
-            showProgressPill(`Копирование оригиналов (0/${imgsList.length})...`);
+            showProgressPill(`Подождите, копирую оригиналы (0/${imgsList.length})...`);
             Promise.all(imgsList.map(async (fullDataUrl, idx) => {
               const parts = splitStringByUtf8Bytes(fullDataUrl, 720000);
               await Promise.all(parts.map((p, pi) =>
@@ -5028,14 +5053,16 @@
                 at: Date.now()
               });
               doneCount++;
-              showProgressPill(`Копирование оригиналов (${doneCount}/${imgsList.length})...`);
+              if (doneCount < imgsList.length) {
+                showProgressPill(`Подождите, копирую оригиналы (${doneCount}/${imgsList.length})...`);
+              }
             })).then(() => {
-              hideProgressPill();
-              showToast('Скопировано (оригинал 100%)');
+              showProgressPill('✓ Скопировано (оригинал 100%)', true);
             }).catch(() => {
               hideProgressPill();
             });
           }
+
         }
 
         e.clipboardData.setData('text/html', htmlOut);
