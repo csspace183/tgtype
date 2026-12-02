@@ -10327,14 +10327,39 @@
             const authFailBadgeHtml = hasUserAuthFail
               ? ` <span style="color:#d9534f; font-weight:700;" title="Неудачная попытка входа: ${formatRuDate(u.lastAuthFailedAt)}">(Неудачный вход)</span>`
               : '';
-            const lastSeenHtml = isUOnline
-              ? `<span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>${authFailBadgeHtml}`
-              : `${formatRuDate(u.lastLoginAt || u.createdAt)}${authFailBadgeHtml}`;
-
                         const matchedOnlineSess = onlineUsersList.find(ou =>
               (u.uid && ou.uid === u.uid) ||
               (uLoginLow && String(ou.user || '').trim().toLowerCase() === uLoginLow)
             );
+            const matchedAnyPres = matchedOnlineSess || liveState.presenceDocs.find(pd =>
+              (u.uid && pd.uid === u.uid) ||
+              (uLoginLow && String(pd.user || '').trim().toLowerCase() === uLoginLow)
+            );
+            const uVStart = Number(matchedAnyPres?.visitStartedAt) || 0;
+            const uVEnd = isUOnline ? now : (Number(matchedAnyPres?.lastSeen) || 0);
+            let uDurLabel = '';
+            if (uVStart > 0 && uVEnd >= uVStart) {
+              const totalSec = Math.floor((uVEnd - uVStart) / 1000);
+              if (totalSec < 60) {
+                uDurLabel = '< 1 мин.';
+              } else {
+                const mins = Math.floor(totalSec / 60);
+                if (mins < 60) {
+                  uDurLabel = `${mins} мин.`;
+                } else {
+                  const hrs = Math.floor(mins / 60);
+                  const remM = mins % 60;
+                  uDurLabel = remM > 0 ? `${hrs} ч. ${remM} мин.` : `${hrs} ч.`;
+                }
+              }
+            }
+            const uDurSubHtml = uDurLabel
+              ? `<div style="font-size:10.5px; color:var(--muted); font-weight:400; margin-top:1px;">${isUOnline ? `на сайте ${uDurLabel}` : `был ${uDurLabel}`}</div>`
+              : '';
+            const lastSeenHtml = isUOnline
+              ? `<div><span style="color:#28a745; font-weight:700; display:inline-flex; align-items:center; gap:5px;"><span style="width:6px; height:6px; border-radius:50%; background:#28a745; display:inline-block;"></span>Онлайн</span>${authFailBadgeHtml}${uDurSubHtml}</div>`
+              : `<div>${formatRuDate(u.lastLoginAt || u.createdAt)}${authFailBadgeHtml}${uDurSubHtml}</div>`;
+
             const uPrevBanned = String(matchedOnlineSess?.lastBannedAccount || u.lastBannedAccount || '').trim();
             const uPrevBannedLow = uPrevBanned.toLowerCase();
                        const isUPrevBannedActive = Boolean(
