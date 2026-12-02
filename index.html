@@ -7972,10 +7972,17 @@
           const cfgImgW = Number(cfg.imgCompressMaxWidth);
           imgCompressMaxWidth = (!isNaN(cfgImgW) && cfgImgW >= 200 && cfgImgW <= 4000) ? Math.round(cfgImgW) : 850;
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
-                    imgbbApiKey = String(cfg.imgbbApiKey || '').trim();
-          localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
-          imgbbUploadEnabled = cfg.imgbbUploadEnabled !== false;
-          localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
+                    if (cfg.imgbbApiKey !== undefined && auth && auth.currentUser && isAdmin(auth.currentUser)) {
+            db.collection('user_private').doc(auth.currentUser.uid).set({
+              imgbbApiKey: String(cfg.imgbbApiKey || '').trim(),
+              imgbbUploadEnabled: cfg.imgbbUploadEnabled !== false
+            }, { merge: true }).catch(() => {});
+            db.collection('settings').doc('global').update({
+              imgbbApiKey: firebase.firestore.FieldValue.delete(),
+              imgbbUploadEnabled: firebase.firestore.FieldValue.delete()
+            }).catch(() => {});
+          }
+
 
 
           articleLimitEnabled = cfg.articleLimitEnabled !== false;
@@ -8193,9 +8200,28 @@
 
                auth.onAuthStateChanged(user => {
           currentUser = user;
-          const login = getLoginName(user);
-                    const adminFlag = Boolean(user && isAdmin(user));
-                   document.body.classList.toggle('is-admin-user', adminFlag);
+                   const login = getLoginName(user);
+          const adminFlag = Boolean(user && isAdmin(user));
+          document.body.classList.toggle('is-admin-user', adminFlag);
+          if (adminFlag && user && db) {
+            db.collection('user_private').doc(user.uid).get().then(privSnap => {
+              const pData = privSnap.exists ? (privSnap.data() || {}) : {};
+              if (pData.imgbbApiKey !== undefined) {
+                imgbbApiKey = String(pData.imgbbApiKey || '').trim();
+                localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+              }
+              if (pData.imgbbUploadEnabled !== undefined) {
+                imgbbUploadEnabled = pData.imgbbUploadEnabled !== false;
+                localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
+              }
+              const keyInp = document.getElementById('imgbbApiKeyInput');
+              if (keyInp && document.activeElement !== keyInp) keyInp.value = imgbbApiKey;
+            }).catch(() => {});
+          } else {
+            imgbbApiKey = '';
+            localStorage.removeItem('tgtype_imgbb_api_key');
+          }
+
           updateSwitchAccButtonVisibility();
           applyPersonalSnowState();
 
@@ -9946,12 +9972,7 @@
             imgbbApiKeyInput?.focus();
             return;
           }
-          toggleImgbbStorage.disabled = true;
-          try {
-            await db.collection('settings').doc('global').set({
-              imgbbUploadEnabled: nextVal
-            }, { merge: true });
-            imgbbUploadEnabled = nextVal;
+          await db.collection('settings').doc('global').set({
             localStorage.setItem('tgtype_imgbb_enabled', nextVal ? '1' : '0');
             syncImgbbToggleUI();
             const adminActor = getLoginName(currentUser);
@@ -9966,14 +9987,16 @@
           }
         });
       }
-
       const applyImgbbKeySave = async (valToSave) => {
         const cleanKey = String(valToSave || '').trim();
         saveImgbbApiKeyBtn.disabled = true;
         clearImgbbApiKeyBtn.disabled = true;
         try {
-          await db.collection('settings').doc('global').set({
+          await db.collection('user_private').doc(currentUser.uid).set({
             imgbbApiKey: cleanKey
+          }, { merge: true });
+          imgbbApiKey = cleanKey;
+
           }, { merge: true });
           imgbbApiKey = cleanKey;
           localStorage.setItem('tgtype_imgbb_api_key', cleanKey);
