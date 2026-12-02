@@ -7177,8 +7177,11 @@
           return;
         }
       }
-
       e.preventDefault();
+      const selOnPasteStart = window.getSelection();
+      const savedPasteRange = (selOnPasteStart && selOnPasteStart.rangeCount && (selOnPasteStart.anchorNode === storyEl || storyEl.contains(selOnPasteStart.anchorNode)))
+        ? selOnPasteStart.getRangeAt(0).cloneRange()
+        : null;
       const text = cd ? cd.getData('text/plain') : '';
       if (text) {
         const ym = parseYandexMusicEmbed(text);
@@ -7187,7 +7190,8 @@
           return;
         }
       }
-                         const html = cd ? cd.getData('text/html') : '';
+      const html = cd ? cd.getData('text/html') : '';
+
       if (html) {
         const clipIdsInPaste = Array.from(new Set(
           Array.from(html.matchAll(/__TG_CLIP_IMG_([^_"']+)_\d+__/g)).map(m => m[1])
@@ -7252,8 +7256,11 @@
           if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed')) {
             storyEl.innerHTML = '';
           }
-          const edgePasteState = getEdgeCaretState();
+                    const edgePasteState = getEdgeCaretState();
           const sel = window.getSelection();
+          const activeRange = (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode)))
+            ? sel.getRangeAt(0)
+            : savedPasteRange;
           if (edgePasteState && edgePasteState.block && storyEl.contains(edgePasteState.block)) {
             clearEdgeCaret();
             const tmpWrap = document.createElement('div');
@@ -7276,10 +7283,10 @@
               sel.removeAllRanges();
               sel.addRange(r);
             }
-                    } else if (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode))) {
+          } else if (activeRange) {
 
+            const range = activeRange;
 
-            const range = sel.getRangeAt(0);
             range.deleteContents();
             const tmpWrap = document.createElement('div');
             tmpWrap.innerHTML = cleanHtml;
@@ -7340,16 +7347,21 @@
             edgeTextPaste.block.after(p);
           }
           placeCaretAtEnd(p);
-               } else if (/https?:\/\/[^\s<>"'()]+/i.test(cleanText)) {
-
+                      } else {
           const sel = window.getSelection();
-          if (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode))) {
-
-            const range = sel.getRangeAt(0);
+          const range = (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode)))
+            ? sel.getRangeAt(0)
+            : savedPasteRange;
+          if (range) {
             range.deleteContents();
             const lines = cleanText.split('\n');
             lines.forEach((line, idx) => {
-              if (idx > 0) range.insertNode(document.createElement('br'));
+              if (idx > 0) {
+                const br = document.createElement('br');
+                range.insertNode(br);
+                range.setStartAfter(br);
+                range.collapse(true);
+              }
               const frag = linkifyTextWithUrls(line);
               const last = frag.lastChild;
               range.insertNode(frag);
@@ -7358,12 +7370,15 @@
                 range.collapse(true);
               }
             });
-            sel.removeAllRanges();
-            sel.addRange(range);
+            if (sel) {
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
+          } else {
+            document.execCommand('insertText', false, text);
           }
-        } else {
-          document.execCommand('insertText', false, text);
         }
+
         ensureLeadingParagraphBeforeMedia();
         updatePublishState();
         saveDraftToLocal();
