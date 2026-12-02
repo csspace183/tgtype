@@ -3872,8 +3872,12 @@
             submitReportBtn.disabled = false;
             return;
           }
-          await db.collection('reports').add(reportDoc);
+                    await db.collection('reports').add(reportDoc);
           localStorage.setItem('tgtype_last_report_at', String(Date.now()));
+          const repRoute = activeSlug ? `/${activeSlug}` : '/';
+          const repShotInfo = reportScreenshotDataUrl ? 'со скриншотом' : 'без скриншота';
+          const repTextInfo = reason ? ` — «${reason}»` : '';
+          writeSiteLog(`${sender}: Отправил жалобу (${repRoute}, ${repShotInfo}${repTextInfo})`);
           closeReportModal();
           showToast('Жалоба отправлена');
 
@@ -9184,12 +9188,15 @@
             const reportsContainer = wrap.querySelector('#reportsContainer');
       const reportsSectionTitle = wrap.querySelector('#reportsSectionTitle');
       const clearReportsBtn = wrap.querySelector('#clearReportsBtn');
-
       clearReportsBtn.addEventListener('click', async () => {
         if (!liveState.reports.length) return;
         clearReportsBtn.disabled = true;
+        const clearedCount = liveState.reports.length;
         try {
           await Promise.all(liveState.reports.map(item => db.collection('reports').doc(item.docId).delete()));
+          const adminActor = getLoginName(currentUser);
+          const clearMsg = `Очищен список жалоб (${clearedCount} шт.)`;
+          writeSiteLog(adminActor ? `${adminActor}: ${clearMsg}` : clearMsg);
           showToast('Список жалоб очищен');
         } catch (err) {
           alert('Ошибка очистки жалоб: ' + err.message);
@@ -10101,13 +10108,19 @@
                 lightboxOverlay.classList.add('open');
               });
             }
-
             const repDelBtn = li.querySelector('.rep-del-btn');
             if (repDelBtn) {
               repDelBtn.addEventListener('click', async () => {
                 repDelBtn.disabled = true;
                 try {
                   await db.collection('reports').doc(rep.docId).delete();
+                  const adminActor = getLoginName(currentUser);
+                  const repAuthor = rep.sender || 'Гость';
+                  const repRoute = rep.slug ? `/${rep.slug}` : '/';
+                  const repShotInfo = (rep.screenshot && /^data:image\//i.test(rep.screenshot)) ? 'со скриншотом' : 'без скриншота';
+                  const repTextInfo = (rep.reason && rep.reason !== 'Скриншот без текста') ? ` — «${rep.reason}»` : '';
+                  const delRepMsg = `Удалил жалобу пользователя [${repAuthor}] (${repRoute}, ${repShotInfo}${repTextInfo})`;
+                  writeSiteLog(adminActor ? `${adminActor}: ${delRepMsg}` : delRepMsg);
                   showToast('Жалоба удалена');
                 } catch (err) {
                   repDelBtn.disabled = false;
