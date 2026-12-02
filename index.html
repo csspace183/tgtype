@@ -9966,13 +9966,18 @@
       if (toggleImgbbStorage) {
         toggleImgbbStorage.addEventListener('change', async () => {
           const nextVal = toggleImgbbStorage.checked;
-          if (nextVal && !imgbbApiKey) {
+                    if (nextVal && !imgbbApiKey) {
             toggleImgbbStorage.checked = false;
             showToast('Сначала вставьте API-ключ ImgBB', true);
             imgbbApiKeyInput?.focus();
             return;
           }
-          await db.collection('settings').doc('global').set({
+          toggleImgbbStorage.disabled = true;
+          try {
+            await db.collection('user_private').doc(currentUser.uid).set({
+              imgbbUploadEnabled: nextVal
+            }, { merge: true });
+            imgbbUploadEnabled = nextVal;
             localStorage.setItem('tgtype_imgbb_enabled', nextVal ? '1' : '0');
             syncImgbbToggleUI();
             const adminActor = getLoginName(currentUser);
@@ -9994,6 +9999,9 @@
         try {
           await db.collection('user_private').doc(currentUser.uid).set({
             imgbbApiKey: cleanKey
+          }, { merge: true });
+          imgbbApiKey = cleanKey;
+
           }, { merge: true });
           imgbbApiKey = cleanKey;
 
@@ -13107,18 +13115,20 @@ const titleText = titleEl.innerText.trim();
         const remoteBuildLabel = match ? match[1].trim() : initialBuildLabel;
 
         if (remoteSig !== baselineHtmlSignature) {
-          const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
+                    const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
           const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
-                    if (!isProtectedEditor && !isArticleEditor) {
-            window.location.reload();
+          if (!isProtectedEditor && !isArticleEditor) {
+            const nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('_r', Date.now().toString(36));
+            window.location.replace(nextUrl.toString());
           } else {
             pendingReloadAfterSave = true;
-                        if (!updateNotified) {
+            if (!updateNotified) {
               updateNotified = true;
               showToast(`Вышло обновление (${remoteBuildLabel}) — сохраните текст`, false, true);
             }
-
           }
+
         }
       } catch (e) {}
     }
