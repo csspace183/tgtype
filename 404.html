@@ -1253,8 +1253,19 @@
       box-shadow: 0 0 0 1.5px var(--bg);
       pointer-events: none;
     }
-    body.is-admin-user .site-ver-badge,
+        body.is-admin-user .site-ver-badge,
     body.show-ver-for-all .site-ver-badge {
+      display: inline-block;
+    }
+    .dev-mode-badge {
+      display: none;
+      font-size: 13px;
+      line-height: 1;
+      user-select: none;
+      margin-left: -10px;
+    }
+    body.is-dev-mode.is-admin-user .dev-mode-badge,
+    body.is-dev-mode.show-ver-for-all .dev-mode-badge {
       display: inline-block;
     }
 
@@ -2656,8 +2667,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.9</a>😴
-
+                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.9</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">😴</span>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -3879,9 +3889,13 @@
 
          const siteVerBadge = document.getElementById('siteVerBadge');
     const SEEN_BUILD_KEY = 'tgtype_seen_build';
-    if (localStorage.getItem('tgtype_show_build_all') === '1') {
+        if (localStorage.getItem('tgtype_show_build_all') === '1') {
       document.body.classList.add('show-ver-for-all');
     }
+    if (localStorage.getItem('tgtype_dev_mode') === '1') {
+      document.body.classList.add('is-dev-mode');
+    }
+
     if (siteVerBadge) {
       const curVerLabel = siteVerBadge.textContent.trim();
       const curPathClean = window.location.pathname.replace(/^\/+|\/+$/g, '');
@@ -7392,9 +7406,9 @@
                     switchFeatureEnabled = cfg.switchAccountEnabled !== false;
           localStorage.setItem('tgtype_switch_btn_enabled', switchFeatureEnabled ? '1' : '0');
           updateSwitchAccButtonVisibility();
-
           const nextDevMode = Boolean(cfg.devMode);
           localStorage.setItem('tgtype_dev_mode', nextDevMode ? '1' : '0');
+          document.body.classList.toggle('is-dev-mode', nextDevMode);
           if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(nextDevMode);
 
           imgCompressEnabled = cfg.imgCompressEnabled !== false;
@@ -10281,8 +10295,10 @@
           await db.collection('settings').doc('global').set({
             devMode: val
           }, { merge: true });
-          localStorage.setItem('tgtype_dev_mode', val ? '1' : '0');
+                    localStorage.setItem('tgtype_dev_mode', val ? '1' : '0');
+          document.body.classList.toggle('is-dev-mode', val);
           if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(val);
+
           const adminActor = getLoginName(currentUser);
           const msg = val ? 'Включён режим разработки (обновление каждые 2 сек.)' : 'Выключен режим разработки';
           writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
