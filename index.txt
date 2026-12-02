@@ -285,16 +285,17 @@
     }
     .publish-btn:hover:not(:disabled):not(.is-saved):not(.is-saving) { background: var(--text); color: var(--bg); }
     .publish-btn:disabled:not(.is-saved):not(.is-saving) { opacity: 0.35; cursor: default; }
-    .editor-header.is-editing .publish-btn:disabled:not(.is-saved):not(.is-saving) {
+       .editor-header.is-editing .publish-btn:disabled:not(.is-saved):not(.is-saving):not(.is-error) {
       display: none !important;
     }
+
     .publish-btn.is-saving {
       opacity: 1;
       cursor: wait;
       border-color: var(--text);
       color: var(--text);
     }
-    .publish-btn.is-saved {
+        .publish-btn.is-saved {
       border-color: #28a745;
       color: #fff;
       cursor: default;
@@ -302,6 +303,16 @@
     .publish-btn.is-saved::before {
       opacity: 1;
     }
+    .publish-btn.is-error {
+      border-color: #d9534f;
+      color: #fff;
+      cursor: default;
+    }
+    .publish-btn.is-error::before {
+      background: #d9534f;
+      opacity: 1;
+    }
+
     .toolbar-row.view-mode .publish-btn::before {
       transition: none !important;
       opacity: 0 !important;
@@ -2667,7 +2678,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.9</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">😴</span>
+                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.6.9</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -11363,16 +11374,28 @@ const titleText = titleEl.innerText.trim();
       setStatus('');
       await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
-      if (articleLimitEnabled && !isAdmin(currentUser)) {
+            if (articleLimitEnabled && !isAdmin(currentUser)) {
         const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyEl.innerHTML).length;
         if (rawPayloadSize > maxArticleSizeKb * 1024) {
+          const curSizeStr = rawPayloadSize >= 1024 * 1024
+            ? `${(rawPayloadSize / (1024 * 1024)).toFixed(2)} МБ`
+            : `${Math.round(rawPayloadSize / 1024)} КБ`;
           actionBtn.classList.remove('is-saving');
-          setActionBtnText('ОПУБЛИКОВАТЬ');
-          setStatus(`Статья слишком большая (максимум ${maxArticleSizeKb} КБ). Уменьшите размер или количество картинок.`, 'error');
-          updatePublishState();
+          actionBtn.classList.add('is-error');
+          actionBtn.disabled = false;
+          setActionBtnText('ОШИБКА');
+          showToast(`Размер статьи превышает допустимый: ${curSizeStr} / ${maxArticleSizeKb} КБ (max)`, true);
+          if (savedBtnTimer) clearTimeout(savedBtnTimer);
+          savedBtnTimer = setTimeout(() => {
+            savedBtnTimer = null;
+            actionBtn.classList.remove('is-error');
+            setActionBtnText('ОПУБЛИКОВАТЬ');
+            updatePublishState();
+          }, 2600);
           return;
         }
       }
+
       if (!isAdmin(currentUser)) {
         if (!currentSlug) {
           let hourPosts = [];
