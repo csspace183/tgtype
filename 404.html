@@ -2420,6 +2420,40 @@
       line-height: 1.4;
       margin-bottom: 12px;
     }
+        .tg-progress-pill {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      z-index: 300;
+      background: var(--popover-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 6px 22px var(--shadow);
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    .tg-progress-pill.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+    .tg-progress-spin {
+      width: 14px;
+      height: 14px;
+      border: 2px solid var(--border);
+      border-top-color: #28a745;
+      border-radius: 50%;
+      animation: tgSpin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
     .tg-toast {
       position: fixed;
       top: 50%;
@@ -2439,6 +2473,7 @@
       transition: opacity 0.2s ease, transform 0.2s ease;
       text-align: center;
     }
+
     .tg-toast.is-ban {
       background: #d9534f;
     }
@@ -2880,10 +2915,8 @@
       </form>
     </div>
   </div>
-
+  <div id="tgProgressPill" class="tg-progress-pill"><span class="tg-progress-spin"></span><span id="tgProgressText">Загрузка...</span></div>
   <div id="tgToast" class="tg-toast"></div>
-
-
 
   <div id="authModal" class="modal-bg">
     <div class="modal-box">
@@ -2999,10 +3032,22 @@
           });
         }
       }
+        const tgProgressPill = document.getElementById('tgProgressPill');
+    const tgProgressText = document.getElementById('tgProgressText');
+    function showProgressPill(msg) {
+      if (!tgProgressPill) return;
+      if (tgProgressText) tgProgressText.textContent = msg || 'Загрузка...';
+      tgProgressPill.classList.add('show');
+    }
+    function hideProgressPill() {
+      if (!tgProgressPill) return;
+      tgProgressPill.classList.remove('show');
+    }
 
         const tgToast = document.getElementById('tgToast');
     let toastTimer = null;
     function showToast(msg, isBan = false) {
+
       if (!tgToast) return;
       tgToast.textContent = msg;
       tgToast.classList.toggle('is-ban', Boolean(isBan));
@@ -4968,11 +5013,11 @@
             const fallbackThumb = thumbsList[thumbIdx++] || m.slice(5, -1);
             return `alt="__TG_CLIP_IMG_${clipId}_${idx}__" data-clip-ref="__TG_CLIP_IMG_${clipId}_${idx}__" src="${fallbackThumb}"`;
           });
-
-                    window.__tgClipImages[clipId] = imgsList;
+          window.__tgClipImages[clipId] = imgsList;
           saveClipImagesToIdb(clipId, imgsList);
           if (!imgCompressEnabled && db) {
-            showToast('Подготовка оригиналов...');
+            let doneCount = 0;
+            showProgressPill(`Копирование оригиналов (0/${imgsList.length})...`);
             Promise.all(imgsList.map(async (fullDataUrl, idx) => {
               const parts = splitStringByUtf8Bytes(fullDataUrl, 720000);
               await Promise.all(parts.map((p, pi) =>
@@ -4982,9 +5027,14 @@
                 partsCount: parts.length,
                 at: Date.now()
               });
+              doneCount++;
+              showProgressPill(`Копирование оригиналов (${doneCount}/${imgsList.length})...`);
             })).then(() => {
+              hideProgressPill();
               showToast('Скопировано (оригинал 100%)');
-            }).catch(() => {});
+            }).catch(() => {
+              hideProgressPill();
+            });
           }
         }
 
@@ -6861,34 +6911,38 @@
         const clipIdsInPaste = Array.from(new Set(
           Array.from(html.matchAll(/__TG_CLIP_IMG_([^_"']+)_\d+__/g)).map(m => m[1])
         ));
-                      if (clipIdsInPaste.length > 0) {
-          await Promise.all(clipIdsInPaste.map(async cid => {
-            let imgs = await loadClipImagesFromIdb(cid);
-            if (!Array.isArray(imgs) && db) {
-              const loadedRemote = [];
-
-                            for (let idx = 0; idx < 30; idx++) {
-                let metaSnap = null;
-                for (let attempt = 0; attempt < 15; attempt++) {
-                  metaSnap = await db.collection('clip_buffers').doc(`${cid}_${idx}`).get().catch(() => null);
-                  if (metaSnap && metaSnap.exists) break;
-                  if (idx > 0) break;
-                  await new Promise(r => setTimeout(r, 250));
+                if (clipIdsInPaste.length > 0) {
+          showProgressPill('Вставка оригиналов...');
+          try {
+            await Promise.all(clipIdsInPaste.map(async cid => {
+              let imgs = await loadClipImagesFromIdb(cid);
+              if (!Array.isArray(imgs) && db) {
+                const loadedRemote = [];
+                for (let idx = 0; idx < 30; idx++) {
+                  let metaSnap = null;
+                  for (let attempt = 0; attempt < 15; attempt++) {
+                    metaSnap = await db.collection('clip_buffers').doc(`${cid}_${idx}`).get().catch(() => null);
+                    if (metaSnap && metaSnap.exists) break;
+                    if (idx > 0) break;
+                    await new Promise(r => setTimeout(r, 250));
+                  }
+                  if (!metaSnap || !metaSnap.exists) break;
+                  const pCount = Number(metaSnap.data().partsCount || 0);
+                  const partDocs = await Promise.all(Array.from({ length: pCount }, (_, pi) =>
+                    db.collection('clip_buffers').doc(`${cid}_${idx}_${pi}`).get().catch(() => null)
+                  ));
+                  loadedRemote.push(partDocs.map(d => (d && d.exists ? d.data().part : '')).join(''));
                 }
-                if (!metaSnap || !metaSnap.exists) break;
-                const pCount = Number(metaSnap.data().partsCount || 0);
-
-                const partDocs = await Promise.all(Array.from({ length: pCount }, (_, pi) =>
-                  db.collection('clip_buffers').doc(`${cid}_${idx}_${pi}`).get().catch(() => null)
-                ));
-                loadedRemote.push(partDocs.map(d => (d && d.exists ? d.data().part : '')).join(''));
-                metaSnap.ref.delete().catch(() => {});
-                partDocs.forEach(d => d && d.exists && d.ref.delete().catch(() => {}));
+                if (loadedRemote.length > 0) {
+                  imgs = loadedRemote;
+                  saveClipImagesToIdb(cid, imgs);
+                }
               }
-              if (loadedRemote.length > 0) imgs = loadedRemote;
-            }
-            if (Array.isArray(imgs)) window.__tgClipImages[cid] = imgs;
-          }));
+              if (Array.isArray(imgs)) window.__tgClipImages[cid] = imgs;
+            }));
+          } finally {
+            hideProgressPill();
+          }
         }
 
         const cleanHtml = sanitizePastedHtml(html);
