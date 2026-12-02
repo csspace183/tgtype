@@ -1325,7 +1325,8 @@
       color: var(--text);
       border-color: var(--text);
     }
-    .tg-code-head-copy {
+        .tg-code-head-copy,
+    .tg-code-head-download {
       background: none;
       color: var(--muted);
       border: 1px solid var(--code-border);
@@ -1339,10 +1340,12 @@
       gap: 4px;
       transition: color 0.15s ease, border-color 0.15s ease;
     }
-    .tg-code-head-copy:hover {
+    .tg-code-head-copy:hover,
+    .tg-code-head-download:hover {
       color: var(--text);
       border-color: var(--text);
     }
+
     #story .tg-code-block.is-collapsed .tg-code-foot,
     #story .tg-code-block.is-short .tg-code-foot {
       display: none;
@@ -4364,7 +4367,8 @@
     }
 
     // Подсветка синтаксиса для блока кода с автоопределением языка
-    const COPY_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+        const COPY_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    const DOWNLOAD_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 
     function escapeHtml(str) {
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -4512,13 +4516,21 @@
         headToggle.textContent = 'Развернуть ▾';
         leftBox.appendChild(headToggle);
       }
-      if (leftBox && !leftBox.querySelector('.tg-code-head-copy')) {
+            if (leftBox && !leftBox.querySelector('.tg-code-head-copy')) {
         const headCopy = document.createElement('button');
         headCopy.type = 'button';
         headCopy.className = 'tg-code-head-copy tg-code-copy';
         headCopy.title = 'Скопировать';
         headCopy.innerHTML = COPY_ICON_SVG;
         leftBox.appendChild(headCopy);
+      }
+      if (leftBox && !leftBox.querySelector('.tg-code-head-download')) {
+        const headDl = document.createElement('button');
+        headDl.type = 'button';
+        headDl.className = 'tg-code-head-download';
+        headDl.title = 'Скачать в .txt';
+        headDl.innerHTML = DOWNLOAD_ICON_SVG;
+        leftBox.appendChild(headDl);
       }
 
       let foot = block.querySelector('.tg-code-foot');
@@ -4687,9 +4699,11 @@
           <div class="tg-code-head-left">
             <span class="tg-code-lang" contenteditable="true" spellcheck="false">code</span>
             <span class="tg-code-tag-wrap is-empty">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+                        <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
             <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+            <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
           </div>
+
           <div class="tg-code-head-right">
             <button type="button" class="tg-code-del" title="Удалить блок">✕</button>
           </div>
@@ -6465,7 +6479,7 @@
         saveDraftToLocal();
         return;
       }
-      const copyCodeBtn = e.target.closest('.tg-code-copy');
+           const copyCodeBtn = e.target.closest('.tg-code-copy');
       if (copyCodeBtn && storyEl.contains(copyCodeBtn)) {
         e.preventDefault();
         e.stopPropagation();
@@ -6478,6 +6492,29 @@
         }, 1500);
         return;
       }
+      const dlCodeBtn = e.target.closest('.tg-code-head-download');
+      if (dlCodeBtn && storyEl.contains(dlCodeBtn)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const block = dlCodeBtn.closest('.tg-code-block');
+        const codeText = block?.querySelector('code')?.textContent || '';
+        const rawTitle = (block?.querySelector('.tg-code-lang')?.textContent || 'code').trim();
+        const rawVer = (block?.querySelector('.tg-code-tag')?.textContent || '').trim();
+        const combinedName = rawVer ? `${rawTitle} ${rawVer}` : rawTitle;
+        const safeFileName = (combinedName.replace(/[\\/:*?"<>|]/g, '').trim() || 'code') + '.txt';
+        const blob = new Blob([codeText], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = safeFileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Скачано: ${safeFileName}`);
+        return;
+      }
+
       const editCodeBtn = e.target.closest('.tg-code-edit');
       if (editCodeBtn && storyEl.contains(editCodeBtn)) {
         e.preventDefault();
@@ -6507,13 +6544,13 @@
         updateCodeToggleUI(block);
       }
     });
-
     storyEl.addEventListener('mousedown', e => {
-      const codeActionBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle, .tg-code-copy, .tg-code-del');
+      const codeActionBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle, .tg-code-copy, .tg-code-head-download, .tg-code-del');
       if (codeActionBtn && storyEl.contains(codeActionBtn)) {
         e.preventDefault();
       }
     }, true);
+
             storyEl.addEventListener('keydown', e => {
       if ((e.ctrlKey || e.metaKey) && !isViewMode) {
         if (!e.altKey) {
@@ -6861,9 +6898,11 @@
               <div class="tg-code-head-left">
                 <span class="tg-code-lang" contenteditable="true" spellcheck="false"></span>
                 <span class="tg-code-tag-wrap${rawTag ? '' : ' is-empty'}">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-                <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
-                <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
-              </div>
+                            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+            <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+            <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
+          </div>
+
               <div class="tg-code-head-right">
                 <button type="button" class="tg-code-del" title="Удалить блок">✕</button>
               </div>
@@ -6937,9 +6976,11 @@
               <div class="tg-code-head-left">
                 <span class="tg-code-lang" contenteditable="true" spellcheck="false"></span>
                 <span class="tg-code-tag-wrap is-empty">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-                <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
-                <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
-              </div>
+                            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+            <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+            <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
+          </div>
+
               <div class="tg-code-head-right">
                 <button type="button" class="tg-code-del" title="Удалить блок">✕</button>
               </div>
