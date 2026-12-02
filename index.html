@@ -10723,20 +10723,25 @@
                     const adminMode = isAdmin(currentUser);
       let onlyTodayFilter = new URLSearchParams(window.location.search).get('today') === '1';
       let adminOnlyMine = false;
-      function updateBlogHeaderUI() {
-
+           function updateBlogHeaderUI() {
         if (!adminMode) {
           titleEl.textContent = 'Мои публикации';
           document.title = 'Мои публикации — tgtype';
           return;
         }
-        const scopeLabel = adminOnlyMine ? 'Мои публикации' : 'Все публикации';
-        const suffixLabel = onlyTodayFilter ? ' (За сегодня)' : ' (Все публикации)';
-        titleEl.innerHTML = `<span id="blogScopeToggleBtn" class="blog-scope-toggle" title="Нажмите, чтобы переключить: Все публикации ↔ Мои публикации">${scopeLabel}</span>${suffixLabel}`;
-        document.title = `${scopeLabel}${suffixLabel} — tgtype`;
+        const innerLabel = onlyTodayFilter
+          ? 'За сегодня'
+          : (adminOnlyMine ? 'Мои публикации' : 'Все публикации');
+        titleEl.innerHTML = `Все публикации (<span id="blogScopeToggleBtn" class="blog-scope-toggle" title="Нажмите, чтобы переключить: Все публикации ↔ Мои публикации">${innerLabel}</span>)`;
+        document.title = `Все публикации (${innerLabel}) — tgtype`;
         const toggleSpan = titleEl.querySelector('#blogScopeToggleBtn');
         if (toggleSpan) {
-          toggleSpan.addEventListener('click', () => {
+          toggleSpan.addEventListener('click', e => {
+            e.stopPropagation();
+            if (onlyTodayFilter) {
+              onlyTodayFilter = false;
+              window.history.replaceState({}, '', '/blog');
+            }
             adminOnlyMine = !adminOnlyMine;
             updateBlogHeaderUI();
             renderList(searchInput.value);
