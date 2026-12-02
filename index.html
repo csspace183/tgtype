@@ -1020,20 +1020,19 @@
     #story[contenteditable="false"] img:hover {
       opacity: 0.94;
     }
-
     /* Lightbox для картинок в режиме чтения */
     .lightbox-overlay {
       position: fixed;
       inset: 0;
       z-index: 250;
-      background: rgba(0, 0, 0, 0.86);
+      background: rgba(0, 0, 0, 0.88);
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 20px;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.22s ease;
+      transition: opacity 0.22s ease, padding 0.2s ease;
       cursor: zoom-out;
     }
     .lightbox-overlay.open {
@@ -1046,12 +1045,58 @@
       border-radius: 6px;
       box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
       transform: scale(0.95);
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), max-width 0.2s ease, max-height 0.2s ease, border-radius 0.2s ease;
       object-fit: contain;
     }
     .lightbox-overlay.open img {
       transform: scale(1);
     }
+    .lightbox-overlay.is-fullscreen {
+      padding: 0;
+    }
+    .lightbox-overlay.is-fullscreen img {
+      max-width: 100vw;
+      max-height: 100vh;
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .lightbox-controls {
+      position: fixed;
+      top: 14px;
+      right: 18px;
+      z-index: 255;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .lightbox-ctrl-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(0, 0, 0, 0.65);
+      color: #fff;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+    .lightbox-ctrl-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.55);
+      transform: scale(1.06);
+    }
+    .lightbox-ctrl-btn.is-active {
+      border-color: #58a6ff;
+      color: #58a6ff;
+    }
+
     #story a { color: var(--link); text-decoration: underline; cursor: pointer; }
     #story a font[color], #story a span[style*="color"], #story font[color] a, #story span[style*="color"] a {
       color: inherit;
@@ -2972,8 +3017,13 @@
 
 
   <canvas id="snowCanvas" class="snow-canvas"></canvas>
-
   <div id="lightboxOverlay" class="lightbox-overlay">
+    <div class="lightbox-controls">
+      <button type="button" id="lightboxFullscreenBtn" class="lightbox-ctrl-btn" title="Развернуть во весь экран">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+      <button type="button" id="lightboxCloseBtn" class="lightbox-ctrl-btn" title="Закрыть (Esc)">✕</button>
+    </div>
     <img id="lightboxImg" src="" alt="">
   </div>
 
@@ -4092,14 +4142,33 @@
         window.location.href = (currentUser && isAdmin(currentUser)) ? '/panel' : '/changelog';
       });
     }
-    // Lightbox для картинок в режиме чтения
+        // Lightbox для картинок в режиме чтения
+    const lightboxFullscreenBtn = document.getElementById('lightboxFullscreenBtn');
+    const lightboxCloseBtn = document.getElementById('lightboxCloseBtn');
+
     function closeLightbox() {
-      lightboxOverlay.classList.remove('open');
+      lightboxOverlay.classList.remove('open', 'is-fullscreen');
+      lightboxFullscreenBtn?.classList.remove('is-active');
       setTimeout(() => {
         if (!lightboxOverlay.classList.contains('open')) {
           lightboxImg.src = '';
         }
       }, 220);
+    }
+
+    if (lightboxFullscreenBtn) {
+      lightboxFullscreenBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const isFull = lightboxOverlay.classList.toggle('is-fullscreen');
+        lightboxFullscreenBtn.classList.toggle('is-active', isFull);
+        lightboxFullscreenBtn.title = isFull ? 'Обычный размер' : 'Развернуть во весь экран';
+      });
+    }
+    if (lightboxCloseBtn) {
+      lightboxCloseBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        closeLightbox();
+      });
     }
 
     lightboxOverlay.addEventListener('click', closeLightbox);
