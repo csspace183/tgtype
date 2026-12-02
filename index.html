@@ -10720,10 +10720,17 @@
 
         return;
       }
-                    const adminMode = isAdmin(currentUser);
+                 const adminMode = isAdmin(currentUser);
       let onlyTodayFilter = new URLSearchParams(window.location.search).get('today') === '1';
       let adminOnlyMine = false;
-           function updateBlogHeaderUI() {
+      const searchInput = document.createElement('input');
+      searchInput.type = 'text';
+      searchInput.className = 'blog-search';
+      searchInput.placeholder = adminMode
+        ? 'Поиск по заголовку, ссылке или логину автора...'
+        : 'Поиск по вашим публикациям...';
+
+      function updateBlogHeaderUI() {
         if (!adminMode) {
           titleEl.textContent = 'Мои публикации';
           document.title = 'Мои публикации — tgtype';
@@ -10734,20 +10741,25 @@
           : (adminOnlyMine ? 'Мои публикации' : 'Все публикации');
         titleEl.innerHTML = `Все публикации (<span id="blogScopeToggleBtn" class="blog-scope-toggle" title="Нажмите, чтобы переключить: Все публикации ↔ Мои публикации">${innerLabel}</span>)`;
         document.title = `Все публикации (${innerLabel}) — tgtype`;
-        const toggleSpan = titleEl.querySelector('#blogScopeToggleBtn');
-        if (toggleSpan) {
-          toggleSpan.addEventListener('click', e => {
-            e.stopPropagation();
-            if (onlyTodayFilter) {
-              onlyTodayFilter = false;
-              window.history.replaceState({}, '', '/blog');
-            }
-            adminOnlyMine = !adminOnlyMine;
-            updateBlogHeaderUI();
-            renderList(searchInput.value);
-          });
-        }
       }
+
+      titleEl.onclick = e => {
+        if (!adminMode) return;
+        const btn = e.target.closest('#blogScopeToggleBtn');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (onlyTodayFilter) {
+          onlyTodayFilter = false;
+          window.history.replaceState({}, '', '/blog');
+        }
+        adminOnlyMine = !adminOnlyMine;
+        updateBlogHeaderUI();
+        if (typeof renderList === 'function') {
+          renderList(searchInput.value);
+        }
+      };
+      updateBlogHeaderUI();
 
       setStatus('Загрузка публикаций...');
       try {
@@ -10811,15 +10823,8 @@
             buaSnap.forEach(d => { if (isBanStillActive(d.data())) bannedUaSet.add(d.id); });
           } catch (e) {}
         }
-
-        const searchInput = document.createElement('input');
-        searchInput.type = 'text';
-        searchInput.className = 'blog-search';
-        searchInput.placeholder = adminMode
-          ? 'Поиск по заголовку, ссылке или логину автора...'
-          : 'Поиск по вашим публикациям...';
-
         const ul = document.createElement('ul');
+
         ul.className = 'posts-list';
 
         const globeSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
