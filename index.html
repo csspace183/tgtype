@@ -7106,8 +7106,9 @@
         let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
       let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
-    let articleLimitEnabled = localStorage.getItem('tgtype_article_limit_enabled') !== '0';
-    let maxArticleSizeKb = Math.min(980, Math.max(50, Number(localStorage.getItem('tgtype_max_article_kb') || 750) || 750));
+        let articleLimitEnabled = localStorage.getItem('tgtype_article_limit_enabled') !== '0';
+    let maxArticleSizeKb = Math.min(51200, Math.max(50, Number(localStorage.getItem('tgtype_max_article_kb') || 750) || 750));
+
     function splitStringByUtf8Bytes(str, maxBytes = 720000) {
       const s = String(str || '');
       if (!s) return [''];
@@ -7432,9 +7433,8 @@
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
           articleLimitEnabled = cfg.articleLimitEnabled !== false;
           localStorage.setItem('tgtype_article_limit_enabled', articleLimitEnabled ? '1' : '0');
-
           const cfgMaxKb = Number(cfg.maxArticleSizeKb);
-          maxArticleSizeKb = (!isNaN(cfgMaxKb) && cfgMaxKb >= 50 && cfgMaxKb <= 980) ? Math.round(cfgMaxKb) : 750;
+          maxArticleSizeKb = (!isNaN(cfgMaxKb) && cfgMaxKb >= 50 && cfgMaxKb <= 51200) ? Math.round(cfgMaxKb) : 750;
           localStorage.setItem('tgtype_max_article_kb', String(maxArticleSizeKb));
 
           const cfgLockMins = Number(cfg.loginLockMinutes);
@@ -8462,10 +8462,10 @@
                 <span class="tg-switch-slider"></span>
               </label>
             </div>
-                       <div class="panel-dual-cell" style="align-items: flex-start;">
+                        <div class="panel-dual-cell" style="align-items: flex-start;">
               <div style="min-width:0;">
                 <div class="panel-toggle-title">Макс. размер статьи (КБ)</div>
-                <div class="panel-toggle-desc">Лимит веса статьи (до 980 КБ)</div>
+                <div class="panel-toggle-desc" id="maxArticleKbDesc">Лимит веса статьи (до 50 МБ)</div>
                 <div style="margin-top:8px;">
                   <label class="tg-switch">
                     <input type="checkbox" id="toggleArticleLimit" checked>
@@ -8474,7 +8474,7 @@
                 </div>
               </div>
               <div id="maxArticleLimitControls" style="display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0; transition: opacity 0.2s ease;">
-                <input type="number" id="maxArticleKbInput" min="50" max="980" step="10" value="750" style="width:66px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                <input type="number" id="maxArticleKbInput" min="50" max="51200" step="10" value="750" style="width:74px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
                 <div style="display:flex; align-items:center; gap:5px;">
                   <button type="button" id="saveMaxArticleKbBtn" class="panel-online-btn">ОК</button>
                   <button type="button" id="resetMaxArticleKbBtn" class="panel-online-btn" title="Вернуть по умолчанию: вкл., 750 КБ">Сброс</button>
@@ -9461,10 +9461,18 @@
           maxArticleLimitControls.style.opacity = curArticleLimitOn ? '1' : '0.45';
           maxArticleLimitControls.style.pointerEvents = curArticleLimitOn ? 'auto' : 'none';
         }
-        if (maxArticleKbInput && document.activeElement !== maxArticleKbInput && !saveMaxArticleKbBtn.disabled) {
+               if (maxArticleKbInput && document.activeElement !== maxArticleKbInput && !saveMaxArticleKbBtn.disabled) {
           const curMaxKb = Number(liveState.cfg.maxArticleSizeKb);
-          maxArticleKbInput.value = (!isNaN(curMaxKb) && curMaxKb >= 50 && curMaxKb <= 980) ? String(Math.round(curMaxKb)) : '750';
+          const resolvedKb = (!isNaN(curMaxKb) && curMaxKb >= 50 && curMaxKb <= 51200) ? Math.round(curMaxKb) : 750;
+          maxArticleKbInput.value = String(resolvedKb);
+          const descEl = wrap.querySelector('#maxArticleKbDesc');
+          if (descEl) {
+            descEl.textContent = resolvedKb >= 1024
+              ? `Лимит: ${(resolvedKb / 1024).toFixed(2)} МБ (до 50 МБ)`
+              : 'Лимит веса статьи (до 50 МБ)';
+          }
         }
+
 
 
 
@@ -10321,10 +10329,9 @@
           toggleDevMode.disabled = false;
         }
       });
-
       const applyMaxArticleKbSave = async () => {
         const rawKb = parseInt(maxArticleKbInput.value, 10);
-        const validKb = (!isNaN(rawKb) && rawKb >= 50) ? Math.min(980, rawKb) : 750;
+        const validKb = (!isNaN(rawKb) && rawKb >= 50) ? Math.min(51200, rawKb) : 750;
         maxArticleKbInput.value = String(validKb);
         saveMaxArticleKbBtn.disabled = true;
         try {
@@ -10333,9 +10340,10 @@
           }, { merge: true });
           maxArticleSizeKb = validKb;
           localStorage.setItem('tgtype_max_article_kb', String(validKb));
+          const sizeLabel = validKb >= 1024 ? `${validKb} КБ (${(validKb / 1024).toFixed(2)} МБ)` : `${validKb} КБ`;
           const adminActor = getLoginName(currentUser);
-          writeSiteLog(adminActor ? `${adminActor}: Изменён лимит размера статьи (${validKb} КБ)` : `Изменён лимит размера статьи (${validKb} КБ)`);
-          showToast(`Лимит размера статьи: ${validKb} КБ`);
+          writeSiteLog(adminActor ? `${adminActor}: Изменён лимит размера статьи (${sizeLabel})` : `Изменён лимит размера статьи (${sizeLabel})`);
+          showToast(`Лимит размера статьи: ${sizeLabel}`);
         } catch (err) {
           alert('Ошибка сохранения: ' + err.message);
         } finally {
@@ -11377,14 +11385,18 @@ const titleText = titleEl.innerText.trim();
             if (articleLimitEnabled && !isAdmin(currentUser)) {
         const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyEl.innerHTML).length;
         if (rawPayloadSize > maxArticleSizeKb * 1024) {
-          const curSizeStr = rawPayloadSize >= 1024 * 1024
+                    const curSizeStr = rawPayloadSize >= 1024 * 1024
             ? `${(rawPayloadSize / (1024 * 1024)).toFixed(2)} МБ`
             : `${Math.round(rawPayloadSize / 1024)} КБ`;
+          const maxLimitStr = maxArticleSizeKb >= 1024
+            ? `${(maxArticleSizeKb / 1024).toFixed(2)} МБ`
+            : `${maxArticleSizeKb} КБ`;
           actionBtn.classList.remove('is-saving');
           actionBtn.classList.add('is-error');
           actionBtn.disabled = false;
           setActionBtnText('ОШИБКА');
-          showToast(`Размер статьи превышает допустимый: ${curSizeStr} / ${maxArticleSizeKb} КБ (max)`, true);
+          showToast(`Размер статьи превышает допустимый: ${curSizeStr} / ${maxLimitStr} (max)`, true);
+
           if (savedBtnTimer) clearTimeout(savedBtnTimer);
           savedBtnTimer = setTimeout(() => {
             savedBtnTimer = null;
