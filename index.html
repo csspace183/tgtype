@@ -9032,16 +9032,34 @@
         </div>
 
       `;
-      storyEl.after(wrap);
+            storyEl.after(wrap);
       wrap.querySelectorAll('.online-table-wrap, .users-dir-table-wrap').forEach(scrollBox => {
         let isDragging = false;
         let hasDragged = false;
         let startX = 0;
         let startScrollLeft = 0;
+        let selectPauseUntil = 0;
+        let pauseTimer = null;
+
+        const restoreGrabCursor = () => {
+          if (Date.now() >= selectPauseUntil) {
+            scrollBox.style.cursor = 'grab';
+          }
+        };
         scrollBox.style.cursor = 'grab';
 
         scrollBox.addEventListener('mousedown', e => {
+          if (e.button === 1) {
+            e.preventDefault();
+            isDragging = true;
+            hasDragged = true;
+            startX = e.pageX - scrollBox.offsetLeft;
+            startScrollLeft = scrollBox.scrollLeft;
+            scrollBox.style.cursor = 'grabbing';
+            return;
+          }
           if (e.button !== 0 || e.target.closest('button, input, a')) return;
+          if (Date.now() < selectPauseUntil) return;
           isDragging = true;
           hasDragged = false;
           startX = e.pageX - scrollBox.offsetLeft;
@@ -9055,14 +9073,23 @@
           const x = e.pageX - scrollBox.offsetLeft;
           const walk = x - startX;
           if (Math.abs(walk) > 4) hasDragged = true;
-          scrollBox.scrollLeft = startScrollLeft - walk;
+          if (hasDragged) {
+            scrollBox.scrollLeft = startScrollLeft - walk;
+          }
         });
 
         window.addEventListener('mouseup', () => {
           if (!isDragging) return;
           isDragging = false;
-          scrollBox.style.cursor = 'grab';
           scrollBox.style.userSelect = '';
+          if (!hasDragged) {
+            selectPauseUntil = Date.now() + 4500;
+            scrollBox.style.cursor = 'text';
+            if (pauseTimer) clearTimeout(pauseTimer);
+            pauseTimer = setTimeout(restoreGrabCursor, 4550);
+          } else {
+            restoreGrabCursor();
+          }
         });
 
         scrollBox.addEventListener('click', e => {
@@ -9072,7 +9099,15 @@
             hasDragged = false;
           }
         }, true);
+
+        scrollBox.addEventListener('wheel', e => {
+          if (e.shiftKey && e.deltaY !== 0) {
+            e.preventDefault();
+            scrollBox.scrollLeft += e.deltaY;
+          }
+        }, { passive: false });
       });
+
             const quotaStorageText = wrap.querySelector('#quotaStorageText');
 
       const quotaStorageFill = wrap.querySelector('#quotaStorageFill');
