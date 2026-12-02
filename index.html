@@ -9252,7 +9252,6 @@
             showToast(`Аккаунт ${rawLogin} забанен`, true);
           }
         });
-
         floatingModMenu.querySelector('.fm-uni-ban-ip')?.addEventListener('click', async () => {
           closeFloatingModMenu();
           const modActor = getLoginName(currentUser);
@@ -9275,7 +9274,28 @@
               bannedAt: nowTs,
               expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
             });
-lastBannedAccount: prevBanned,
+            const logMsg = `Забанен IP ${targetIp} [${buildLabel('ip')}]${res.reason ? ' — ' + res.reason : ''}`;
+            writeSiteLog(modActor ? `${modActor}: ${logMsg}` : logMsg);
+            showToast(`IP ${targetIp} забанен`, true);
+          }
+        });
+
+        floatingModMenu.querySelector('.fm-uni-ban-ua')?.addEventListener('click', async () => {
+          closeFloatingModMenu();
+          const modActor = getLoginName(currentUser);
+          if (isUaBanned) {
+            await db.collection('banned_uas').doc(uaKey).delete();
+            writeSiteLog(modActor ? `${modActor}: Разбанен User-Agent [${buildLabel()}]` : 'Разбанен User-Agent');
+            showToast('User-Agent разбанен');
+          } else {
+            const res = await openBanReasonModal('Забанить User-Agent', `User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(targetUa)}</span>`);
+            if (res === null) return;
+            const nowTs = Date.now();
+            await db.collection('banned_uas').doc(uaKey).set({
+              userAgent: targetUa,
+              login: isGuest ? 'Гость' : rawLogin,
+              targetUid: targetUid,
+              lastBannedAccount: prevBanned,
               ip: targetIp,
               reason: res.reason,
               bannedAt: nowTs,
@@ -9343,33 +9363,6 @@ lastBannedAccount: prevBanned,
           if (deleted) showToast('Аккаунт удалён', true);
         });
       };
-            const logMsg = `Забанен IP ${targetIp} [${buildLabel('ip')}]${res.reason ? ' — ' + res.reason : ''}`;
-            writeSiteLog(modActor ? `${modActor}: ${logMsg}` : logMsg);
-            showToast(`IP ${targetIp} забанен`, true);
-          }
-        });
-
-        floatingModMenu.querySelector('.fm-uni-ban-ua')?.addEventListener('click', async () => {
-          closeFloatingModMenu();
-          const modActor = getLoginName(currentUser);
-          if (isUaBanned) {
-            await db.collection('banned_uas').doc(uaKey).delete();
-            writeSiteLog(modActor ? `${modActor}: Разбанен User-Agent [${buildLabel()}]` : 'Разбанен User-Agent');
-            showToast('User-Agent разбанен');
-          } else {
-            const res = await openBanReasonModal('Забанить User-Agent', `User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(targetUa)}</span>`);
-            if (res === null) return;
-            const nowTs = Date.now();
-            await db.collection('banned_uas').doc(uaKey).set({
-              userAgent: targetUa,
-              login: isGuest ? 'Гость' : rawLogin,
-              targetUid: targetUid,
-              lastBannedAccount: prevBanned,
-              ip: targetIp,
-              reason: res.reason,
-              bannedAt: nowTs,
-              expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
-            });
 
       cleanOldPresenceBtn.addEventListener('click', async () => {
         cleanOldPresenceBtn.disabled = true;
