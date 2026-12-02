@@ -5040,9 +5040,9 @@
             const fallbackThumb = thumbsList[thumbIdx++] || m.slice(5, -1);
             return `alt="__TG_CLIP_IMG_${clipId}_${idx}__" data-clip-ref="__TG_CLIP_IMG_${clipId}_${idx}__" src="${fallbackThumb}"`;
           });
-          window.__tgClipImages[clipId] = imgsList;
+                   window.__tgClipImages[clipId] = imgsList;
           saveClipImagesToIdb(clipId, imgsList);
-                   if (!imgCompressEnabled && db) {
+          if ((!imgCompressEnabled || isAdmin(currentUser)) && db) {
             let doneCount = 0;
             showProgressPill(`Подождите, копирую оригиналы (0/${imgsList.length})...`);
             Promise.all(imgsList.map(async (fullDataUrl, idx) => {
@@ -6973,10 +6973,26 @@
             hideProgressPill();
           }
         }
-
-        const cleanHtml = sanitizePastedHtml(html);
+        let cleanHtml = sanitizePastedHtml(html);
+        if (cleanHtml.trim() && imgCompressEnabled && !isAdmin(currentUser)) {
+          const tmpCompressBox = document.createElement('div');
+          tmpCompressBox.innerHTML = cleanHtml;
+          const pastedImgs = Array.from(tmpCompressBox.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
+          if (pastedImgs.length > 0) {
+            showProgressPill(`Сжатие изображений (${imgCompressQuality}%, ${imgCompressMaxWidth}px)...`);
+            try {
+              await Promise.all(pastedImgs.map(async im => {
+                im.src = await compressDataUrlWithSettings(im.src);
+              }));
+              cleanHtml = tmpCompressBox.innerHTML;
+            } finally {
+              hideProgressPill();
+            }
+          }
+        }
 
         if (cleanHtml.trim()) {
+
           if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block')) {
             storyEl.innerHTML = '';
           }
@@ -7162,9 +7178,42 @@
       updatePublishState();
       saveDraftToLocal();
     }
+    function compressDataUrlWithSettings(dataUrl) {
+      return new Promise(resolve => {
+        if (!imgCompressEnabled || !dataUrl || !dataUrl.startsWith('data:image/')) {
+          resolve(dataUrl);
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          const MAX_WIDTH = imgCompressMaxWidth;
+          let width = img.width;
+          let height = img.height;
+          if (width <= MAX_WIDTH && imgCompressQuality >= 100) {
+            resolve(dataUrl);
+            return;
+          }
+          if (width > MAX_WIDTH) {
+            height = Math.round(height * MAX_WIDTH / width);
+            width = MAX_WIDTH;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', imgCompressQuality / 100));
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+    }
 
     function compressAndInsertImage(file) {
       if (!file) return;
+
       const reader = new FileReader();
       reader.onload = event => {
         const rawResult = event.target.result;
