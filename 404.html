@@ -7626,35 +7626,46 @@
         }
       } catch (e) {}
     }
-
-    async function uploadDataUrlToImgbb(dataUrl, timeoutMs = 25000) {
+    window.__lastImgbbFailReason = '';
+    async function uploadDataUrlToImgbb(dataUrl, timeoutMs = 30000) {
+      window.__lastImgbbFailReason = '';
       await ensureImgbbConfigReady();
-      if (!imgbbUploadEnabled) return null;
+      if (!imgbbUploadEnabled) { window.__lastImgbbFailReason = 'выкл. в панели'; return null; }
       const key = (imgbbApiKey || '').trim();
-      if (!key || !dataUrl || !dataUrl.startsWith('data:image/')) return null;
+      if (!key) { window.__lastImgbbFailReason = 'нет ключа'; return null; }
+      if (!dataUrl || !dataUrl.startsWith('data:image/')) return null;
       const commaIdx = dataUrl.indexOf(',');
       if (commaIdx === -1) return null;
       const base64Body = dataUrl.slice(commaIdx + 1);
       const ctrl = new AbortController();
       const timerId = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
-        const fd = new FormData();
-        fd.append('key', key);
-        fd.append('image', base64Body);
+        const params = new URLSearchParams();
+        params.append('key', key);
+        params.append('image', base64Body);
         const imgbbHost = ['api', 'imgbb', 'com'].join('.');
         const imgbbEndpoint = ['https:', '', imgbbHost, '1', 'upload'].join('/');
         const res = await fetch(imgbbEndpoint, {
           method: 'POST',
-          body: fd,
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: params.toString(),
           signal: ctrl.signal
         });
         clearTimeout(timerId);
-        if (!res.ok) return null;
+        if (!res.ok) {
+          window.__lastImgbbFailReason = `HTTP ${res.status}`;
+          return null;
+        }
         const json = await res.json();
         const url = json?.data?.url || json?.data?.display_url || '';
-        return /^https?:\/\//i.test(url) ? url : null;
+        if (!/^https?:\/\//i.test(url)) {
+          window.__lastImgbbFailReason = 'нет URL в ответе';
+          return null;
+        }
+        return url;
       } catch (e) {
         clearTimeout(timerId);
+        window.__lastImgbbFailReason = (e && e.name === 'AbortError') ? 'таймаут 30с' : 'ошибка сети';
         return null;
       }
     }
@@ -8247,7 +8258,7 @@
                    const login = getLoginName(user);
           const adminFlag = Boolean(user && isAdmin(user));
           document.body.classList.toggle('is-admin-user', adminFlag);
-                              if (user && db) {
+                                       if (user && db) {
             db.collection('settings').doc('global').get().then(async gSnap => {
               const gData = gSnap.exists ? (gSnap.data() || {}) : {};
               if (gData.imgbbApiKey) {
@@ -8275,6 +8286,7 @@
               if (keyInp && document.activeElement !== keyInp) keyInp.value = imgbbApiKey;
             }).catch(() => {});
           } else {
+
 
             imgbbApiKey = '';
             localStorage.removeItem('tgtype_imgbb_api_key');
@@ -12962,8 +12974,9 @@ const titleText = titleEl.innerText.trim();
           imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})`;
         } else if (imgbbImgsCount > 0) {
           imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount})`;
-        } else if (dbImgsCount > 0) {
-          imgTargetTag = ` • фото: Firebase (${dbImgsCount})`;
+                } else if (dbImgsCount > 0) {
+          const reasonNote = (imgbbUploadEnabled && window.__lastImgbbFailReason) ? ` (${window.__lastImgbbFailReason})` : '';
+          imgTargetTag = ` • фото: Firebase (${dbImgsCount})${reasonNote}`;
         }
 
         if (isBrandNewPost) {
