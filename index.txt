@@ -4967,20 +4967,22 @@
             const fallbackThumb = thumbsList[thumbIdx++] || m.slice(5, -1);
             return `data-clip-ref="__TG_CLIP_IMG_${clipId}_${idx}__" src="${fallbackThumb}"`;
           });
-                   window.__tgClipImages[clipId] = imgsList;
+                    window.__tgClipImages[clipId] = imgsList;
           saveClipImagesToIdb(clipId, imgsList);
           if (!imgCompressEnabled && db) {
-            imgsList.forEach((fullDataUrl, idx) => {
+            showToast('Подготовка оригиналов...');
+            Promise.all(imgsList.map(async (fullDataUrl, idx) => {
               const parts = splitStringByUtf8Bytes(fullDataUrl, 720000);
-              db.collection('clip_buffers').doc(`${clipId}_${idx}`).set({
+              await Promise.all(parts.map((p, pi) =>
+                db.collection('clip_buffers').doc(`${clipId}_${idx}_${pi}`).set({ part: p })
+              ));
+              await db.collection('clip_buffers').doc(`${clipId}_${idx}`).set({
                 partsCount: parts.length,
                 at: Date.now()
-              }).then(() => {
-                parts.forEach((p, pi) => {
-                  db.collection('clip_buffers').doc(`${clipId}_${idx}_${pi}`).set({ part: p }).catch(() => {});
-                });
-              }).catch(() => {});
-            });
+              });
+            })).then(() => {
+              showToast('Скопировано (оригинал 100%)');
+            }).catch(() => {});
           }
         }
 
@@ -6861,10 +6863,17 @@
             let imgs = await loadClipImagesFromIdb(cid);
             if (!Array.isArray(imgs) && !imgCompressEnabled && db) {
               const loadedRemote = [];
-              for (let idx = 0; idx < 30; idx++) {
-                const metaSnap = await db.collection('clip_buffers').doc(`${cid}_${idx}`).get().catch(() => null);
+                            for (let idx = 0; idx < 30; idx++) {
+                let metaSnap = null;
+                for (let attempt = 0; attempt < 15; attempt++) {
+                  metaSnap = await db.collection('clip_buffers').doc(`${cid}_${idx}`).get().catch(() => null);
+                  if (metaSnap && metaSnap.exists) break;
+                  if (idx > 0) break;
+                  await new Promise(r => setTimeout(r, 250));
+                }
                 if (!metaSnap || !metaSnap.exists) break;
                 const pCount = Number(metaSnap.data().partsCount || 0);
+
                 const partDocs = await Promise.all(Array.from({ length: pCount }, (_, pi) =>
                   db.collection('clip_buffers').doc(`${cid}_${idx}_${pi}`).get().catch(() => null)
                 ));
