@@ -8491,7 +8491,7 @@
             <input type="text" id="transferSlugInput" placeholder="Ссылка на статью или slug (например, /my-post)" style="flex:1; min-width:0; padding:7px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:13px; outline:none;">
             <button type="button" id="transferSearchBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Поиск</button>
           </div>
-          <div id="transferResultBox" style="display:none; background:var(--bg); border:1px solid var(--border-light); border-radius:10px; padding:11px 13px;">
+                    <div id="transferResultBox" style="display:none; background:var(--bg); border:1px solid var(--border-light); border-radius:10px; padding:11px 13px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
               <div style="min-width:0; flex:1;">
                 <div style="font-size:13px; font-weight:700; color:var(--text); margin-bottom:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" id="transferArticleTitle">—</div>
@@ -8502,7 +8502,15 @@
                 <button type="button" id="transferApplyBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px; border-color:#28a745; color:#28a745;">Перенести</button>
               </div>
             </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-top:10px; padding-top:10px; border-top:1px solid var(--border-light);">
+              <div style="font-size:12px; color:var(--muted);" id="transferCurrentSlugLabel">Текущая ссылка: —</div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <input type="text" id="transferNewSlugInput" placeholder="Новая ссылка (slug)" style="width:165px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                <button type="button" id="transferRenameSlugBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Изменить</button>
+              </div>
+            </div>
           </div>
+
           <div id="transferStatusMsg" style="font-size:12px; color:var(--muted); margin-top:6px; min-height:16px;"></div>
         </div>
 
@@ -8648,6 +8656,9 @@
       const transferCurrentOwner = wrap.querySelector('#transferCurrentOwner');
       const transferNewOwnerInput = wrap.querySelector('#transferNewOwnerInput');
       const transferApplyBtn = wrap.querySelector('#transferApplyBtn');
+      const transferCurrentSlugLabel = wrap.querySelector('#transferCurrentSlugLabel');
+      const transferNewSlugInput = wrap.querySelector('#transferNewSlugInput');
+      const transferRenameSlugBtn = wrap.querySelector('#transferRenameSlugBtn');
       const transferStatusMsg = wrap.querySelector('#transferStatusMsg');
       let foundTransferArticle = null;
 
@@ -8697,11 +8708,13 @@
             updatedAt: Number(data.updatedAt) || Date.now(),
             hasCustomMeta: data.customMeta !== undefined
           };
-
           transferArticleTitle.innerHTML = `<a href="/${encodeURIComponent(slug)}" target="_blank" style="color:var(--link); text-decoration:underline;">${escapeHtml(cleanTitle)}</a> <span style="font-weight:400; color:var(--muted);">(/` + escapeHtml(slug) + `)</span>`;
           transferCurrentOwner.innerHTML = `Текущий автор: <b>${escapeHtml(curLogin)}</b>`;
+          transferCurrentSlugLabel.innerHTML = `Текущая ссылка: <b>/${escapeHtml(slug)}</b>`;
           transferNewOwnerInput.value = '';
+          transferNewSlugInput.value = '';
           transferResultBox.style.display = 'block';
+
           transferStatusMsg.textContent = '';
           setTimeout(() => transferNewOwnerInput.focus(), 30);
         } catch (err) {
@@ -8791,6 +8804,85 @@
           handleTransferSearch();
         }
       });
+            const handleTransferRenameSlug = async () => {
+        if (!foundTransferArticle) return;
+        const rawNew = extractSlugFromInput(transferNewSlugInput.value);
+        const cleanNewSlug = slugify(rawNew);
+        const reserved = new Set(['blog', 'panel', 'changelog', 'login', 'admin', 'api', 'start', 'security', 'rules']);
+
+        if (!rawNew || !cleanNewSlug || reserved.has(cleanNewSlug)) {
+          transferStatusMsg.style.color = '#d9534f';
+          transferStatusMsg.textContent = 'Некорректная или зарезервированная ссылка (только латиница, цифры и дефис).';
+          return;
+        }
+        const oldSlug = foundTransferArticle.slug;
+        if (cleanNewSlug === oldSlug) {
+          transferStatusMsg.style.color = '#d9534f';
+          transferStatusMsg.textContent = `Ссылка /${cleanNewSlug} уже установлена для этой статьи.`;
+          return;
+        }
+
+        transferRenameSlugBtn.disabled = true;
+        transferStatusMsg.style.color = 'var(--muted)';
+        transferStatusMsg.textContent = 'Проверка новой ссылки и перенос...';
+        try {
+          const targetRef = db.collection('articles').doc(cleanNewSlug);
+          const targetCheck = await targetRef.get();
+          if (targetCheck.exists) {
+            transferStatusMsg.style.color = '#d9534f';
+            transferStatusMsg.textContent = `Ссылка /${cleanNewSlug} уже занята другой статьёй.`;
+            transferRenameSlugBtn.disabled = false;
+            return;
+          }
+
+          const oldRef = db.collection('articles').doc(oldSlug);
+          const oldSnap = await oldRef.get();
+          if (!oldSnap.exists) {
+            transferStatusMsg.style.color = '#d9534f';
+            transferStatusMsg.textContent = `Исходная статья /${oldSlug} не найдена.`;
+            transferRenameSlugBtn.disabled = false;
+            return;
+          }
+
+          const fullArticleData = oldSnap.data() || {};
+          await targetRef.set(fullArticleData);
+
+          const oldChunksSnap = await oldRef.collection('chunks').get().catch(() => null);
+          if (oldChunksSnap && !oldChunksSnap.empty) {
+            await Promise.all(oldChunksSnap.docs.map(d =>
+              targetRef.collection('chunks').doc(d.id).set(d.data() || {})
+            ));
+          }
+
+          const oldMetaSnap = await db.collection('articles_meta').doc(oldSlug).get().catch(() => null);
+          if (oldMetaSnap && oldMetaSnap.exists) {
+            await db.collection('articles_meta').doc(cleanNewSlug).set(oldMetaSnap.data() || {});
+          }
+
+          await deleteArticleWithChunks(oldSlug);
+
+          foundTransferArticle.slug = cleanNewSlug;
+          transferSlugInput.value = cleanNewSlug;
+          transferNewSlugInput.value = '';
+          transferArticleTitle.innerHTML = `<a href="/${encodeURIComponent(cleanNewSlug)}" target="_blank" style="color:var(--link); text-decoration:underline;">${escapeHtml(foundTransferArticle.title)}</a> <span style="font-weight:400; color:var(--muted);">(/` + escapeHtml(cleanNewSlug) + `)</span>`;
+          transferCurrentSlugLabel.innerHTML = `Текущая ссылка: <b>/${escapeHtml(cleanNewSlug)}</b>`;
+
+          transferStatusMsg.style.color = '#28a745';
+          transferStatusMsg.textContent = `Ссылка успешно изменена: /${oldSlug} → /${cleanNewSlug}.`;
+
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: Ссылка статьи изменена (/${oldSlug} → /${cleanNewSlug})`
+            : `Ссылка статьи изменена (/${oldSlug} → /${cleanNewSlug})`);
+          showToast(`Новая ссылка: /${cleanNewSlug}`);
+        } catch (err) {
+          transferStatusMsg.style.color = '#d9534f';
+          transferStatusMsg.textContent = 'Ошибка смены ссылки: ' + err.message;
+        } finally {
+          transferRenameSlugBtn.disabled = false;
+        }
+      };
+
       transferApplyBtn.addEventListener('click', handleTransferApply);
       transferNewOwnerInput.addEventListener('keydown', e => {
         if (e.key === 'Enter') {
@@ -8798,6 +8890,14 @@
           handleTransferApply();
         }
       });
+      transferRenameSlugBtn.addEventListener('click', handleTransferRenameSlug);
+      transferNewSlugInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleTransferRenameSlug();
+        }
+      });
+
 
             const reportsContainer = wrap.querySelector('#reportsContainer');
       const reportsSectionTitle = wrap.querySelector('#reportsSectionTitle');
