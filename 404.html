@@ -1084,13 +1084,25 @@
     #story .tg-code-block + .tg-code-block {
       margin-top: 8px;
     }
-    #story .tg-img-block img {
-      margin: 0 !important;
+        #story .tg-img-block img {
+      margin: 0;
       display: block;
       max-width: 100%;
       height: auto;
       border-radius: 4px;
       font-size: 0;
+    }
+    #story .tg-img-block[data-align="center"] img {
+      margin-left: auto;
+      margin-right: auto;
+    }
+    #story .tg-img-block[data-align="right"] img {
+      margin-left: auto;
+      margin-right: 0;
+    }
+    #story .tg-img-block[data-align="left"] img {
+      margin-left: 0;
+      margin-right: auto;
     }
 
     #story .tg-img-block.is-selected-block {
@@ -4427,6 +4439,31 @@
       el.classList.contains('tg-ymusic-embed') ||
       el.classList.contains('tg-img-block')
     );
+        function applyImageAlignValue(img, alignVal) {
+      if (!img) return;
+      if (alignVal === 'center') {
+        img.style.marginLeft = 'auto';
+        img.style.marginRight = 'auto';
+        img.dataset.align = 'center';
+      } else if (alignVal === 'right') {
+        img.style.marginLeft = 'auto';
+        img.style.marginRight = '0px';
+        img.dataset.align = 'right';
+      } else {
+        img.style.marginLeft = '';
+        img.style.marginRight = '';
+        delete img.dataset.align;
+      }
+    }
+    function detectImageAlignValue(img) {
+      if (!img) return 'left';
+      if (img.dataset.align) return img.dataset.align;
+      const ml = (img.style.marginLeft || '').trim();
+      const mr = (img.style.marginRight || '').trim();
+      if (ml === 'auto' && mr === 'auto') return 'center';
+      if (ml === 'auto' && (mr === '0px' || mr === '0' || !mr)) return 'right';
+      return 'left';
+    }
     function wrapStandaloneImagesInEditor() {
       if (isViewMode) return;
       storyEl.querySelectorAll('img').forEach(img => {
@@ -4434,6 +4471,8 @@
         const wrap = document.createElement('div');
         wrap.className = 'tg-img-block';
         wrap.setAttribute('contenteditable', 'false');
+        const al = detectImageAlignValue(img);
+        if (al !== 'left') wrap.dataset.align = al;
         img.replaceWith(wrap);
         wrap.appendChild(img);
       });
@@ -4441,10 +4480,15 @@
     function unwrapImageBlocksToPlainImg() {
       storyEl.querySelectorAll('.tg-img-block').forEach(wrap => {
         const img = wrap.querySelector('img');
-        if (img) wrap.replaceWith(img);
-        else wrap.remove();
+        if (img) {
+          applyImageAlignValue(img, wrap.dataset.align || detectImageAlignValue(img));
+          wrap.replaceWith(img);
+        } else {
+          wrap.remove();
+        }
       });
     }
+
     function clearEdgeCaret() {
       storyEl.querySelectorAll('.is-edge-caret-before, .is-edge-caret-after').forEach(b => {
         b.classList.remove('is-edge-caret-before', 'is-edge-caret-after');
@@ -4875,11 +4919,39 @@
       opt.addEventListener('mousedown', e => e.preventDefault());
       opt.addEventListener('click', e => {
         e.stopPropagation();
-        alignPopover.classList.remove('open');
+                alignPopover.classList.remove('open');
         if (isSelectionInsideCodeBlock()) return;
         const cmd = opt.dataset.align;
+        const alignMap = {
+          justifyCenter: 'center',
+          justifyRight: 'right',
+          justifyLeft: 'left',
+          justifyFull: 'left'
+        };
+        const targetAlign = alignMap[cmd] || 'left';
+        const edgeObj = getEdgeCaretState();
+        const selectedImgBlocks = Array.from(storyEl.querySelectorAll('.tg-img-block.is-selected-block'));
+        if (edgeObj && edgeObj.block && edgeObj.block.classList.contains('tg-img-block') && !selectedImgBlocks.includes(edgeObj.block)) {
+          selectedImgBlocks.push(edgeObj.block);
+        }
+        if (selectedImgBlocks.length > 0) {
+          pushStoryUndoState();
+          selectedImgBlocks.forEach(ib => {
+            if (targetAlign === 'left') delete ib.dataset.align;
+            else ib.dataset.align = targetAlign;
+            applyImageAlignValue(ib.querySelector('img'), targetAlign);
+          });
+          alignCurrentIcon.innerHTML = opt.querySelector('svg').innerHTML;
+          document.querySelectorAll('.align-opt').forEach(b => {
+            if (!b.classList.contains('strike-opt')) b.classList.toggle('active', b === opt);
+          });
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
         storyEl.focus({ preventScroll: true });
         document.execCommand(cmd, false, null);
+
         alignCurrentIcon.innerHTML = opt.querySelector('svg').innerHTML;
         document.querySelectorAll('.align-opt').forEach(b => {
           if (!b.classList.contains('strike-opt')) b.classList.toggle('active', b === opt);
@@ -5204,12 +5276,16 @@
       } else {
         selectedBlocks.forEach(b => wrap.appendChild(b.cloneNode(true)));
       }
-
       wrap.querySelectorAll('.tg-img-block').forEach(ib => {
         const img = ib.querySelector('img');
-        if (img) ib.replaceWith(img);
-        else ib.remove();
+        if (img) {
+          applyImageAlignValue(img, ib.dataset.align || detectImageAlignValue(img));
+          ib.replaceWith(img);
+        } else {
+          ib.remove();
+        }
       });
+
       wrap.querySelectorAll('.tg-code-block').forEach(cb => {
         cb.classList.remove('is-selected-block', 'is-edge-caret-before', 'is-edge-caret-after');
       });
@@ -6567,12 +6643,16 @@
         }
 
       }
-            if (!isViewMode) {
+                  if (!isViewMode) {
         const clickedCard = e.target.closest('.tg-code-block, .tg-ymusic-embed, .tg-img-block');
         if (clickedCard && storyEl.contains(clickedCard) && !e.target.closest('button, code, .tg-code-lang, .tg-code-tag, iframe')) {
           const rect = clickedCard.getBoundingClientRect();
           const side = (e.clientX - rect.left) > (rect.width / 2) ? 'after' : 'before';
           e.preventDefault();
+          storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
+          if (clickedCard.classList.contains('tg-img-block')) {
+            clickedCard.classList.add('is-selected-block');
+          }
           placeCaretAtBlockEdge(clickedCard, side);
           return;
         }
@@ -7172,11 +7252,16 @@
             const origFromIdb = window.__tgClipImages[clipMatch[1]][Number(clipMatch[2])];
             if (origFromIdb) src = origFromIdb;
           }
-          if (/^(data:image\/|https?:\/\/)/i.test(src)) {
+                    if (/^(data:image\/|https?:\/\/)/i.test(src)) {
             const img = document.createElement('img');
             img.src = src;
+            const rawAlign = node.dataset?.align || detectImageAlignValue(node);
+            if (rawAlign === 'center' || rawAlign === 'right') {
+              applyImageAlignValue(img, rawAlign);
+            }
             return img;
           }
+
           return null;
         }
 
