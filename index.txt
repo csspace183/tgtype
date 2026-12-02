@@ -8485,6 +8485,26 @@
           </div>
 
         </div>
+        <div class="panel-section">
+          <h4 class="panel-section-title">Смена владельца статьи</h4>
+          <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
+            <input type="text" id="transferSlugInput" placeholder="Ссылка на статью или slug (например, /my-post)" style="flex:1; min-width:0; padding:7px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:13px; outline:none;">
+            <button type="button" id="transferSearchBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Поиск</button>
+          </div>
+          <div id="transferResultBox" style="display:none; background:var(--bg); border:1px solid var(--border-light); border-radius:10px; padding:11px 13px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+              <div style="min-width:0; flex:1;">
+                <div style="font-size:13px; font-weight:700; color:var(--text); margin-bottom:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" id="transferArticleTitle">—</div>
+                <div style="font-size:12px; color:var(--muted);" id="transferCurrentOwner">Текущий автор: —</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <input type="text" id="transferNewOwnerInput" placeholder="Логин нового автора" style="width:165px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                <button type="button" id="transferApplyBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px; border-color:#28a745; color:#28a745;">Перенести</button>
+              </div>
+            </div>
+          </div>
+          <div id="transferStatusMsg" style="font-size:12px; color:var(--muted); margin-top:6px; min-height:16px;"></div>
+        </div>
 
         <div class="panel-section">
           <div class="panel-section-head">
@@ -8621,6 +8641,164 @@
         window.removeEventListener('online', onNetStatusChange);
         window.removeEventListener('offline', onNetStatusChange);
       };
+                  const transferSlugInput = wrap.querySelector('#transferSlugInput');
+      const transferSearchBtn = wrap.querySelector('#transferSearchBtn');
+      const transferResultBox = wrap.querySelector('#transferResultBox');
+      const transferArticleTitle = wrap.querySelector('#transferArticleTitle');
+      const transferCurrentOwner = wrap.querySelector('#transferCurrentOwner');
+      const transferNewOwnerInput = wrap.querySelector('#transferNewOwnerInput');
+      const transferApplyBtn = wrap.querySelector('#transferApplyBtn');
+      const transferStatusMsg = wrap.querySelector('#transferStatusMsg');
+      let foundTransferArticle = null;
+
+      function extractSlugFromInput(raw) {
+        let val = String(raw || '').trim();
+        if (!val) return '';
+        try {
+          if (/^https?:\/\//i.test(val)) {
+            val = new URL(val).pathname;
+          } else if (val.includes('tgtype.click/')) {
+            val = val.split('tgtype.click/').pop();
+          }
+        } catch (e) {}
+        return val.split('?')[0].split('#')[0].replace(/^\/+|\/+$/g, '').trim();
+      }
+
+      const handleTransferSearch = async () => {
+        const slug = extractSlugFromInput(transferSlugInput.value);
+        foundTransferArticle = null;
+        transferResultBox.style.display = 'none';
+        if (!slug) {
+          transferStatusMsg.style.color = '#d9534f';
+          transferStatusMsg.textContent = 'Введите ссылку на статью или её slug.';
+          return;
+        }
+        transferSearchBtn.disabled = true;
+        transferStatusMsg.style.color = 'var(--muted)';
+        transferStatusMsg.textContent = 'Поиск статьи...';
+        try {
+          const snap = await db.collection('articles').doc(slug).get();
+          if (!snap.exists) {
+            transferStatusMsg.style.color = '#d9534f';
+            transferStatusMsg.textContent = `Статья «/${slug}» не найдена.`;
+            return;
+          }
+          const data = snap.data() || {};
+          const tmp = document.createElement('div');
+          tmp.innerHTML = data.title || slug;
+          const cleanTitle = tmp.innerText.trim() || slug;
+          const curLogin = Array.isArray(data.ownerLogin) ? data.ownerLogin[0] : (data.ownerLogin || 'неизвестен');
+
+          foundTransferArticle = {
+            slug,
+            title: cleanTitle,
+            ownerUid: data.ownerUid || '',
+            ownerLogin: curLogin,
+            updatedAt: Number(data.updatedAt) || Date.now(),
+            hasCustomMeta: data.customMeta !== undefined
+          };
+
+          transferArticleTitle.innerHTML = `<a href="/${encodeURIComponent(slug)}" target="_blank" style="color:var(--link); text-decoration:underline;">${escapeHtml(cleanTitle)}</a> <span style="font-weight:400; color:var(--muted);">(/` + escapeHtml(slug) + `)</span>`;
+          transferCurrentOwner.innerHTML = `Текущий автор: <b>${escapeHtml(curLogin)}</b>`;
+          transferNewOwnerInput.value = '';
+          transferResultBox.style.display = 'block';
+          transferStatusMsg.textContent = '';
+          setTimeout(() => transferNewOwnerInput.focus(), 30);
+        } catch (err) {
+          transferStatusMsg.style.color = '#d9534f';
+          transferStatusMsg.textContent = 'Ошибка поиска: ' + err.message;
+        } finally {
+          transferSearchBtn.disabled = false;
+        }
+      };
+
+      const handleTransferApply = async () => {
+        if (!foundTransferArticle) return;
+        const targetLogin = cleanLogin(transferNewOwnerInput.value);
+        if (!targetLogin) {
+          transferStatusMsg.style.color = '#d9534f';
+          transferStatusMsg.textContent = 'Введите логин нового автора.';
+          return;
+        }
+        if (targetLogin === String(foundTransferArticle.ownerLogin || '').toLowerCase()) {
+          transferStatusMsg.style.color = '#d9534f';
+          transferStatusMsg.textContent = `Пользователь «${targetLogin}» уже является автором этой статьи.`;
+          return;
+        }
+        transferApplyBtn.disabled = true;
+        transferStatusMsg.style.color = 'var(--muted)';
+        transferStatusMsg.textContent = 'Поиск пользователя и перенос...';
+        try {
+          let targetUid = '';
+          let resolvedLogin = targetLogin;
+          if (targetLogin === ADMIN_LOGIN && currentUser && isAdmin(currentUser)) {
+            targetUid = currentUser.uid;
+            resolvedLogin = ADMIN_LOGIN;
+          } else {
+            const uSnap = await db.collection('users').where('login', '==', targetLogin).limit(1).get();
+            if (uSnap.empty) {
+              transferStatusMsg.style.color = '#d9534f';
+              transferStatusMsg.textContent = `Пользователь с логином «${targetLogin}» не найден.`;
+              transferApplyBtn.disabled = false;
+              return;
+            }
+            const uDoc = uSnap.docs[0].data() || {};
+            targetUid = uDoc.uid || uSnap.docs[0].id;
+            resolvedLogin = uDoc.login || targetLogin;
+          }
+
+          const { slug, ownerLogin: prevOwner } = foundTransferArticle;
+          const articlePatch = {
+            ownerUid: targetUid,
+            ownerLogin: resolvedLogin
+          };
+          if (foundTransferArticle.hasCustomMeta) {
+            articlePatch.customMeta = `${resolvedLogin} • ${formatRuDate(foundTransferArticle.updatedAt)}`;
+          }
+
+          await Promise.all([
+            db.collection('articles').doc(slug).update(articlePatch),
+            db.collection('articles_meta').doc(slug).set({
+              ownerUid: targetUid,
+              ownerLogin: resolvedLogin
+            }, { merge: true }).catch(() => {})
+          ]);
+
+          foundTransferArticle.ownerUid = targetUid;
+          foundTransferArticle.ownerLogin = resolvedLogin;
+          transferCurrentOwner.innerHTML = `Текущий автор: <b>${escapeHtml(resolvedLogin)}</b>`;
+          transferNewOwnerInput.value = '';
+          transferStatusMsg.style.color = '#28a745';
+          transferStatusMsg.textContent = `Статья /${slug} успешно перенесена от ${prevOwner} к ${resolvedLogin}.`;
+
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: Статья (/${slug}) перенесена от ${prevOwner} к ${resolvedLogin}`
+            : `Статья (/${slug}) перенесена от ${prevOwner} к ${resolvedLogin}`);
+          showToast(`Владелец изменён: ${resolvedLogin}`);
+        } catch (err) {
+          transferStatusMsg.style.color = '#d9534f';
+          transferStatusMsg.textContent = 'Ошибка переноса: ' + err.message;
+        } finally {
+          transferApplyBtn.disabled = false;
+        }
+      };
+
+      transferSearchBtn.addEventListener('click', handleTransferSearch);
+      transferSlugInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleTransferSearch();
+        }
+      });
+      transferApplyBtn.addEventListener('click', handleTransferApply);
+      transferNewOwnerInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleTransferApply();
+        }
+      });
+
             const reportsContainer = wrap.querySelector('#reportsContainer');
       const reportsSectionTitle = wrap.querySelector('#reportsSectionTitle');
       const clearReportsBtn = wrap.querySelector('#clearReportsBtn');
