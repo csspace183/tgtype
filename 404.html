@@ -7609,8 +7609,26 @@
         let imgbbUploadEnabled = localStorage.getItem('tgtype_imgbb_enabled') !== '0';
     const pendingImgbbUploads = new WeakMap();
     let activeImgbbUploadsCount = 0;
+    async function ensureImgbbConfigReady() {
+      if (imgbbApiKey || !db || !currentUser) return;
+      try {
+        const snap = await db.collection('settings').doc('global').get();
+        if (snap.exists) {
+          const cfg = snap.data() || {};
+          if (cfg.imgbbApiKey !== undefined) {
+            imgbbApiKey = String(cfg.imgbbApiKey || '').trim();
+            localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+          }
+          if (cfg.imgbbUploadEnabled !== undefined) {
+            imgbbUploadEnabled = cfg.imgbbUploadEnabled !== false;
+            localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
+          }
+        }
+      } catch (e) {}
+    }
 
-    async function uploadDataUrlToImgbb(dataUrl, timeoutMs = 5000) {
+    async function uploadDataUrlToImgbb(dataUrl, timeoutMs = 25000) {
+      await ensureImgbbConfigReady();
       if (!imgbbUploadEnabled) return null;
       const key = (imgbbApiKey || '').trim();
       if (!key || !dataUrl || !dataUrl.startsWith('data:image/')) return null;
@@ -7642,12 +7660,13 @@
     }
 
     function scheduleImgbbUploadForElement(imgEl) {
-      if (!imgEl || !imgbbApiKey || !imgbbUploadEnabled || !imgEl.src || !imgEl.src.startsWith('data:image/')) return null;
+      if (!imgEl || !currentUser || !imgbbUploadEnabled || !imgEl.src || !imgEl.src.startsWith('data:image/')) return null;
       if (pendingImgbbUploads.has(imgEl)) return pendingImgbbUploads.get(imgEl);
-            const rawSrc = imgEl.src;
+      const rawSrc = imgEl.src;
       window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
       updatePublishState();
-      const task = uploadDataUrlToImgbb(rawSrc, 5000).then(cdnUrl => {
+      const task = uploadDataUrlToImgbb(rawSrc, 25000).then(cdnUrl => {
+
         pendingImgbbUploads.delete(imgEl);
         window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
         if (cdnUrl && imgEl.isConnected && imgEl.src === rawSrc) {
