@@ -2998,16 +2998,24 @@
       const actionBtn = document.getElementById('actionBtn');
     const isWindowsPlatform = /Windows/i.test(navigator.userAgent || '') || /Win/i.test(navigator.platform || '');
     if (isWindowsPlatform) {
+          if (isWindowsPlatform) {
       const winShortcutHints = [
         ['.tool-btn[data-cmd="bold"]', 'Жирный (CTRL + B)'],
         ['.tool-btn[data-cmd="italic"]', 'Курсив (CTRL + I)'],
+        ['.strike-opt[data-cmd="strikeThrough"]', 'Зачёркнутый (CTRL + SHIFT + X)'],
         ['.strike-opt[data-cmd="underline"]', 'Подчёркнутый (CTRL + U)'],
-        ['.strike-opt[data-cmd="strikeThrough"]', 'Зачёркнутый (ALT + SHIFT + 5)'],
+        ['.tool-btn[data-cmd="formatBlock"][data-arg="H3"]', 'Подзаголовок (CTRL + ALT + H)'],
+        ['.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]', 'Цитата (CTRL + SHIFT + Q)'],
+        ['.tool-btn[data-cmd="insertUnorderedList"]', 'Список (CTRL + SHIFT + L)'],
+        ['#clearFormatBtn', 'Очистить форматирование (CTRL + \\)'],
+        ['#codeBtn', 'Вставить блок кода (CTRL + ALT + C)'],
         ['.align-opt[data-align="justifyLeft"]', 'По левому краю (CTRL + L)'],
         ['.align-opt[data-align="justifyCenter"]', 'По центру (CTRL + E)'],
         ['.align-opt[data-align="justifyRight"]', 'По правому краю (CTRL + R)'],
-        ['.align-opt[data-align="justifyFull"]', 'По ширине (CTRL + J)']
+        ['.align-opt[data-align="justifyFull"]', 'По ширине (CTRL + J)'],
+        ['#linkBtn', 'Ссылка (CTRL + K)']
       ];
+
       winShortcutHints.forEach(([sel, hint]) => {
         const el = document.querySelector(sel);
         if (el) el.title = hint;
@@ -6506,23 +6514,62 @@
         e.preventDefault();
       }
     }, true);
-
         storyEl.addEventListener('keydown', e => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-        if (e.code === 'KeyZ' && !e.shiftKey) {
-          if (applyStoryUndo()) {
+      if ((e.ctrlKey || e.metaKey) && !isViewMode) {
+        if (!e.altKey) {
+          if (e.code === 'KeyZ' && !e.shiftKey) {
+            if (applyStoryUndo()) {
+              e.preventDefault();
+              e.stopPropagation();
+              return;
+            }
+          } else if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
+            if (applyStoryRedo()) {
+              e.preventDefault();
+              e.stopPropagation();
+              return;
+            }
+          } else if (e.shiftKey && e.code === 'KeyX') {
             e.preventDefault();
             e.stopPropagation();
+            document.querySelector('.strike-opt[data-cmd="strikeThrough"]')?.click();
+            return;
+          } else if (e.shiftKey && e.code === 'KeyQ') {
+            e.preventDefault();
+            e.stopPropagation();
+            document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]')?.click();
+            return;
+          } else if (e.shiftKey && e.code === 'KeyL') {
+            e.preventDefault();
+            e.stopPropagation();
+            document.querySelector('.tool-btn[data-cmd="insertUnorderedList"]')?.click();
+            return;
+          } else if (!e.shiftKey && e.code === 'Backslash') {
+            e.preventDefault();
+            e.stopPropagation();
+            clearFormatBtn?.click();
+            return;
+          } else if (!e.shiftKey && e.code === 'KeyK') {
+            e.preventDefault();
+            e.stopPropagation();
+            linkBtn?.click();
             return;
           }
-        } else if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
-          if (applyStoryRedo()) {
+        } else if (!e.shiftKey) {
+          if (e.code === 'KeyH') {
             e.preventDefault();
             e.stopPropagation();
+            document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="H3"]')?.click();
+            return;
+          } else if (e.code === 'KeyC') {
+            e.preventDefault();
+            e.stopPropagation();
+            codeBtn?.click();
             return;
           }
         }
       }
+
       const activeHeadField = e.target.closest('.tg-code-lang, .tg-code-tag');
 
       if (activeHeadField && storyEl.contains(activeHeadField) && e.key === 'Enter') {
