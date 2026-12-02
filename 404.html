@@ -2790,7 +2790,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                 <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.0</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span><span id="devDownloadWrap" class="dev-download-wrap"><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
+                                 <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.1f</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span><span id="devDownloadWrap" class="dev-download-wrap"><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
 
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -7526,8 +7526,9 @@
             storyEl.insertAdjacentHTML('beforeend', cleanHtml);
             placeCaretAtEnd(storyEl);
           }
-          refreshAllCodeBlocks(false);
+                   refreshAllCodeBlocks(false);
           wrapStandaloneImagesInEditor();
+          storyEl.querySelectorAll('img').forEach(im => scheduleImgbbUploadForElement(im));
           syncCodeEditableState();
           updatePublishState();
           saveDraftToLocal();
@@ -7589,10 +7590,58 @@
         saveDraftToLocal();
       }
     });
-        let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
+            let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
       let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
+    let imgbbApiKey = (localStorage.getItem('tgtype_imgbb_api_key') || '').trim();
+    const pendingImgbbUploads = new WeakMap();
+
+    async function uploadDataUrlToImgbb(dataUrl) {
+      const key = (imgbbApiKey || '').trim();
+      if (!key || !dataUrl || !dataUrl.startsWith('data:image/')) return null;
+      const commaIdx = dataUrl.indexOf(',');
+      if (commaIdx === -1) return null;
+      const base64Body = dataUrl.slice(commaIdx + 1);
+      try {
+        const fd = new FormData();
+        fd.append('key', key);
+        fd.append('image', base64Body);
+        const res = await fetch('https://imgbb.com', {
+          method: 'POST',
+          body: fd
+        });
+        if (!res.ok) return null;
+        const json = await res.json();
+        const url = json?.data?.url || json?.data?.display_url || '';
+        return /^https?:\/\//i.test(url) ? url : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function scheduleImgbbUploadForElement(imgEl) {
+      if (!imgEl || !imgbbApiKey || !imgEl.src || !imgEl.src.startsWith('data:image/')) return null;
+      if (pendingImgbbUploads.has(imgEl)) return pendingImgbbUploads.get(imgEl);
+      const rawSrc = imgEl.src;
+      const task = uploadDataUrlToImgbb(rawSrc).then(cdnUrl => {
+        pendingImgbbUploads.delete(imgEl);
+        if (cdnUrl && imgEl.isConnected && imgEl.src === rawSrc) {
+          imgEl.src = cdnUrl;
+          delete imgEl.dataset.clipThumb;
+          updatePublishState();
+          saveDraftToLocal();
+        }
+        return cdnUrl;
+      }).catch(() => {
+        pendingImgbbUploads.delete(imgEl);
+        return null;
+      });
+      pendingImgbbUploads.set(imgEl, task);
+      return task;
+    }
+
         let articleLimitEnabled = localStorage.getItem('tgtype_article_limit_enabled') !== '0';
+
     let maxArticleSizeKb = Math.min(51200, Math.max(50, Number(localStorage.getItem('tgtype_max_article_kb') || 750) || 750));
 
     function splitStringByUtf8Bytes(str, maxBytes = 720000) {
@@ -7688,14 +7737,15 @@
           storyEl.appendChild(wrap);
         }
       }
-
       while (wrap.nextSibling && wrap.nextSibling.nodeType === 1 && wrap.nextSibling.tagName === 'BR') {
         wrap.nextSibling.remove();
       }
+      scheduleImgbbUploadForElement(imgEl);
       placeCaretAtBlockEdge(wrap, 'after');
       updatePublishState();
       saveDraftToLocal();
     }
+
     function compressDataUrlWithSettings(dataUrl) {
       return new Promise(resolve => {
         if (!imgCompressEnabled || !dataUrl || !dataUrl.startsWith('data:image/')) {
@@ -7914,9 +7964,12 @@
           const cfgImgQ = Number(cfg.imgCompressQuality);
           imgCompressQuality = (!isNaN(cfgImgQ) && cfgImgQ >= 10 && cfgImgQ <= 100) ? Math.round(cfgImgQ) : 80;
           localStorage.setItem('tgtype_img_compress_quality', String(imgCompressQuality));
-                   const cfgImgW = Number(cfg.imgCompressMaxWidth);
+          const cfgImgW = Number(cfg.imgCompressMaxWidth);
           imgCompressMaxWidth = (!isNaN(cfgImgW) && cfgImgW >= 200 && cfgImgW <= 4000) ? Math.round(cfgImgW) : 850;
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
+          imgbbApiKey = String(cfg.imgbbApiKey || '').trim();
+          localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+
           articleLimitEnabled = cfg.articleLimitEnabled !== false;
           localStorage.setItem('tgtype_article_limit_enabled', articleLimitEnabled ? '1' : '0');
           const cfgMaxKb = Number(cfg.maxArticleSizeKb);
@@ -8999,7 +9052,7 @@
               </div>
             </div>
           </div>
-          <div class="panel-dual-row">
+                   <div class="panel-dual-row">
             <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Включить снег</div>
@@ -9020,7 +9073,19 @@
                 <button type="button" id="saveLoginLockMinsBtn" class="panel-online-btn">ОК</button>
               </div>
             </div>
-
+          </div>
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1;">
+              <div style="min-width:0;">
+                <div class="panel-toggle-title">ImgBB API ключ (внешнее хранение картинок)</div>
+                <div class="panel-toggle-desc">Если указан — фото грузятся на ImgBB по прямой ссылке (экономит 1 ГБ базы). Ключ: <a href="https://imgbb.com" target="_blank" style="color:var(--link); text-decoration:underline;">://imgbb.com ↗</a></div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <input type="password" id="imgbbApiKeyInput" placeholder="Вставьте API ключ..." style="width:190px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
+                <button type="button" id="clearImgbbApiKeyBtn" class="panel-online-btn" title="Очистить ключ и вернуть сохранение в базу">Сброс</button>
+              </div>
+            </div>
           </div>
 
         </div>
@@ -9833,8 +9898,46 @@
             const disablePubToggle = wrap.querySelector('#toggleDisablePublish');
            const showBuildAllToggle = wrap.querySelector('#toggleShowBuildAll');
       const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
-            const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
+                  const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
       const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
+      const imgbbApiKeyInput = wrap.querySelector('#imgbbApiKeyInput');
+      const saveImgbbApiKeyBtn = wrap.querySelector('#saveImgbbApiKeyBtn');
+      const clearImgbbApiKeyBtn = wrap.querySelector('#clearImgbbApiKeyBtn');
+      if (imgbbApiKeyInput) imgbbApiKeyInput.value = imgbbApiKey || '';
+
+      const applyImgbbKeySave = async (valToSave) => {
+        const cleanKey = String(valToSave || '').trim();
+        saveImgbbApiKeyBtn.disabled = true;
+        clearImgbbApiKeyBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            imgbbApiKey: cleanKey
+          }, { merge: true });
+          imgbbApiKey = cleanKey;
+          localStorage.setItem('tgtype_imgbb_api_key', cleanKey);
+          imgbbApiKeyInput.value = cleanKey;
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: ${cleanKey ? 'Подключён ImgBB API ключ' : 'Отключён ImgBB API ключ'}`
+            : (cleanKey ? 'Подключён ImgBB API ключ' : 'Отключён ImgBB API ключ'));
+          showToast(cleanKey ? 'ImgBB подключён' : 'ImgBB отключён');
+        } catch (err) {
+          alert('Ошибка сохранения ключа: ' + err.message);
+        } finally {
+          saveImgbbApiKeyBtn.disabled = false;
+          clearImgbbApiKeyBtn.disabled = false;
+        }
+      };
+
+      saveImgbbApiKeyBtn.addEventListener('click', () => applyImgbbKeySave(imgbbApiKeyInput.value));
+      clearImgbbApiKeyBtn.addEventListener('click', () => applyImgbbKeySave(''));
+      imgbbApiKeyInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyImgbbKeySave(imgbbApiKeyInput.value);
+        }
+      });
+
           const toggleImgCompress = wrap.querySelector('#toggleImgCompress');
       const imgCompressParamsRow = wrap.querySelector('#imgCompressParamsCell');
 
@@ -12566,9 +12669,17 @@ const titleText = titleEl.innerText.trim();
           }
         }
       }
-           clearEdgeCaret();
+             clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
+      if (imgbbApiKey) {
+        const rawImgs = Array.from(storyEl.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
+        if (rawImgs.length > 0) {
+          setActionBtnText('ЗАГРУЗКА ФОТО...');
+          await Promise.all(rawImgs.map(im => scheduleImgbbUploadForElement(im)));
+          setActionBtnText('СОХРАНЕНИЕ...');
+        }
+      }
       refreshAllCodeBlocks(true);
 
       try {
