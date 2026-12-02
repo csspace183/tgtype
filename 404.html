@@ -6757,27 +6757,24 @@
       let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
     let articleLimitEnabled = localStorage.getItem('tgtype_article_limit_enabled') !== '0';
     let maxArticleSizeKb = Math.min(980, Math.max(50, Number(localStorage.getItem('tgtype_max_article_kb') || 750) || 750));
-
     function splitStringByUtf8Bytes(str, maxBytes = 720000) {
       const s = String(str || '');
       if (!s) return [''];
       const enc = new TextEncoder();
       if (enc.encode(s).length <= maxBytes) return [s];
       const parts = [];
-      let cur = '';
-      let curBytes = 0;
-      for (const ch of s) {
-        const b = enc.encode(ch).length;
-        if (curBytes + b > maxBytes && cur.length > 0) {
-          parts.push(cur);
-          cur = ch;
-          curBytes = b;
-        } else {
-          cur += ch;
-          curBytes += b;
+      let pos = 0;
+      const stepChars = Math.max(1000, Math.floor(maxBytes / 2));
+      while (pos < s.length) {
+        let end = Math.min(s.length, pos + stepChars);
+        if (end < s.length && (s.charCodeAt(end - 1) & 0xFC00) === 0xD800) end--;
+        while (end > pos + 1 && enc.encode(s.slice(pos, end)).length > maxBytes) {
+          end = pos + Math.max(1, Math.floor((end - pos) * 0.8));
+          if ((s.charCodeAt(end - 1) & 0xFC00) === 0xD800) end--;
         }
+        parts.push(s.slice(pos, end));
+        pos = end;
       }
-      if (cur) parts.push(cur);
       return parts;
     }
 
@@ -10984,37 +10981,44 @@ const titleText = titleEl.innerText.trim();
         titleErrorTimer = setTimeout(clearTitleError, 3000);
         return;
       }
-      clearTitleError();
-      const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyEl.innerHTML).length;
-      if (articleLimitEnabled && !isAdmin(currentUser) && rawPayloadSize > maxArticleSizeKb * 1024) {
-        setStatus(`Статья слишком большая (максимум ${maxArticleSizeKb} КБ). Уменьшите размер или количество картинок.`, 'error');
-        return;
+            clearTitleError();
+      actionBtn.disabled = true;
+      actionBtn.classList.add('is-saving');
+      setActionBtnText('СОХРАНЕНИЕ...');
+      setStatus('');
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+
+      if (articleLimitEnabled && !isAdmin(currentUser)) {
+        const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyEl.innerHTML).length;
+        if (rawPayloadSize > maxArticleSizeKb * 1024) {
+          actionBtn.classList.remove('is-saving');
+          setActionBtnText('ОПУБЛИКОВАТЬ');
+          setStatus(`Статья слишком большая (максимум ${maxArticleSizeKb} КБ). Уменьшите размер или количество картинок.`, 'error');
+          updatePublishState();
+          return;
+        }
       }
       if (!isAdmin(currentUser)) {
         if (!currentSlug) {
-
           let hourPosts = [];
           try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
           const hourAgo = Date.now() - ONE_HOUR;
           hourPosts = hourPosts.filter(ts => Number(ts) > hourAgo);
-                    if (hourPosts.length >= 30) {
+          if (hourPosts.length >= 30) {
             const waitMin = Math.max(1, Math.ceil((hourPosts + ONE_HOUR - Date.now()) / 60000));
+            actionBtn.classList.remove('is-saving');
+            setActionBtnText('ОПУБЛИКОВАТЬ');
             setStatus(`Достигнут лимит: не более 30 статей в час. Попробуйте через ${waitMin} мин.`, 'error');
+            updatePublishState();
             return;
           }
         }
       }
-            clearEdgeCaret();
+      clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
       refreshAllCodeBlocks(true);
 
-      actionBtn.disabled = true;
-
-      actionBtn.classList.add('is-saving');
-
-      setActionBtnText('СОХРАНЕНИЕ...');
-      setStatus('');
       try {
         const netInfo = await getClientNetworkInfo();
         const clientIp = netInfo.ip;
@@ -11105,13 +11109,10 @@ const titleText = titleEl.innerText.trim();
         if (existingChunksSnap && !existingChunksSnap.empty) {
           await Promise.all(existingChunksSnap.docs.map(d => d.ref.delete().catch(() => {})));
         }
-        if (isChunked) {
-          for (let i = 0; i < storyChunks.length; i++) {
-            await articleRef.collection('chunks').doc(String(i)).set({
-              idx: i,
-              part: storyChunks[i]
-            });
-          }
+               if (isChunked) {
+          await Promise.all(storyChunks.map((part, i) =>
+            articleRef.collection('chunks').doc(String(i)).set({ idx: i, part })
+          ));
         }
 
         await Promise.all([
