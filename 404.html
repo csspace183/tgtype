@@ -6910,10 +6910,11 @@
         'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL',
         'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'A', 'SPAN', 'DIV', 'FONT', 'IMG'
       ]);
-
       // Вырезаем дублирующую шапку блока кода Gemini ("javascript" / "html" и т.п. перед <pre>)
       doc.querySelectorAll('pre').forEach(preEl => {
+        if (preEl.closest('.tg-code-block')) return;
         const card = preEl.closest('.code-block, [class*="code-block"], [class*="code-container"]');
+
         if (card) {
           Array.from(card.children).forEach(ch => {
             if (!ch.contains(preEl) && ch !== preEl && !ch.querySelector('pre')) {
@@ -6953,10 +6954,10 @@
         if (node.classList && node.classList.contains('tg-code-block')) {
           if (node.parentElement && node.parentElement.closest('.tg-code-block')) return null;
           const wasCollapsed = node.classList.contains('is-collapsed');
-
-          const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'code').trim().slice(0, 40);
+          const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'code').trim().slice(0, 120);
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
-          const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 40);
+          const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 120);
+
           const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
                               const srcCodeEl = node.querySelector('code');
           const hasRichInsideCode = Boolean(srcCodeEl && srcCodeEl.querySelector('b, strong, i, em, u, s, strike, del, font, a, span[style*="color"]'));
@@ -11931,9 +11932,12 @@
           if (freshSnap.exists && !isViewMode && !hasUnsavedChanges()) {
             const fresh = freshSnap.data();
                        const freshTs = Number(fresh.updatedAt) || 0;
-            if (freshTs > currentArticleUpdatedAt) {
-              titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
-              storyEl.innerHTML = sanitizePastedHtml(fresh.story || '');
+                    if (freshTs <= currentArticleUpdatedAt) return;
+        const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
+        isApplyingRemoteLiveEdit = true;
+        titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
+        storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
+
               refreshAllCodeBlocks(false);
 
               syncCodeEditableState();
