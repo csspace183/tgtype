@@ -11488,22 +11488,21 @@ const titleText = titleEl.innerText.trim();
         if (payload.ownerLogin) metaPayload.ownerLogin = payload.ownerLogin;
         if (payload.createdAt) metaPayload.createdAt = payload.createdAt;
         if (isBrandNewPost) metaPayload.views = 0;
-
         const articleRef = db.collection('articles').doc(targetSlug);
-        const existingChunksSnap = await articleRef.collection('chunks').get().catch(() => null);
-        if (existingChunksSnap && !existingChunksSnap.empty) {
-          await Promise.all(existingChunksSnap.docs.map(d => d.ref.delete().catch(() => {})));
-        }
-               if (isChunked) {
-          await Promise.all(storyChunks.map((part, i) =>
-            articleRef.collection('chunks').doc(String(i)).set({ idx: i, part })
-          ));
-        }
-
         await Promise.all([
           articleRef.set(payload, { merge: true }),
           db.collection('articles_meta').doc(targetSlug).set(metaPayload, { merge: true }).catch(() => {})
         ]);
+
+        const existingChunksSnap = await articleRef.collection('chunks').get().catch(() => null);
+        if (existingChunksSnap && !existingChunksSnap.empty) {
+          await Promise.all(existingChunksSnap.docs.map(d => d.ref.delete().catch(() => {})));
+        }
+        if (isChunked) {
+          await Promise.all(storyChunks.map((part, i) =>
+            articleRef.collection('chunks').doc(String(i)).set({ idx: i, part })
+          ));
+        }
 
         const actor = getLoginName(currentUser);
 
