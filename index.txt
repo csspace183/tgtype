@@ -8083,10 +8083,13 @@
               mediaEl.getAttribute('title') ||
               fallbackUrlName
             ).trim().slice(0, 140);
-            const wrap = document.createElement('div');
+                        const wrap = document.createElement('div');
             wrap.className = 'tg-cloud-media ' + (isAudio ? 'is-audio' : 'is-video');
             wrap.dataset.title = rawName;
+            const rawBytes = Number(node.dataset?.bytes || 0);
+            if (rawBytes > 0) wrap.dataset.bytes = String(rawBytes);
             wrap.setAttribute('contenteditable', 'false');
+
                                     if (isAudio) {
               const titleDiv = document.createElement('div');
               titleDiv.className = 'tg-cloud-audio-title';
@@ -9070,8 +9073,11 @@
         const secureUrl = String(json?.secure_url || '').trim();
         if (!/^https:\/\//i.test(secureUrl)) throw new Error('Не получена ссылка');
         wrap.innerHTML = '';
-        const finalTitle = String(json?.original_filename ? `${json.original_filename}${json.format ? '.' + json.format : ''}` : cleanName).trim() || cleanName;
+               const finalTitle = String(json?.original_filename ? `${json.original_filename}${json.format ? '.' + json.format : ''}` : cleanName).trim() || cleanName;
         wrap.dataset.title = finalTitle;
+        const uploadedBytes = Number(json?.bytes || file.size || 0);
+        if (uploadedBytes > 0) wrap.dataset.bytes = String(uploadedBytes);
+
                 if (isAudio) {
           const titleDiv = document.createElement('div');
           titleDiv.className = 'tg-cloud-audio-title';
@@ -10486,7 +10492,6 @@
                 <div class="quota-track"><div class="quota-fill" id="quotaWritesFill"></div></div>
               </div>
             </div>
-
             <div class="quota-heavy-wrap">
               <div class="quota-heavy-head">
                 <span class="quota-heavy-summary" id="quotaHeavySummary">Самые тяжёлые статьи: расчёт...</span>
@@ -10495,6 +10500,33 @@
               <ul class="quota-heavy-list is-collapsed" id="quotaHeavyList"></ul>
             </div>
           </div>
+
+          <div class="quota-box" id="mediaQuotaBox">
+            <div class="quota-box-head">
+              <span class="quota-box-title">Облачные хранилища (Cloudinary и ImgBB)</span>
+              <div style="display:flex; align-items:center; gap:10px;">
+                <a href="https://cloudinary.com" target="_blank" class="quota-console-link" title="Открыть точную статистику кредитов в Cloudinary">Cloudinary ↗</a>
+                <a href="https://ibb.co" target="_blank" class="quota-console-link" title="Открыть профиль ImgBB">ImgBB ↗</a>
+              </div>
+            </div>
+            <div class="quota-bars-grid">
+              <div>
+                <div class="quota-item-top">
+                  <span class="quota-item-name">Cloudinary (Free 25 ГБ)</span>
+                  <span class="quota-item-val" id="quotaCloudText">0 МБ / 25 600 МБ (0 файлов)</span>
+                </div>
+                <div class="quota-track"><div class="quota-fill" id="quotaCloudFill"></div></div>
+              </div>
+              <div>
+                <div class="quota-item-top">
+                  <span class="quota-item-name">ImgBB (Free • Безлимит)</span>
+                  <span class="quota-item-val" id="quotaImgbbText">0 фото (до 32 МБ / файл)</span>
+                </div>
+                <div class="quota-track"><div class="quota-fill" id="quotaImgbbFill" style="width:100%; background:#3b82f6;"></div></div>
+              </div>
+            </div>
+          </div>
+
           <div class="online-box" id="onlineBox">
 
             <div class="online-box-head">
@@ -10911,8 +10943,12 @@
       const quotaReadsText = wrap.querySelector('#quotaReadsText');
       const quotaReadsFill = wrap.querySelector('#quotaReadsFill');
       const quotaWritesText = wrap.querySelector('#quotaWritesText');
-      const quotaWritesFill = wrap.querySelector('#quotaWritesFill');
+            const quotaWritesFill = wrap.querySelector('#quotaWritesFill');
+      const quotaCloudText = wrap.querySelector('#quotaCloudText');
+      const quotaCloudFill = wrap.querySelector('#quotaCloudFill');
+      const quotaImgbbText = wrap.querySelector('#quotaImgbbText');
       const quotaHeavySummary = wrap.querySelector('#quotaHeavySummary');
+
       const quotaHeavyList = wrap.querySelector('#quotaHeavyList');
       const toggleHeavyListBtn = wrap.querySelector('#toggleHeavyListBtn');
 
@@ -11969,8 +12005,27 @@
         const estWritesToday = (liveState.presenceDocs.length * 6) + todayViewsCount + todayLogsCount + todayArticlesCount;
         quotaReadsText.textContent = `~${estReadsToday.toLocaleString('ru-RU')} / 50 000`;
         applyBarLevel(quotaReadsFill, (estReadsToday / 50000) * 100);
-        quotaWritesText.textContent = `~${estWritesToday.toLocaleString('ru-RU')} / 20 000`;
+                quotaWritesText.textContent = `~${estWritesToday.toLocaleString('ru-RU')} / 20 000`;
         applyBarLevel(quotaWritesFill, (estWritesToday / 20000) * 100);
+
+        let totalCloudBytes = 0;
+        let totalCloudFiles = 0;
+        let totalImgbbPhotos = 0;
+        liveState.articleDocs.forEach(a => {
+          totalCloudBytes += Number(a.cloudBytes || 0);
+          totalCloudFiles += Number(a.cloudCount || 0);
+          totalImgbbPhotos += Number(a.imgbbCount || 0);
+        });
+        const cloudMb = totalCloudBytes / (1024 * 1024);
+        const cloudLimitMb = 25 * 1024;
+        const cloudPct = (cloudMb / cloudLimitMb) * 100;
+        if (quotaCloudText && quotaCloudFill) {
+          quotaCloudText.textContent = `${cloudMb.toFixed(1)} МБ / 25 600 МБ (${totalCloudFiles} шт.)`;
+          applyBarLevel(quotaCloudFill, cloudPct);
+        }
+        if (quotaImgbbText) {
+          quotaImgbbText.textContent = `${totalImgbbPhotos} фото (до 32 МБ / файл)`;
+        }
 
         rankedArticles.sort((a, b) => b.bytes - a.bytes);
         const topHeavy = rankedArticles.slice(0, 15);
@@ -14714,7 +14769,15 @@ const titleText = titleEl.innerText.trim();
         const allSavedImgs = Array.from(tmpLogBox.querySelectorAll('img')).map(im => im.getAttribute('src') || '');
         const imgbbImgsCount = allSavedImgs.filter(s => /^https?:\/\/[^/]*ibb\.co\//i.test(s)).length;
         const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
-        const cloudMediaCount = tmpLogBox.querySelectorAll('.tg-cloud-media audio[src], .tg-cloud-media video[src]').length;
+                const cloudMediaEls = Array.from(tmpLogBox.querySelectorAll('.tg-cloud-media')).filter(el => el.querySelector('audio[src], video[src]'));
+        const cloudMediaCount = cloudMediaEls.length;
+        const cloudMediaBytes = cloudMediaEls.reduce((acc, el) => acc + (Number(el.dataset?.bytes) || 0), 0);
+        db.collection('articles_meta').doc(targetSlug).set({
+          imgbbCount: imgbbImgsCount,
+          cloudCount: cloudMediaCount,
+          cloudBytes: cloudMediaBytes
+        }, { merge: true }).catch(() => {});
+
         let imgTargetTag = '';
         if (imgbbImgsCount > 0 && dbImgsCount > 0) {
           imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})`;
