@@ -4157,13 +4157,27 @@
     // Живая синхронизация заголовка и текста между открытыми вкладками одной статьи
     const tabSyncChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('tgtype_live_sync') : null;
     let isApplyingRemoteLiveEdit = false;
-
     function broadcastLiveEdit() {
       if (isApplyingRemoteLiveEdit || !currentSlug || isViewMode) return;
+      const ae = document.activeElement;
+      const inCode = Boolean(ae && ae.closest && ae.closest('.tg-code-block'));
+      let caretRatio = null;
+      if (!inCode) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+          const rect = sel.getRangeAt(0).getBoundingClientRect();
+          const sRect = storyEl.getBoundingClientRect();
+          if (rect && rect.height && sRect.height > 0) {
+            caretRatio = Math.max(0, Math.min(1, (rect.top - sRect.top) / sRect.height));
+          }
+        }
+      }
       const payload = {
         slug: currentSlug,
         title: titleEl.innerHTML,
         story: storyEl.innerHTML,
+        inCode: inCode,
+        caretRatio: caretRatio,
         ts: Date.now()
       };
       if (tabSyncChannel) {
@@ -4173,7 +4187,8 @@
         localStorage.setItem('tgtype_live_sync_evt', JSON.stringify(payload));
       } catch (e) {}
     }
-        function handleIncomingLiveEdit(data) {
+
+    function handleIncomingLiveEdit(data) {
       if (!data || !currentSlug || data.slug !== currentSlug) return;
       if (titleEl.innerHTML === data.title && storyEl.innerHTML === data.story) return;
       const savedScrollY = window.scrollY;
@@ -4209,8 +4224,12 @@
       updateTitleSideLabel();
       updatePublishState();
       isApplyingRemoteLiveEdit = false;
-      if (Math.abs(window.scrollY - savedScrollY) > 2) {
-        window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+      if (!data.inCode && typeof data.caretRatio === 'number') {
+        const sTop = window.scrollY + storyEl.getBoundingClientRect().top;
+        const targetY = Math.max(0, sTop + storyEl.offsetHeight * data.caretRatio - window.innerHeight * 0.35);
+        window.scrollTo(0, targetY);
+      } else if (Math.abs(window.scrollY - savedScrollY) > 2) {
+        window.scrollTo(0, savedScrollY);
       }
     }
 
