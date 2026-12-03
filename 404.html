@@ -1553,8 +1553,53 @@
       align-items: center;
       justify-content: center;
     }
-    .tg-ymusic-del:hover { background: #d93025; }
+        .tg-ymusic-del:hover { background: #d93025; }
     #story[contenteditable="false"] .tg-ymusic-del { display: none; }
+
+    /* Встроенный плеер аудио и видео (Cloudinary) */
+    #story .tg-cloud-media {
+      position: relative;
+      width: 100%;
+      box-sizing: border-box;
+      margin: 18px 0;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    #story .tg-cloud-media.is-audio {
+      padding: 12px 14px;
+    }
+    .tg-cloud-audio-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 8px;
+      padding-right: 28px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #story .tg-cloud-media audio {
+      display: block;
+      width: 100%;
+      height: 36px;
+      outline: none;
+    }
+    #story .tg-cloud-media video {
+      display: block;
+      width: 100%;
+      max-height: 520px;
+      background: #000;
+      outline: none;
+    }
+    .tg-cloud-uploading {
+      padding: 18px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      text-align: center;
+    }
 
     .status { font-size: 13px; color: var(--muted); margin-top: 10px; font-weight: 500; min-height: 18px; }
     .status.error { color: #d9534f; }
@@ -6799,12 +6844,11 @@
           return;
         }
       }
-
       const delBtn = e.target.closest('.tg-ymusic-del');
       if (delBtn && storyEl.contains(delBtn)) {
         e.preventDefault();
         e.stopPropagation();
-        delBtn.closest('.tg-ymusic-embed')?.remove();
+        delBtn.closest('.tg-ymusic-embed, .tg-cloud-media')?.remove();
         updatePublishState();
         saveDraftToLocal();
         return;
@@ -7394,6 +7438,43 @@
           }
           return safeBlock;
         }
+        // Сохраняем встроенные аудио/видео плееры Cloudinary
+        if (node.classList && node.classList.contains('tg-cloud-media')) {
+          const mediaEl = node.querySelector('audio, video');
+          const src = (mediaEl?.getAttribute('src') || '').trim();
+          if (/^https:\/\/res\.cloudinary\.com\//i.test(src)) {
+            const isAudio = mediaEl.tagName.toUpperCase() === 'AUDIO';
+            const rawName = (node.querySelector('.tg-cloud-audio-title')?.textContent || 'media').trim().slice(0, 140);
+            const wrap = document.createElement('div');
+            wrap.className = 'tg-cloud-media ' + (isAudio ? 'is-audio' : 'is-video');
+            wrap.setAttribute('contenteditable', 'false');
+            if (isAudio) {
+              const titleDiv = document.createElement('div');
+              titleDiv.className = 'tg-cloud-audio-title';
+              titleDiv.textContent = rawName;
+              const au = document.createElement('audio');
+              au.controls = true;
+              au.preload = 'metadata';
+              au.src = src;
+              wrap.append(titleDiv, au);
+            } else {
+              const vd = document.createElement('video');
+              vd.controls = true;
+              vd.playsInline = true;
+              vd.preload = 'metadata';
+              vd.src = src;
+              wrap.appendChild(vd);
+            }
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'tg-ymusic-del';
+            delBtn.title = 'Удалить плеер';
+            delBtn.textContent = '✕';
+            wrap.appendChild(delBtn);
+            return wrap;
+          }
+          return null;
+        }
 
         // Сохраняем встроенные плееры при переносе между заметками
         if (node.classList && node.classList.contains('tg-ymusic-embed')) {
@@ -7411,6 +7492,7 @@
           }
           return null;
         }
+
         const tag = node.tagName.toUpperCase();
         if (['STYLE', 'SCRIPT', 'META', 'LINK', 'XML', 'HEAD', 'TITLE', 'IFRAME', 'OBJECT'].includes(tag)) {
           return null;
@@ -7554,16 +7636,23 @@
           saveDraftToLocal();
         }
         return;
-      }
-
-      const items = cd ? cd.items : [];
+      }      const items = cd ? cd.items : [];
       for (const item of items) {
-        if (item.kind === 'file' && item.type.indexOf('image') === 0) {
-          e.preventDefault();
-          compressAndInsertImage(item.getAsFile());
-          return;
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f && isSupportedCloudMediaFile(f)) {
+            e.preventDefault();
+            uploadAndInsertCloudMedia(f);
+            return;
+          }
+          if (item.type.indexOf('image') === 0) {
+            e.preventDefault();
+            compressAndInsertImage(f);
+            return;
+          }
         }
       }
+
       e.preventDefault();
       const selOnPasteStart = window.getSelection();
       const savedPasteRange = (selOnPasteStart && selOnPasteStart.rangeCount && (selOnPasteStart.anchorNode === storyEl || storyEl.contains(selOnPasteStart.anchorNode)))
@@ -7776,8 +7865,141 @@
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
       let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
        let imgbbApiKey = (localStorage.getItem('tgtype_imgbb_api_key') || '').trim();
-        let imgbbUploadEnabled = localStorage.getItem('tgtype_imgbb_enabled') !== '0';
+            let imgbbUploadEnabled = localStorage.getItem('tgtype_imgbb_enabled') !== '0';
+    let cloudinaryCloudName = (localStorage.getItem('tgtype_cloud_name') || '').trim();
+    let cloudinaryUploadPreset = (localStorage.getItem('tgtype_cloud_preset') || '').trim();
+    let cloudinaryUploadEnabled = localStorage.getItem('tgtype_cloud_enabled') !== '0';
+
+    const CLOUD_AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i;
+    const CLOUD_VIDEO_EXT_RE = /\.(mp4|webm|mov|avi|mkv|m4v)$/i;
+    function isSupportedCloudMediaFile(file) {
+      if (!file) return false;
+      const t = (file.type || '').toLowerCase();
+      const n = (file.name || '').toLowerCase();
+      if (t.startsWith('audio/') || CLOUD_AUDIO_EXT_RE.test(n)) return true;
+      if (t.startsWith('video/') || CLOUD_VIDEO_EXT_RE.test(n)) return true;
+      return false;
+    }
+
+    async function ensureCloudinaryConfigReady() {
+      if ((cloudinaryCloudName && cloudinaryUploadPreset) || !db || !currentUser) return;
+      try {
+        const snap = await db.collection('settings').doc('global').get();
+        if (snap.exists) {
+          const cfg = snap.data() || {};
+          if (cfg.cloudinaryCloudName !== undefined) {
+            cloudinaryCloudName = String(cfg.cloudinaryCloudName || '').trim();
+            localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
+          }
+          if (cfg.cloudinaryUploadPreset !== undefined) {
+            cloudinaryUploadPreset = String(cfg.cloudinaryUploadPreset || '').trim();
+            localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
+          }
+          if (cfg.cloudinaryUploadEnabled !== undefined) {
+            cloudinaryUploadEnabled = cfg.cloudinaryUploadEnabled !== false;
+            localStorage.setItem('tgtype_cloud_enabled', cloudinaryUploadEnabled ? '1' : '0');
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function uploadAndInsertCloudMedia(file) {
+      if (!file) return;
+      if (!currentUser) {
+        showToast('Войдите в аккаунт для загрузки аудио/видео', true);
+        return;
+      }
+      await ensureCloudinaryConfigReady();
+      if (!cloudinaryUploadEnabled || !cloudinaryCloudName || !cloudinaryUploadPreset) {
+        showToast('Загрузка аудио/видео не настроена в панели', true);
+        return;
+      }
+      if (file.size > 100 * 1024 * 1024) {
+        showToast('Файл больше 100 МБ (лимит облака)', true);
+        return;
+      }
+
+      const isAudio = (file.type || '').toLowerCase().startsWith('audio/') || CLOUD_AUDIO_EXT_RE.test(file.name || '');
+      const cleanName = String(file.name || (isAudio ? 'audio.mp3' : 'video.mp4')).trim();
+
+      const wrap = document.createElement('div');
+      wrap.className = 'tg-cloud-media ' + (isAudio ? 'is-audio' : 'is-video');
+      wrap.setAttribute('contenteditable', 'false');
+      wrap.innerHTML = `<div class="tg-cloud-uploading">Загрузка ${isAudio ? 'аудио' : 'видео'}: ${escapeHtml(cleanName)}...</div><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>`;
+
+      const afterP = document.createElement('p');
+      afterP.innerHTML = '<br>';
+
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+        const range = sel.getRangeAt(0);
+        range.deleteContents();
+        range.insertNode(afterP);
+        range.insertNode(wrap);
+      } else {
+        storyEl.appendChild(wrap);
+        storyEl.appendChild(afterP);
+      }
+
+      window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
+      updatePublishState();
+
+      try {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('upload_preset', cloudinaryUploadPreset);
+        const cloudHost = ['api', 'cloudinary', 'com'].join('.');
+        const endpoint = ['https:', '', cloudHost, 'v1_1', encodeURIComponent(cloudinaryCloudName), 'video', 'upload'].join('/');
+        const res = await fetch(endpoint, { method: 'POST', body: fd });
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const ej = await res.json();
+            if (ej?.error?.message) errMsg += `: ${ej.error.message}`;
+          } catch (e) {}
+          throw new Error(errMsg);
+        }
+        const json = await res.json();
+        const secureUrl = String(json?.secure_url || '').trim();
+        if (!/^https:\/\//i.test(secureUrl)) throw new Error('Не получена ссылка');
+
+        wrap.innerHTML = '';
+        if (isAudio) {
+          const titleDiv = document.createElement('div');
+          titleDiv.className = 'tg-cloud-audio-title';
+          titleDiv.textContent = cleanName;
+          const au = document.createElement('audio');
+          au.controls = true;
+          au.preload = 'metadata';
+          au.src = secureUrl;
+          wrap.append(titleDiv, au);
+        } else {
+          const vd = document.createElement('video');
+          vd.controls = true;
+          vd.playsInline = true;
+          vd.preload = 'metadata';
+          vd.src = secureUrl;
+          wrap.appendChild(vd);
+        }
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'tg-ymusic-del';
+        delBtn.title = 'Удалить плеер';
+        delBtn.textContent = '✕';
+        wrap.appendChild(delBtn);
+      } catch (err) {
+        wrap.remove();
+        afterP.remove();
+        showToast('Ошибка загрузки медиа: ' + err.message, true);
+      } finally {
+        window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
+        updatePublishState();
+        saveDraftToLocal();
+      }
+    }
+
     const pendingImgbbUploads = new WeakMap();
+
     let activeImgbbUploadsCount = 0;
     async function ensureImgbbConfigReady() {
       if (imgbbApiKey || !db || !currentUser) return;
@@ -8212,16 +8434,24 @@
           imgCompressMaxWidth = (!isNaN(cfgImgW) && cfgImgW >= 200 && cfgImgW <= 4000) ? Math.round(cfgImgW) : 850;
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
                     if (auth && auth.currentUser) {
-            imgbbApiKey = String(cfg.imgbbApiKey || '').trim();
+                        imgbbApiKey = String(cfg.imgbbApiKey || '').trim();
             localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
             imgbbUploadEnabled = cfg.imgbbUploadEnabled !== false;
             localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
             const keyInp = document.getElementById('imgbbApiKeyInput');
             if (keyInp && document.activeElement !== keyInp) keyInp.value = imgbbApiKey;
+
+            cloudinaryCloudName = String(cfg.cloudinaryCloudName || '').trim();
+            localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
+            cloudinaryUploadPreset = String(cfg.cloudinaryUploadPreset || '').trim();
+            localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
+            cloudinaryUploadEnabled = cfg.cloudinaryUploadEnabled !== false;
+            localStorage.setItem('tgtype_cloud_enabled', cloudinaryUploadEnabled ? '1' : '0');
+            const cnInp = document.getElementById('cloudNameInput');
+            if (cnInp && document.activeElement !== cnInp) cnInp.value = cloudinaryCloudName;
+            const cpInp = document.getElementById('cloudPresetInput');
+            if (cpInp && document.activeElement !== cpInp) cpInp.value = cloudinaryUploadPreset;
           }
-
-
-
 
           articleLimitEnabled = cfg.articleLimitEnabled !== false;
           localStorage.setItem('tgtype_article_limit_enabled', articleLimitEnabled ? '1' : '0');
@@ -9375,13 +9605,32 @@
                 </label>
                 <div id="imgbbKeyControlsWrap" style="display:flex; align-items:center; gap:6px;">
                   <input type="password" id="imgbbApiKeyInput" placeholder="Вставьте API ключ..." style="width:175px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
-                  <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
+                                    <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
                   <button type="button" id="clearImgbbApiKeyBtn" class="panel-online-btn" title="Очистить ключ">Сброс</button>
                 </div>
               </div>
             </div>
           </div>
-
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-wrap:wrap;">
+              <div style="min-width:0; flex:1;">
+                <div class="panel-toggle-title">Аудио и видео (Cloudinary): <span id="cloudMediaStatusBadge" style="color:#28a745;">Вкл.</span></div>
+                <div class="panel-toggle-desc">Вставка .mp3, .wav, .ogg, .mp4, .webm, .mov и др. через Ctrl+V в редактор (до 100 МБ).</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex-shrink:0;">
+                <label class="tg-switch" title="Вкл / Выкл загрузку аудио и видео">
+                  <input type="checkbox" id="toggleCloudinaryStorage">
+                  <span class="tg-switch-slider"></span>
+                </label>
+                <div id="cloudKeysControlsWrap" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <input type="text" id="cloudNameInput" placeholder="Cloud Name..." style="width:125px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                  <input type="text" id="cloudPresetInput" placeholder="Upload Preset..." style="width:130px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                  <button type="button" id="saveCloudinaryKeysBtn" class="panel-online-btn">ОК</button>
+                  <button type="button" id="clearCloudinaryKeysBtn" class="panel-online-btn" title="Очистить настройки">Сброс</button>
+                </div>
+              </div>
+            </div>
+          </div>
 
         </div>
         <div class="panel-section">
@@ -10272,7 +10521,6 @@
           clearImgbbApiKeyBtn.disabled = false;
         }
       };
-
       saveImgbbApiKeyBtn.addEventListener('click', () => applyImgbbKeySave(imgbbApiKeyInput.value));
       clearImgbbApiKeyBtn.addEventListener('click', () => applyImgbbKeySave(''));
       imgbbApiKeyInput.addEventListener('keydown', e => {
@@ -10280,6 +10528,101 @@
           e.preventDefault();
           applyImgbbKeySave(imgbbApiKeyInput.value);
         }
+      });
+
+      const toggleCloudinaryStorage = wrap.querySelector('#toggleCloudinaryStorage');
+      const cloudMediaStatusBadge = wrap.querySelector('#cloudMediaStatusBadge');
+      const cloudKeysControlsWrap = wrap.querySelector('#cloudKeysControlsWrap');
+      const cloudNameInput = wrap.querySelector('#cloudNameInput');
+      const cloudPresetInput = wrap.querySelector('#cloudPresetInput');
+      const saveCloudinaryKeysBtn = wrap.querySelector('#saveCloudinaryKeysBtn');
+      const clearCloudinaryKeysBtn = wrap.querySelector('#clearCloudinaryKeysBtn');
+      if (cloudNameInput) cloudNameInput.value = cloudinaryCloudName || '';
+      if (cloudPresetInput) cloudPresetInput.value = cloudinaryUploadPreset || '';
+
+      const syncCloudinaryToggleUI = () => {
+        const isOn = Boolean(cloudinaryUploadEnabled);
+        if (toggleCloudinaryStorage) toggleCloudinaryStorage.checked = isOn;
+        if (cloudMediaStatusBadge) {
+          cloudMediaStatusBadge.textContent = isOn ? 'Вкл.' : 'Выкл.';
+          cloudMediaStatusBadge.style.color = isOn ? '#28a745' : '#f5b014';
+        }
+        if (cloudKeysControlsWrap) {
+          cloudKeysControlsWrap.style.opacity = isOn ? '1' : '0.45';
+          cloudKeysControlsWrap.style.pointerEvents = isOn ? 'auto' : 'none';
+        }
+      };
+      syncCloudinaryToggleUI();
+
+      if (toggleCloudinaryStorage) {
+        toggleCloudinaryStorage.addEventListener('change', async () => {
+          const nextVal = toggleCloudinaryStorage.checked;
+          if (nextVal && (!cloudinaryCloudName || !cloudinaryUploadPreset)) {
+            toggleCloudinaryStorage.checked = false;
+            showToast('Сначала укажите Cloud Name и Upload Preset', true);
+            cloudNameInput?.focus();
+            return;
+          }
+          toggleCloudinaryStorage.disabled = true;
+          try {
+            await db.collection('settings').doc('global').set({
+              cloudinaryUploadEnabled: nextVal
+            }, { merge: true });
+            cloudinaryUploadEnabled = nextVal;
+            localStorage.setItem('tgtype_cloud_enabled', nextVal ? '1' : '0');
+            syncCloudinaryToggleUI();
+            const adminActor = getLoginName(currentUser);
+            const msg = nextVal ? 'Включена загрузка аудио/видео (Cloudinary)' : 'Отключена загрузка аудио/видео (Cloudinary)';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(nextVal ? 'Загрузка аудио/видео включена' : 'Загрузка аудио/видео выключена');
+          } catch (err) {
+            toggleCloudinaryStorage.checked = !nextVal;
+            alert('Ошибка переключения: ' + err.message);
+          } finally {
+            toggleCloudinaryStorage.disabled = false;
+          }
+        });
+      }
+
+      const applyCloudinaryKeysSave = async (nameVal, presetVal) => {
+        const cleanName = String(nameVal || '').trim();
+        const cleanPreset = String(presetVal || '').trim();
+        saveCloudinaryKeysBtn.disabled = true;
+        clearCloudinaryKeysBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            cloudinaryCloudName: cleanName,
+            cloudinaryUploadPreset: cleanPreset
+          }, { merge: true });
+          cloudinaryCloudName = cleanName;
+          cloudinaryUploadPreset = cleanPreset;
+          localStorage.setItem('tgtype_cloud_name', cleanName);
+          localStorage.setItem('tgtype_cloud_preset', cleanPreset);
+          cloudNameInput.value = cleanName;
+          cloudPresetInput.value = cleanPreset;
+          const adminActor = getLoginName(currentUser);
+          const connected = Boolean(cleanName && cleanPreset);
+          writeSiteLog(adminActor
+            ? `${adminActor}: ${connected ? 'Подключён Cloudinary (аудио/видео)' : 'Очищены настройки Cloudinary'}`
+            : (connected ? 'Подключён Cloudinary (аудио/видео)' : 'Очищены настройки Cloudinary'));
+          showToast(connected ? 'Cloudinary подключён' : 'Настройки Cloudinary очищены');
+        } catch (err) {
+          alert('Ошибка сохранения: ' + err.message);
+        } finally {
+          saveCloudinaryKeysBtn.disabled = false;
+          clearCloudinaryKeysBtn.disabled = false;
+        }
+      };
+
+      saveCloudinaryKeysBtn.addEventListener('click', () => applyCloudinaryKeysSave(cloudNameInput.value, cloudPresetInput.value));
+      clearCloudinaryKeysBtn.addEventListener('click', () => applyCloudinaryKeysSave('', ''));
+      [cloudNameInput, cloudPresetInput].forEach(inp => {
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyCloudinaryKeysSave(cloudNameInput.value, cloudPresetInput.value);
+          }
+        });
       });
 
           const toggleImgCompress = wrap.querySelector('#toggleImgCompress');
@@ -13149,20 +13492,24 @@ const titleText = titleEl.innerText.trim();
           storyEl.innerHTML = savedStoryHtmlSnapshot;
           refreshAllCodeBlocks(true);
         }
-               const actor = getLoginName(currentUser);
+                 const actor = getLoginName(currentUser);
         const tmpLogBox = document.createElement('div');
         tmpLogBox.innerHTML = fullStoryStr;
         const allSavedImgs = Array.from(tmpLogBox.querySelectorAll('img')).map(im => im.getAttribute('src') || '');
         const imgbbImgsCount = allSavedImgs.filter(s => /^https?:\/\/[^/]*ibb\.co\//i.test(s)).length;
         const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
+        const cloudMediaCount = tmpLogBox.querySelectorAll('.tg-cloud-media audio[src], .tg-cloud-media video[src]').length;
         let imgTargetTag = '';
         if (imgbbImgsCount > 0 && dbImgsCount > 0) {
           imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})`;
         } else if (imgbbImgsCount > 0) {
           imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount})`;
-                } else if (dbImgsCount > 0) {
+        } else if (dbImgsCount > 0) {
           const reasonNote = (imgbbUploadEnabled && window.__lastImgbbFailReason) ? ` (${window.__lastImgbbFailReason})` : '';
           imgTargetTag = ` • фото: Firebase (${dbImgsCount})${reasonNote}`;
+        }
+        if (cloudMediaCount > 0) {
+          imgTargetTag += ` • медиа: Cloudinary (${cloudMediaCount})`;
         }
 
         if (isBrandNewPost) {
