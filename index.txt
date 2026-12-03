@@ -4028,28 +4028,53 @@
     const switchPassInput = document.getElementById('switchPassInput');
     const switchPassErr = document.getElementById('switchPassErr');
     const cancelSwitchPassBtn = document.getElementById('cancelSwitchPassBtn');
-
     const ALT_ACCOUNT_LOGIN = 'admin';
-    const SWITCH_PASS_STORE_KEY = 'tgtype_quick_switch_creds_v1';
+    const SWITCH_SESSION_KEY = 'tgtype_sw_sess_v2';
     const SWITCH_LINKED_KEY = 'tgtype_quick_switch_linked';
+    localStorage.removeItem('tgtype_quick_switch_creds_v1');
     let switchFeatureEnabled = localStorage.getItem('tgtype_switch_btn_enabled') !== '0';
     let pendingSwitchTarget = null;
     let isQuickSwitching = false;
 
-    function getSavedSwitchCreds() {
+    function encodeSwitchVault(obj) {
       try {
-        return JSON.parse(localStorage.getItem(SWITCH_PASS_STORE_KEY) || '{}') || {};
-      } catch (e) {
-        return {};
-      }
+        return btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+      } catch (e) { return ''; }
     }
-
+    function decodeSwitchVault(str) {
+      try {
+        return JSON.parse(decodeURIComponent(escape(atob(str)))) || {};
+      } catch (e) { return {}; }
+    }
+    function getSavedSwitchCreds() {
+      const raw = sessionStorage.getItem(SWITCH_SESSION_KEY) || '';
+      return raw ? decodeSwitchVault(raw) : {};
+    }
     function saveSwitchCred(login, pass) {
       const all = getSavedSwitchCreds();
       all[login] = pass;
-      try {
-        localStorage.setItem(SWITCH_PASS_STORE_KEY, JSON.stringify(all));
-      } catch (e) {}
+      sessionStorage.setItem(SWITCH_SESSION_KEY, encodeSwitchVault(all));
+      if (db && auth && auth.currentUser && isAdmin(auth.currentUser)) {
+        db.collection('user_private').doc(auth.currentUser.uid).set({
+          linkedSwitchVault: encodeSwitchVault(all)
+        }, { merge: true }).catch(() => {});
+      }
+    }
+    async function hydrateSwitchVaultFromCloud() {
+      const local = getSavedSwitchCreds();
+      if (local.admin && local.lordman) return local;
+      if (db && auth && auth.currentUser && isAdmin(auth.currentUser)) {
+        try {
+          const snap = await db.collection('user_private').doc(auth.currentUser.uid).get();
+          const vaultStr = snap.exists ? String(snap.data()?.linkedSwitchVault || '') : '';
+          if (vaultStr) {
+            const merged = { ...decodeSwitchVault(vaultStr), ...local };
+            sessionStorage.setItem(SWITCH_SESSION_KEY, encodeSwitchVault(merged));
+            return merged;
+          }
+        } catch (e) {}
+      }
+      return local;
     }
 
     function updateSwitchAccButtonVisibility() {
@@ -4122,12 +4147,12 @@
         switchPassErr.textContent = 'Неверный пароль или ошибка входа.';
       }
     });
-
     switchAccBtn.addEventListener('click', async () => {
       if (!currentUser || isQuickSwitching) return;
       const curLogin = getLoginName(currentUser);
       const targetLogin = curLogin === ADMIN_LOGIN ? ALT_ACCOUNT_LOGIN : ADMIN_LOGIN;
-      const saved = getSavedSwitchCreds();
+      const saved = await hydrateSwitchVaultFromCloud();
+
       if (saved[targetLogin]) {
         const res = await performAccountSwitch(targetLogin, saved[targetLogin]);
         if (res === true) return;
@@ -4508,9 +4533,11 @@
       cleanUrl.searchParams.delete('_r');
       cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-    } else if (isManualReload && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+      } else if (isManualReload && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
       const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
-      if (slugCheck && slugCheck !== 'blog' && slugCheck !== 'panel' && slugCheck !== 'changelog') {
+      let audioSlugs = {};
+      try { audioSlugs = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {}; } catch (e) {}
+      if (slugCheck && audioSlugs[slugCheck]) {
         const navUrl = new URL(window.location.href);
         navUrl.searchParams.set('_ap', '1');
         window.location.replace(navUrl.toString());
@@ -6892,11 +6919,58 @@
       if (isSelectionInsideCodeBlock()) return;
       fileInput.click();
     });
-
     fileInput.addEventListener('change', e => {
       for (const f of e.target.files || []) compressAndInsertImage(f);
       fileInput.value = '';
     });
+
+    storyEl.addEventListener('dragover', e => {
+      if (isViewMode) return;
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    });
+
+    storyEl.addEventListener('drop', e => {
+      if (isViewMode) return;
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (!files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      let dropRange = null;
+      try {
+        if (document.caretRangeFromPoint) {
+          dropRange = document.caretRangeFromPoint(e.clientX, e.clientY);
+        } else if (document.caretPositionFromPoint) {
+          const pos = document.caretPositionFromPoint(e.clientX, e.clientY);
+          if (pos) {
+            dropRange = document.createRange();
+            dropRange.setStart(pos.offsetNode, pos.offset);
+            dropRange.collapse(true);
+          }
+        }
+        if (dropRange && storyEl.contains(dropRange.startContainer)) {
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(dropRange);
+        }
+      } catch (err) {}
+
+      for (const f of files) {
+        if (isSupportedCloudMediaFile(f)) {
+          uploadAndInsertCloudMedia(f);
+        } else if ((f.type || '').startsWith('image/')) {
+          if (!imagesUploadAllowed) {
+            showToast('Загрузка картинок и GIF отключена в панели', true);
+          } else {
+            compressAndInsertImage(f);
+          }
+        }
+      }
+    });
+
         let resetAfterBlockBreak = false;
     // Единый стек истории отмен (Ctrl+Z / Ctrl+Y) для всего контента редактора
     const storyUndoStack = [];
@@ -8425,9 +8499,20 @@
       });
       initCustomVideoPlayers();
       syncAllAudioAutoButtons();
-
       const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
+      if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
+        try {
+          const map = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {};
+          if (audioCards.length === 1) {
+            map[pathSlug] = 1;
+          } else {
+            delete map[pathSlug];
+          }
+          localStorage.setItem('tgtype_audio_slugs_v1', JSON.stringify(map));
+        } catch (e) {}
+      }
       if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
+
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
@@ -8613,7 +8698,6 @@
           muteBtn.innerHTML = v === 0 ? AP_VOL_OFF_SVG : AP_VOL_ON_SVG;
           paintRangeFill(volEl, v * 100);
         });
-
         fsBtn.addEventListener('click', e => {
           e.preventDefault();
           e.stopPropagation();
@@ -8621,7 +8705,51 @@
           else card.requestFullscreen?.().catch(() => {});
         });
 
+        card.tabIndex = 0;
+        card.style.outline = 'none';
+        card.addEventListener('pointerdown', () => {
+          window.__activeVideoCard = card;
+        });
+
         stage.after(ui);
+      });
+    }
+
+    if (!window.__tgVideoHotkeysBound) {
+      window.__tgVideoHotkeysBound = true;
+      document.addEventListener('keydown', e => {
+        if (!isViewMode) return;
+        if (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable="true"], .modal-bg')) return;
+        const videoCards = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-video'));
+        if (!videoCards.length) return;
+        const activeCard = (document.fullscreenElement && document.fullscreenElement.classList?.contains('is-video'))
+          ? document.fullscreenElement
+          : ((window.__activeVideoCard && window.__activeVideoCard.isConnected) ? window.__activeVideoCard : (videoCards.length === 1 ? videoCards[0] : null));
+        if (!activeCard) return;
+        const vid = activeCard.querySelector('video');
+        if (!vid) return;
+
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (vid.paused) {
+            storyEl.querySelectorAll('audio, video').forEach(o => { if (o !== vid && !o.paused) o.pause(); });
+            vid.muted = false;
+            vid.play().catch(() => {});
+          } else {
+            vid.pause();
+          }
+        } else if (e.code === 'ArrowLeft') {
+          e.preventDefault();
+          vid.currentTime = Math.max(0, (vid.currentTime || 0) - 5);
+        } else if (e.code === 'ArrowRight') {
+          e.preventDefault();
+          const dur = vid.duration || 0;
+          vid.currentTime = dur > 0 ? Math.min(dur, (vid.currentTime || 0) + 5) : (vid.currentTime || 0) + 5;
+        } else if (e.code === 'KeyF') {
+          e.preventDefault();
+          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          else activeCard.requestFullscreen?.().catch(() => {});
+        }
       });
     }
 
@@ -8643,21 +8771,26 @@
       if (t.startsWith('video/') || CLOUD_VIDEO_EXT_RE.test(n)) return true;
       return false;
     }
-
     async function ensureCloudinaryConfigReady() {
       if ((cloudinaryCloudName && cloudinaryUploadPreset) || !db || !currentUser) return;
       try {
-        const snap = await db.collection('settings').doc('global').get();
-        if (snap.exists) {
-          const cfg = snap.data() || {};
-          if (cfg.cloudinaryCloudName !== undefined) {
-            cloudinaryCloudName = String(cfg.cloudinaryCloudName || '').trim();
+        const [secSnap, globSnap] = await Promise.all([
+          db.collection('settings').doc('secrets').get().catch(() => null),
+          db.collection('settings').doc('global').get().catch(() => null)
+        ]);
+        if (secSnap && secSnap.exists) {
+          const sec = secSnap.data() || {};
+          if (sec.cloudinaryCloudName !== undefined) {
+            cloudinaryCloudName = String(sec.cloudinaryCloudName || '').trim();
             localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
           }
-          if (cfg.cloudinaryUploadPreset !== undefined) {
-            cloudinaryUploadPreset = String(cfg.cloudinaryUploadPreset || '').trim();
+          if (sec.cloudinaryUploadPreset !== undefined) {
+            cloudinaryUploadPreset = String(sec.cloudinaryUploadPreset || '').trim();
             localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
           }
+        }
+        if (globSnap && globSnap.exists) {
+          const cfg = globSnap.data() || {};
           if (cfg.cloudinaryUploadEnabled !== undefined) {
             cloudinaryUploadEnabled = cfg.cloudinaryUploadEnabled !== false;
             localStorage.setItem('tgtype_cloud_enabled', cloudinaryUploadEnabled ? '1' : '0');
@@ -8764,16 +8897,22 @@
     const pendingImgbbUploads = new WeakMap();
 
     let activeImgbbUploadsCount = 0;
-    async function ensureImgbbConfigReady() {
+        async function ensureImgbbConfigReady() {
       if (imgbbApiKey || !db || !currentUser) return;
       try {
-        const snap = await db.collection('settings').doc('global').get();
-        if (snap.exists) {
-          const cfg = snap.data() || {};
-          if (cfg.imgbbApiKey !== undefined) {
-            imgbbApiKey = String(cfg.imgbbApiKey || '').trim();
+        const [secSnap, globSnap] = await Promise.all([
+          db.collection('settings').doc('secrets').get().catch(() => null),
+          db.collection('settings').doc('global').get().catch(() => null)
+        ]);
+        if (secSnap && secSnap.exists) {
+          const sec = secSnap.data() || {};
+          if (sec.imgbbApiKey !== undefined) {
+            imgbbApiKey = String(sec.imgbbApiKey || '').trim();
             localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
           }
+        }
+        if (globSnap && globSnap.exists) {
+          const cfg = globSnap.data() || {};
           if (cfg.imgbbUploadEnabled !== undefined) {
             imgbbUploadEnabled = cfg.imgbbUploadEnabled !== false;
             localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
@@ -8781,6 +8920,7 @@
         }
       } catch (e) {}
     }
+
     window.__lastImgbbFailReason = '';
     async function uploadDataUrlToImgbb(dataUrl, timeoutMs = 30000) {
       window.__lastImgbbFailReason = '';
@@ -9203,26 +9343,10 @@
           const cfgImgW = Number(cfg.imgCompressMaxWidth);
           imgCompressMaxWidth = (!isNaN(cfgImgW) && cfgImgW >= 200 && cfgImgW <= 4000) ? Math.round(cfgImgW) : 850;
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
-                    if (auth && auth.currentUser) {
-                        imgbbApiKey = String(cfg.imgbbApiKey || '').trim();
-            localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
-            imgbbUploadEnabled = cfg.imgbbUploadEnabled !== false;
-            localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
-            const keyInp = document.getElementById('imgbbApiKeyInput');
-            if (keyInp && document.activeElement !== keyInp) keyInp.value = imgbbApiKey;
-
-            cloudinaryCloudName = String(cfg.cloudinaryCloudName || '').trim();
-            localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
-            cloudinaryUploadPreset = String(cfg.cloudinaryUploadPreset || '').trim();
-            localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
-            cloudinaryUploadEnabled = cfg.cloudinaryUploadEnabled !== false;
-            localStorage.setItem('tgtype_cloud_enabled', cloudinaryUploadEnabled ? '1' : '0');
-            const cnInp = document.getElementById('cloudNameInput');
-            if (cnInp && document.activeElement !== cnInp) cnInp.value = cloudinaryCloudName;
-            const cpInp = document.getElementById('cloudPresetInput');
-            if (cpInp && document.activeElement !== cpInp) cpInp.value = cloudinaryUploadPreset;
-          }
-
+                    imgbbUploadEnabled = cfg.imgbbUploadEnabled !== false;
+          localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
+          cloudinaryUploadEnabled = cfg.cloudinaryUploadEnabled !== false;
+          localStorage.setItem('tgtype_cloud_enabled', cloudinaryUploadEnabled ? '1' : '0');
           articleLimitEnabled = cfg.articleLimitEnabled !== false;
           localStorage.setItem('tgtype_article_limit_enabled', articleLimitEnabled ? '1' : '0');
           const cfgMaxKb = Number(cfg.maxArticleSizeKb);
@@ -9441,41 +9565,64 @@
                    const login = getLoginName(user);
           const adminFlag = Boolean(user && isAdmin(user));
           document.body.classList.toggle('is-admin-user', adminFlag);
-                                       if (user && db) {
-            db.collection('settings').doc('global').get().then(async gSnap => {
-              const gData = gSnap.exists ? (gSnap.data() || {}) : {};
-              if (gData.imgbbApiKey) {
-                imgbbApiKey = String(gData.imgbbApiKey || '').trim();
+                    if (user && db) {
+            db.collection('settings').doc('secrets').get().then(async sSnap => {
+              const sData = sSnap.exists ? (sSnap.data() || {}) : {};
+              if (sData.imgbbApiKey) {
+                imgbbApiKey = String(sData.imgbbApiKey || '').trim();
                 localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
-              } else if (adminFlag) {
-                try {
-                  const privSnap = await db.collection('user_private').doc(user.uid).get();
-                  const pKey = privSnap.exists ? String(privSnap.data()?.imgbbApiKey || '').trim() : '';
-                  if (pKey) {
-                    imgbbApiKey = pKey;
-                    localStorage.setItem('tgtype_imgbb_api_key', pKey);
-                    await db.collection('settings').doc('global').set({
-                      imgbbApiKey: pKey,
-                      imgbbUploadEnabled: imgbbUploadEnabled
-                    }, { merge: true });
-                  }
-                } catch (e) {}
               }
-              if (gData.imgbbUploadEnabled !== undefined) {
-                imgbbUploadEnabled = gData.imgbbUploadEnabled !== false;
-                localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
+              if (sData.cloudinaryCloudName) {
+                cloudinaryCloudName = String(sData.cloudinaryCloudName || '').trim();
+                localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
+              }
+              if (sData.cloudinaryUploadPreset) {
+                cloudinaryUploadPreset = String(sData.cloudinaryUploadPreset || '').trim();
+                localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
+              }
+              if (adminFlag && (!sData.imgbbApiKey || !sData.cloudinaryCloudName)) {
+                const gSnap = await db.collection('settings').doc('global').get().catch(() => null);
+                const gData = (gSnap && gSnap.exists) ? (gSnap.data() || {}) : {};
+                const migratePatch = {};
+                if (!sData.imgbbApiKey && gData.imgbbApiKey) {
+                  imgbbApiKey = String(gData.imgbbApiKey).trim();
+                  migratePatch.imgbbApiKey = imgbbApiKey;
+                  localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+                }
+                if (!sData.cloudinaryCloudName && gData.cloudinaryCloudName) {
+                  cloudinaryCloudName = String(gData.cloudinaryCloudName).trim();
+                  migratePatch.cloudinaryCloudName = cloudinaryCloudName;
+                  localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
+                }
+                if (!sData.cloudinaryUploadPreset && gData.cloudinaryUploadPreset) {
+                  cloudinaryUploadPreset = String(gData.cloudinaryUploadPreset).trim();
+                  migratePatch.cloudinaryUploadPreset = cloudinaryUploadPreset;
+                  localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
+                }
+                if (Object.keys(migratePatch).length > 0) {
+                  await db.collection('settings').doc('secrets').set(migratePatch, { merge: true }).catch(() => {});
+                  await db.collection('settings').doc('global').update({
+                    imgbbApiKey: firebase.firestore.FieldValue.delete(),
+                    cloudinaryCloudName: firebase.firestore.FieldValue.delete(),
+                    cloudinaryUploadPreset: firebase.firestore.FieldValue.delete()
+                  }).catch(() => {});
+                }
               }
               const keyInp = document.getElementById('imgbbApiKeyInput');
               if (keyInp && document.activeElement !== keyInp) keyInp.value = imgbbApiKey;
+              const cnInp = document.getElementById('cloudNameInput');
+              if (cnInp && document.activeElement !== cnInp) cnInp.value = cloudinaryCloudName;
+              const cpInp = document.getElementById('cloudPresetInput');
+              if (cpInp && document.activeElement !== cpInp) cpInp.value = cloudinaryUploadPreset;
             }).catch(() => {});
           } else {
-
-
             imgbbApiKey = '';
+            cloudinaryCloudName = '';
+            cloudinaryUploadPreset = '';
             localStorage.removeItem('tgtype_imgbb_api_key');
+            localStorage.removeItem('tgtype_cloud_name');
+            localStorage.removeItem('tgtype_cloud_preset');
           }
-
-
           updateSwitchAccButtonVisibility();
           applyPersonalSnowState();
 
@@ -10037,12 +10184,13 @@
         bannedUsers: [],
         bannedIps: [],
         bannedUas: [],
-                logs: [],
+                         logs: [],
         reports: [],
         logsVisibleCount: 5,
+        logsFilter: 'all',
+        logsSearchQuery: '',
         logsFullHeight: false,
         userCollapsedOverride: null
-
 
       };
 
@@ -10216,9 +10364,20 @@
               <button type="button" id="downloadLogsBtn" class="panel-online-btn" style="display:none;">Скачать</button>
               <button type="button" id="clearLogsBtn" class="panel-online-btn" style="display:none;">Очистить</button>
             </div>
-            <div class="panel-live-time" title="Автоматическое обновление в реальном времени">
+                        <div class="panel-live-time" title="Автоматическое обновление в реальном времени">
               <span class="panel-live-dot" id="logsLiveDot"></span>
               <span id="logsLastSyncText">Обновлено: —</span>
+            </div>
+          </div>
+          <div id="logsFilterBar" style="display:none; flex-direction:column; gap:8px; margin-bottom:10px;">
+            <input type="text" id="logsSearchInput" class="users-dir-search" style="margin-bottom:0;" placeholder="Поиск по журналу (логин, IP, ссылка, текст)...">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;" id="logsFilterPills">
+              <button type="button" class="panel-online-btn is-active-log-filter" data-log-filter="all" style="border-color:var(--text);">Все</button>
+              <button type="button" class="panel-online-btn" data-log-filter="auth">Входы и рег.</button>
+              <button type="button" class="panel-online-btn" data-log-filter="articles">Статьи</button>
+              <button type="button" class="panel-online-btn" data-log-filter="mod">Баны и жалобы</button>
+              <button type="button" class="panel-online-btn" data-log-filter="users">Действия пользователей</button>
+              <button type="button" class="panel-online-btn" data-log-filter="admin">Действия админа</button>
             </div>
           </div>
           <div id="logsContainer"></div>
@@ -11188,11 +11347,31 @@
           clearReportsBtn.disabled = false;
         }
       });
-
       const logsContainer = wrap.querySelector('#logsContainer');
       const logsSectionTitle = wrap.querySelector('#logsSectionTitle');
       const downloadLogsBtn = wrap.querySelector('#downloadLogsBtn');
       const clearLogsBtn = wrap.querySelector('#clearLogsBtn');
+      const logsFilterBar = wrap.querySelector('#logsFilterBar');
+      const logsSearchInput = wrap.querySelector('#logsSearchInput');
+      const logsFilterPills = wrap.querySelectorAll('[data-log-filter]');
+
+      if (logsSearchInput) {
+        logsSearchInput.addEventListener('input', () => {
+          liveState.logsSearchQuery = logsSearchInput.value.trim().toLowerCase();
+          liveState.logsVisibleCount = 25;
+          renderLivePanel();
+        });
+      }
+      logsFilterPills.forEach(btn => {
+        btn.addEventListener('click', () => {
+          liveState.logsFilter = btn.dataset.logFilter || 'all';
+          liveState.logsVisibleCount = liveState.logsFilter === 'all' ? 5 : 25;
+          logsFilterPills.forEach(b => {
+            b.style.borderColor = (b === btn) ? 'var(--text)' : 'var(--border)';
+          });
+          renderLivePanel();
+        });
+      });
 
       downloadLogsBtn.addEventListener('click', () => {
         if (!liveState.logs.length) return;
@@ -11304,16 +11483,15 @@
             toggleImgbbStorageBtn.disabled = false;
           }
         });
-      }
-
-                  const applyImgbbKeySave = async (valToSave) => {
+      }                  const applyImgbbKeySave = async (valToSave) => {
         const cleanKey = String(valToSave || '').trim();
         saveImgbbApiKeyBtn.disabled = true;
         clearImgbbApiKeyBtn.disabled = true;
         try {
-          await db.collection('settings').doc('global').set({
+          await db.collection('settings').doc('secrets').set({
             imgbbApiKey: cleanKey
           }, { merge: true });
+
           imgbbApiKey = cleanKey;
 
           localStorage.setItem('tgtype_imgbb_api_key', cleanKey);
@@ -11393,17 +11571,17 @@
           }
         });
       }
-
       const applyCloudinaryKeysSave = async (nameVal, presetVal) => {
         const cleanName = String(nameVal || '').trim();
         const cleanPreset = String(presetVal || '').trim();
         saveCloudinaryKeysBtn.disabled = true;
         clearCloudinaryKeysBtn.disabled = true;
         try {
-          await db.collection('settings').doc('global').set({
+          await db.collection('settings').doc('secrets').set({
             cloudinaryCloudName: cleanName,
             cloudinaryUploadPreset: cleanPreset
           }, { merge: true });
+
           cloudinaryCloudName = cleanName;
           cloudinaryUploadPreset = cleanPreset;
           localStorage.setItem('tgtype_cloud_name', cleanName);
@@ -12274,14 +12452,37 @@
           reportsContainer.innerHTML = '';
           reportsContainer.appendChild(ulReports);
         }
-        // 4.5. Журнал событий (5 последних, раскрывается до 25)
-        const sortedLogs = [...liveState.logs].sort((a, b) => (b.at || 0) - (a.at || 0));
-        logsSectionTitle.textContent = sortedLogs.length > 0 ? `Журнал событий (${sortedLogs.length})` : 'Журнал событий';
-        downloadLogsBtn.style.display = sortedLogs.length > 0 ? 'inline-block' : 'none';
-        clearLogsBtn.style.display = sortedLogs.length > 0 ? 'inline-block' : 'none';
+               // 4.5. Журнал событий (с поиском и фильтрами)
+        const allSortedLogs = [...liveState.logs].sort((a, b) => (b.at || 0) - (a.at || 0));
+        if (logsFilterBar) logsFilterBar.style.display = allSortedLogs.length > 0 ? 'flex' : 'none';
+        const sortedLogs = allSortedLogs.filter(item => {
+          const txt = String(item.text || '');
+          const low = txt.toLowerCase();
+          const actorLow = txt.includes(': ') ? txt.slice(0, txt.indexOf(': ')).trim().toLowerCase() : '';
+          const isByAdmin = actorLow === ADMIN_LOGIN || actorLow === ALT_ACCOUNT_LOGIN;
+
+          if (liveState.logsFilter === 'auth' && !/(вошёл в аккаунт|зарегистрировался|вышел из аккаунта|неудачная попытка|заблокирован вход|превышен лимит попыток)/i.test(low)) return false;
+          if (liveState.logsFilter === 'articles' && !/(опубликована статья|отредактирована статья|удалена статья|удалены все публикации|доступ к статье|перенесена от|ссылка статьи|превышен лимит размера)/i.test(low)) return false;
+          if (liveState.logsFilter === 'mod' && !/(забанен|разбанен|жалоб|удалён аккаунт)/i.test(low)) return false;
+          if (liveState.logsFilter === 'users' && isByAdmin) return false;
+          if (liveState.logsFilter === 'admin' && !isByAdmin) return false;
+
+          if (liveState.logsSearchQuery) {
+            const ipStr = String(item.ip || '').toLowerCase();
+            if (!low.includes(liveState.logsSearchQuery) && !ipStr.includes(liveState.logsSearchQuery)) return false;
+          }
+          return true;
+        });
+
+        logsSectionTitle.textContent = allSortedLogs.length > 0
+          ? (sortedLogs.length !== allSortedLogs.length ? `Журнал событий (${sortedLogs.length} из ${allSortedLogs.length})` : `Журнал событий (${allSortedLogs.length})`)
+          : 'Журнал событий';
+        downloadLogsBtn.style.display = allSortedLogs.length > 0 ? 'inline-block' : 'none';
+        clearLogsBtn.style.display = allSortedLogs.length > 0 ? 'inline-block' : 'none';
         if (sortedLogs.length === 0) {
-          logsContainer.innerHTML = '<div style="font-size:13px; color:var(--muted);">Событий пока нет.</div>';
+          logsContainer.innerHTML = `<div style="font-size:13px; color:var(--muted);">${allSortedLogs.length === 0 ? 'Событий пока нет.' : 'По выбранному фильтру событий не найдено.'}</div>`;
         } else {
+
           const effectiveCount = Math.min(sortedLogs.length, liveState.logsVisibleCount);
           const visibleLogs = sortedLogs.slice(0, effectiveCount);
           const ulLogs = document.createElement('ul');
