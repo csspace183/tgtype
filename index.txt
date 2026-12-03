@@ -8018,16 +8018,23 @@
             wrap.className = 'tg-cloud-media ' + (isAudio ? 'is-audio' : 'is-video');
             wrap.dataset.title = rawName;
             wrap.setAttribute('contenteditable', 'false');
-                        if (isAudio) {
+                                    if (isAudio) {
               const titleDiv = document.createElement('div');
               titleDiv.className = 'tg-cloud-audio-title';
               titleDiv.textContent = rawName;
 
               const au = document.createElement('audio');
               au.controls = true;
-              au.preload = 'metadata';
+              const isMob = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+              au.preload = isMob ? 'auto' : 'metadata';
+              if (isMob && isViewMode && isAudioAutoplayEnabled()) {
+                au.autoplay = true;
+                au.setAttribute('autoplay', '');
+                au.setAttribute('playsinline', '');
+              }
               au.src = src;
               wrap.append(titleDiv, au);
+
                        } else {
               const vd = document.createElement('video');
               vd.playsInline = true;
@@ -8629,25 +8636,35 @@
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-          if (isMobileDevice) {
+                  if (isMobileDevice) {
+            singleAudio.preload = 'auto';
             singleAudio.autoplay = true;
             singleAudio.playsInline = true;
             singleAudio.muted = false;
-            singleAudio.play().catch(() => {
-              singleAudio.muted = true;
+            const startMobileDirect = () => {
+              if (!singleAudio.isConnected || !isAudioAutoplayEnabled() || !singleAudio.paused) return;
+              singleAudio.muted = false;
               singleAudio.play().catch(() => {});
-              const unmuteMobile = () => {
-                if (!singleAudio.isConnected) return;
-                if (isAudioAutoplayEnabled()) {
-                  singleAudio.muted = false;
-                  if (singleAudio.paused) singleAudio.play().catch(() => {});
-                }
-              };
-              ['pointerdown', 'keydown', 'touchstart', 'click'].forEach(evt => {
-                document.addEventListener(evt, unmuteMobile, { once: true, passive: true });
-              });
+            };
+            startMobileDirect();
+            singleAudio.addEventListener('canplay', startMobileDirect, { once: true });
+            singleAudio.addEventListener('canplaythrough', startMobileDirect, { once: true });
+            const mobileGestures = ['touchstart', 'touchend', 'pointerdown', 'click'];
+            const onMobileGesture = () => {
+              if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
+                mobileGestures.forEach(ev => document.removeEventListener(ev, onMobileGesture, true));
+                return;
+              }
+              singleAudio.muted = false;
+              singleAudio.play().then(() => {
+                mobileGestures.forEach(ev => document.removeEventListener(ev, onMobileGesture, true));
+              }).catch(() => {});
+            };
+            mobileGestures.forEach(evt => {
+              document.addEventListener(evt, onMobileGesture, { passive: true, capture: true });
             });
           } else {
+
             const tryPlay = () => {
               if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
               if (!singleAudio.paused && !singleAudio.muted) return;
