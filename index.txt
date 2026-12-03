@@ -4570,45 +4570,42 @@
     let isManualLogout = false;
         const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
     const isManualReload = (navEntry && navEntry.type === 'reload') || (performance.navigation && performance.navigation.type === 1);
-              const isMobileBoot = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-    const curBootParams = new URLSearchParams(window.location.search);
-    const blogHopTarget = curBootParams.get('_from_blog');
-
-    if (window.location.pathname.replace(/^\/+|\/+$/g, '') === 'blog' && blogHopTarget) {
-      sessionStorage.setItem('tgtype_tab_warmed', '1');
-      const backLink = document.createElement('a');
-      backLink.href = '/' + encodeURIComponent(blogHopTarget) + '?_ap=1';
-      backLink.style.display = 'none';
-      document.documentElement.appendChild(backLink);
-      backLink.click();
-    } else if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
-      sessionStorage.setItem('tgtype_tab_warmed', '1');
+               const isMobileBoot = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('_r');
       cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-    } else if (localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+    } else if (isManualReload && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
       const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
       let audioSlugs = {};
       try { audioSlugs = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {}; } catch (e) {}
-      const isFreshNewTab = !sessionStorage.getItem('tgtype_tab_warmed');
-
       if (slugCheck && audioSlugs[slugCheck]) {
-        if (isFreshNewTab) {
-          sessionStorage.setItem('tgtype_tab_warmed', '1');
-          if (isMobileBoot) {
-            // === ВЕТКА ТЕЛЕФОН: имитация перехода /test7 -> /blog -> /test7 ===
-            window.location.assign('/blog?_from_blog=' + encodeURIComponent(slugCheck));
-          } else {
-            // === ВЕТКА ПК: имитация перехода /test7 -> /blog -> /test7 ===
-            window.location.assign('/blog?_from_blog=' + encodeURIComponent(slugCheck));
-          }
-        } else if (isManualReload) {
-          const navUrl = new URL(window.location.href);
-          navUrl.searchParams.set('_ap', '1');
-          window.location.replace(navUrl.toString());
-        }
+        const navUrl = new URL(window.location.href);
+        navUrl.searchParams.set('_ap', '1');
+        window.location.replace(navUrl.toString());
       }
+    }
+
+    // === ВЕТКА ТЕЛЕФОН: Вариант Моб-5 (мгновенный старт кэшированного MP3 в первые 10 мс до загрузки статьи) ===
+    window.__earlyBootAudio = null;
+    if (isMobileBoot && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+      const bootSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
+      try {
+        const urlMap = JSON.parse(localStorage.getItem('tgtype_audio_urls_v1') || '{}') || {};
+        const cachedMp3 = bootSlug && urlMap[bootSlug];
+        if (cachedMp3) {
+          const earlyAu = new Audio(cachedMp3);
+          earlyAu.preload = 'auto';
+          earlyAu.playsInline = true;
+          const savedVol = Number(localStorage.getItem('tgtype_audio_vol'));
+          earlyAu.volume = (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) ? savedVol : 1;
+          window.__earlyBootAudio = earlyAu;
+          earlyAu.play().catch(() => {
+            window.__earlyBootAudio = null;
+          });
+        }
+      } catch (e) {}
     }
 
     const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
@@ -8648,7 +8645,17 @@
           localStorage.setItem('tgtype_audio_slugs_v1', JSON.stringify(map));
         } catch (e) {}
       }
-                           if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
+                 if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
+        try {
+          const uMap = JSON.parse(localStorage.getItem('tgtype_audio_urls_v1') || '{}') || {};
+          const auSrc = audioCards.length === 1 ? (audioCards[0].querySelector('audio')?.src || '') : '';
+          if (auSrc) uMap[pathSlug] = auSrc;
+          else delete uMap[pathSlug];
+          localStorage.setItem('tgtype_audio_urls_v1', JSON.stringify(uMap));
+        } catch (e) {}
+      }
+
+      if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
@@ -8656,50 +8663,36 @@
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 
           if (isMobileDevice) {
-            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-4 (попытка запуска со звуком; при запрете iOS/Android — запуск без звука + явная кнопка «Вкл. звук» в плеере) ===
+            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-5 (подхват раннего старта до рендера DOM) ===
             singleAudio.preload = 'auto';
             singleAudio.playsInline = true;
             singleAudio.setAttribute('playsinline', '');
-            const tryMobilePlay = () => {
-              if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
-              if (!singleAudio.paused && !singleAudio.muted) return;
-              singleAudio.muted = false;
-              singleAudio.play().catch(() => {
-                singleAudio.muted = true;
-                singleAudio.play().then(() => {
-                  const muteIcon = firstCard.querySelector('.tg-ap-mute-btn');
-                  if (muteIcon) muteIcon.innerHTML = AP_VOL_OFF_SVG;
-                  const headEl = firstCard.querySelector('.tg-cloud-audio-head');
-                  if (headEl && !headEl.querySelector('.tg-ap-unmute-pill')) {
-                    const unmutePill = document.createElement('button');
-                    unmutePill.type = 'button';
-                    unmutePill.className = 'tg-ap-auto-btn tg-ap-unmute-pill';
-                    unmutePill.style.borderColor = '#f59e0b';
-                    unmutePill.style.color = '#fbbf24';
-                    unmutePill.style.background = 'rgba(245, 158, 11, 0.16)';
-                    unmutePill.textContent = '🔇 Вкл. звук';
-                    unmutePill.addEventListener('click', ev => {
-                      ev.preventDefault();
-                      ev.stopPropagation();
-                      singleAudio.muted = false;
-                      if (singleAudio.paused) singleAudio.play().catch(() => {});
-                      if (muteIcon) muteIcon.innerHTML = AP_VOL_ON_SVG;
-                      unmutePill.remove();
-                    });
-                    headEl.appendChild(unmutePill);
-                  }
-                }).catch(() => {
+            const earlyAu = window.__earlyBootAudio;
+            if (earlyAu && !earlyAu.paused) {
+              const tPos = earlyAu.currentTime || 0;
+              earlyAu.pause();
+              window.__earlyBootAudio = null;
+              singleAudio.currentTime = tPos;
+              singleAudio.play().catch(() => {});
+            } else {
+              if (earlyAu) { earlyAu.pause(); window.__earlyBootAudio = null; }
+              const tryMobilePlay = () => {
+                if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
+                if (!singleAudio.paused && !singleAudio.muted) return;
+                singleAudio.muted = false;
+                singleAudio.play().catch(() => {
+                  singleAudio.pause();
                   singleAudio.muted = false;
                 });
-              });
-            };
-            tryMobilePlay();
-            if (singleAudio.readyState < 3) {
-              singleAudio.addEventListener('loadeddata', tryMobilePlay, { once: true });
-              singleAudio.addEventListener('canplay', tryMobilePlay, { once: true });
+              };
+              tryMobilePlay();
+              if (singleAudio.readyState < 3) {
+                singleAudio.addEventListener('loadeddata', tryMobilePlay, { once: true });
+                singleAudio.addEventListener('canplay', tryMobilePlay, { once: true });
+              }
             }
           } else {
-            // === ВЕТКА ПК: Вариант ПК-4 (прямой старт со звуком; при блоке новой вкладки — беззвучный старт + авто-включение звука через 250 мс) ===
+            // === ВЕТКА ПК: Вариант ПК-5 (прямой запуск; при отказе — скрытый iframe с allow="autoplay" + document.write) ===
             singleAudio.preload = 'auto';
             singleAudio.setAttribute('playsinline', '');
             const tryPcPlay = () => {
@@ -8707,27 +8700,56 @@
               if (!singleAudio.paused && !singleAudio.muted) return;
               singleAudio.muted = false;
               singleAudio.play().catch(() => {
-                singleAudio.muted = true;
-                singleAudio.play().then(() => {
-                  let attempts = 0;
-                  const unmuteTimer = setInterval(() => {
-                    attempts++;
-                    if (!singleAudio.isConnected || !isAudioAutoplayEnabled() || singleAudio.paused) {
-                      clearInterval(unmuteTimer);
-                      return;
+                singleAudio.pause();
+                singleAudio.muted = false;
+                document.getElementById('tgPcAutoplayFrame')?.remove();
+                const ifr = document.createElement('iframe');
+                ifr.id = 'tgPcAutoplayFrame';
+                ifr.allow = 'autoplay';
+                ifr.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;border:0;';
+                document.body.appendChild(ifr);
+                try {
+                  const doc = ifr.contentDocument || ifr.contentWindow?.document;
+                  if (doc) {
+                    doc.open();
+                    doc.write(`<!doctype html><html><body><audio id="a" src="${singleAudio.src}" autoplay></audio><script>const a=document.getElementById('a');a.volume=${singleAudio.volume};a.play().catch(()=>{});<\/script></body></html>`);
+                    doc.close();
+                    const frameAu = doc.getElementById('a');
+                    if (frameAu) {
+                      const playBtn = firstCard.querySelector('.tg-ap-play-btn');
+                      const timeEl = firstCard.querySelector('.tg-ap-time');
+                      const seekEl = firstCard.querySelector('.tg-ap-seek');
+                      frameAu.addEventListener('play', () => {
+                        if (playBtn) { playBtn.innerHTML = AP_PAUSE_SVG; playBtn.title = 'Пауза'; }
+                      });
+                      frameAu.addEventListener('pause', () => {
+                        if (playBtn) { playBtn.innerHTML = AP_PLAY_SVG; playBtn.title = 'Воспроизвести'; }
+                      });
+                      frameAu.addEventListener('timeupdate', () => {
+                        const cur = frameAu.currentTime || 0;
+                        const dur = frameAu.duration || 0;
+                        if (timeEl) timeEl.textContent = `${formatAudioSec(cur)} / ${formatAudioSec(dur)}`;
+                        const pct = dur > 0 ? (cur / dur) * 100 : 0;
+                        if (seekEl) { seekEl.value = String(Math.round(pct * 10)); paintRangeFill(seekEl, pct); }
+                      });
+                      if (playBtn) {
+                        playBtn.onclick = ev => {
+                          ev.preventDefault();
+                          ev.stopPropagation();
+                          if (frameAu.paused) frameAu.play().catch(() => {});
+                          else frameAu.pause();
+                        };
+                      }
+                      if (seekEl) {
+                        seekEl.oninput = ev => {
+                          ev.stopPropagation();
+                          const dur = frameAu.duration || 0;
+                          if (dur > 0) frameAu.currentTime = (Number(seekEl.value) / 1000) * dur;
+                        };
+                      }
                     }
-                    singleAudio.muted = false;
-                    if (!singleAudio.paused && !singleAudio.muted) {
-                      clearInterval(unmuteTimer);
-                    } else if (attempts >= 8) {
-                      clearInterval(unmuteTimer);
-                      singleAudio.pause();
-                      singleAudio.muted = false;
-                    }
-                  }, 250);
-                }).catch(() => {
-                  singleAudio.muted = false;
-                });
+                  }
+                } catch (e) {}
               });
             };
             tryPcPlay();
