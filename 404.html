@@ -4586,27 +4586,7 @@
         window.location.replace(navUrl.toString());
       }
     }
-
-    // === ВЕТКА ТЕЛЕФОН: Вариант Моб-5 (мгновенный старт кэшированного MP3 в первые 10 мс до загрузки статьи) ===
     window.__earlyBootAudio = null;
-    if (isMobileBoot && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
-      const bootSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
-      try {
-        const urlMap = JSON.parse(localStorage.getItem('tgtype_audio_urls_v1') || '{}') || {};
-        const cachedMp3 = bootSlug && urlMap[bootSlug];
-        if (cachedMp3) {
-          const earlyAu = new Audio(cachedMp3);
-          earlyAu.preload = 'auto';
-          earlyAu.playsInline = true;
-          const savedVol = Number(localStorage.getItem('tgtype_audio_vol'));
-          earlyAu.volume = (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) ? savedVol : 1;
-          window.__earlyBootAudio = earlyAu;
-          earlyAu.play().catch(() => {
-            window.__earlyBootAudio = null;
-          });
-        }
-      } catch (e) {}
-    }
 
     const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
     let currentSlug = pathSlug;
@@ -8654,7 +8634,6 @@
           localStorage.setItem('tgtype_audio_urls_v1', JSON.stringify(uMap));
         } catch (e) {}
       }
-
       if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
@@ -8663,36 +8642,33 @@
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 
           if (isMobileDevice) {
-            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-5 (подхват раннего старта до рендера DOM) ===
+            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-6 (iframe с allow="autoplay" и srcdoc для мобильного браузера) ===
             singleAudio.preload = 'auto';
             singleAudio.playsInline = true;
             singleAudio.setAttribute('playsinline', '');
-            const earlyAu = window.__earlyBootAudio;
-            if (earlyAu && !earlyAu.paused) {
-              const tPos = earlyAu.currentTime || 0;
-              earlyAu.pause();
-              window.__earlyBootAudio = null;
-              singleAudio.currentTime = tPos;
-              singleAudio.play().catch(() => {});
-            } else {
-              if (earlyAu) { earlyAu.pause(); window.__earlyBootAudio = null; }
-              const tryMobilePlay = () => {
-                if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
-                if (!singleAudio.paused && !singleAudio.muted) return;
+            const tryMobilePlay = () => {
+              if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
+              if (!singleAudio.paused && !singleAudio.muted) return;
+              singleAudio.muted = false;
+              singleAudio.play().catch(() => {
+                singleAudio.pause();
                 singleAudio.muted = false;
-                singleAudio.play().catch(() => {
-                  singleAudio.pause();
-                  singleAudio.muted = false;
-                });
-              };
-              tryMobilePlay();
-              if (singleAudio.readyState < 3) {
-                singleAudio.addEventListener('loadeddata', tryMobilePlay, { once: true });
-                singleAudio.addEventListener('canplay', tryMobilePlay, { once: true });
-              }
+                document.getElementById('tgMobAutoplayFrame')?.remove();
+                const ifr = document.createElement('iframe');
+                ifr.id = 'tgMobAutoplayFrame';
+                ifr.setAttribute('allow', 'autoplay');
+                ifr.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;border:0;';
+                ifr.srcdoc = `<!doctype html><html><body><audio id="m" src="${singleAudio.src}" autoplay playsinline></audio><script>const m=document.getElementById('m');m.volume=${singleAudio.volume};m.play().catch(()=>{});<\/script></body></html>`;
+                document.body.appendChild(ifr);
+              });
+            };
+            tryMobilePlay();
+            if (singleAudio.readyState < 3) {
+              singleAudio.addEventListener('loadeddata', tryMobilePlay, { once: true });
+              singleAudio.addEventListener('canplay', tryMobilePlay, { once: true });
             }
           } else {
-            // === ВЕТКА ПК: Вариант ПК-5 (прямой запуск; при отказе — скрытый iframe с allow="autoplay" + document.write) ===
+            // === ВЕТКА ПК: Вариант ПК-6 (AudioContext gain-импульс + отдельный экземпляр new Audio вне DOM) ===
             singleAudio.preload = 'auto';
             singleAudio.setAttribute('playsinline', '');
             const tryPcPlay = () => {
@@ -8702,54 +8678,43 @@
               singleAudio.play().catch(() => {
                 singleAudio.pause();
                 singleAudio.muted = false;
-                document.getElementById('tgPcAutoplayFrame')?.remove();
-                const ifr = document.createElement('iframe');
-                ifr.id = 'tgPcAutoplayFrame';
-                ifr.allow = 'autoplay';
-                ifr.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;border:0;';
-                document.body.appendChild(ifr);
                 try {
-                  const doc = ifr.contentDocument || ifr.contentWindow?.document;
-                  if (doc) {
-                    doc.open();
-                    doc.write(`<!doctype html><html><body><audio id="a" src="${singleAudio.src}" autoplay></audio><script>const a=document.getElementById('a');a.volume=${singleAudio.volume};a.play().catch(()=>{});<\/script></body></html>`);
-                    doc.close();
-                    const frameAu = doc.getElementById('a');
-                    if (frameAu) {
-                      const playBtn = firstCard.querySelector('.tg-ap-play-btn');
-                      const timeEl = firstCard.querySelector('.tg-ap-time');
-                      const seekEl = firstCard.querySelector('.tg-ap-seek');
-                      frameAu.addEventListener('play', () => {
-                        if (playBtn) { playBtn.innerHTML = AP_PAUSE_SVG; playBtn.title = 'Пауза'; }
-                      });
-                      frameAu.addEventListener('pause', () => {
-                        if (playBtn) { playBtn.innerHTML = AP_PLAY_SVG; playBtn.title = 'Воспроизвести'; }
-                      });
-                      frameAu.addEventListener('timeupdate', () => {
-                        const cur = frameAu.currentTime || 0;
-                        const dur = frameAu.duration || 0;
-                        if (timeEl) timeEl.textContent = `${formatAudioSec(cur)} / ${formatAudioSec(dur)}`;
-                        const pct = dur > 0 ? (cur / dur) * 100 : 0;
-                        if (seekEl) { seekEl.value = String(Math.round(pct * 10)); paintRangeFill(seekEl, pct); }
-                      });
-                      if (playBtn) {
-                        playBtn.onclick = ev => {
-                          ev.preventDefault();
-                          ev.stopPropagation();
-                          if (frameAu.paused) frameAu.play().catch(() => {});
-                          else frameAu.pause();
-                        };
-                      }
-                      if (seekEl) {
-                        seekEl.oninput = ev => {
-                          ev.stopPropagation();
-                          const dur = frameAu.duration || 0;
-                          if (dur > 0) frameAu.currentTime = (Number(seekEl.value) / 1000) * dur;
-                        };
-                      }
-                    }
+                  const Ctx = window.AudioContext || window.webkitAudioContext;
+                  if (Ctx) {
+                    const ctx = new Ctx();
+                    const gain = ctx.createGain();
+                    gain.gain.value = 0.0001;
+                    const osc = ctx.createOscillator();
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(0);
+                    osc.stop(ctx.currentTime + 0.05);
+                    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
                   }
                 } catch (e) {}
+                const detachedAu = new Audio(singleAudio.src);
+                detachedAu.volume = singleAudio.volume;
+                detachedAu.play().then(() => {
+                  const playBtn = firstCard.querySelector('.tg-ap-play-btn');
+                  const timeEl = firstCard.querySelector('.tg-ap-time');
+                  const seekEl = firstCard.querySelector('.tg-ap-seek');
+                  if (playBtn) { playBtn.innerHTML = AP_PAUSE_SVG; playBtn.title = 'Пауза'; }
+                  detachedAu.addEventListener('timeupdate', () => {
+                    const cur = detachedAu.currentTime || 0;
+                    const dur = detachedAu.duration || 0;
+                    if (timeEl) timeEl.textContent = `${formatAudioSec(cur)} / ${formatAudioSec(dur)}`;
+                    const pct = dur > 0 ? (cur / dur) * 100 : 0;
+                    if (seekEl) { seekEl.value = String(Math.round(pct * 10)); paintRangeFill(seekEl, pct); }
+                  });
+                  if (playBtn) {
+                    playBtn.onclick = ev => {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      if (detachedAu.paused) { detachedAu.play().catch(() => {}); playBtn.innerHTML = AP_PAUSE_SVG; }
+                      else { detachedAu.pause(); playBtn.innerHTML = AP_PLAY_SVG; }
+                    };
+                  }
+                }).catch(() => {});
               });
             };
             tryPcPlay();
