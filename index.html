@@ -4575,7 +4575,7 @@
       cleanUrl.searchParams.delete('_r');
       cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-      } else if (isManualReload && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+          } else if (isManualReload && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
       const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
       let audioSlugs = {};
       try { audioSlugs = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {}; } catch (e) {}
@@ -4585,7 +4585,6 @@
         window.location.replace(navUrl.toString());
       }
     }
-
     const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
     let currentSlug = pathSlug;
 
@@ -8625,11 +8624,11 @@
         } catch (e) {}
       }
       if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
-
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
+          singleAudio.setAttribute('playsinline', '');
           const tryPlay = () => {
             if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
             if (!singleAudio.paused && !singleAudio.muted) return;
@@ -8637,22 +8636,20 @@
             singleAudio.play().catch(() => {
               singleAudio.muted = false;
 
-                            const gestureEvents = ['pointerdown', 'keydown', 'touchstart'];
+              const gestureEvents = ['touchend', 'click', 'pointerdown', 'keydown'];
               const unmuteOnInteract = () => {
                 if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
-                  gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
+                  gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract, true));
                   return;
                 }
                 singleAudio.muted = false;
                 singleAudio.play().then(() => {
-                  gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
+                  gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract, true));
                 }).catch(() => {});
               };
               gestureEvents.forEach(evt => {
-                document.addEventListener(evt, unmuteOnInteract, { passive: true });
+                document.addEventListener(evt, unmuteOnInteract, { passive: true, capture: true });
               });
-
-
             });
           };
           tryPlay();
