@@ -11724,9 +11724,11 @@
               articles: articlesBackup,
               usedMediaUrls: Array.from(mediaLinksSet)
             };
-
             const jsonStr = JSON.stringify(backupPayload, null, 2);
             const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+            const sizeLabel = blob.size >= 1024 * 1024
+              ? `${(blob.size / (1024 * 1024)).toFixed(1)}МБ`
+              : `${Math.max(1, Math.round(blob.size / 1024))}КБ`;
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             const dateTag = new Date().toISOString().slice(0, 10);
@@ -11736,12 +11738,11 @@
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
-
             const adminActor = getLoginName(currentUser);
-            const logTxt = `Скачан резервный бэкап (статей: ${backupPayload.stats.articlesCount}, пользователей: ${backupPayload.stats.usersCount}, медиа-ссылок: ${backupPayload.stats.mediaLinksCount})`;
+            const logTxt = `Скачан резервный бэкап (${sizeLabel}) (статей: ${backupPayload.stats.articlesCount}, пользователей: ${backupPayload.stats.usersCount}, медиа-ссылок: ${backupPayload.stats.mediaLinksCount})`;
             writeSiteLog(adminActor ? `${adminActor}: ${logTxt}` : logTxt);
             backupStatusMsg.style.color = '#28a745';
-            backupStatusMsg.textContent = `Готово: сохранено ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} пользователей и ${backupPayload.stats.mediaLinksCount} ссылок на медиа.`;
+            backupStatusMsg.textContent = `Готово (${sizeLabel}): сохранено ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} пользователей и ${backupPayload.stats.mediaLinksCount} ссылок на медиа.`;
             showToast('Бэкап скачан');
           } catch (err) {
             backupStatusMsg.style.color = '#d9534f';
