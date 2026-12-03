@@ -3266,7 +3266,7 @@
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
                                  <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.4</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">😴</span><span id="devDownloadWrap" class="dev-download-wrap"><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
-    <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
+    <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы сменить)">
 
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
             <span id="switchAccBadge" class="switch-acc-badge">L</span>
@@ -9194,14 +9194,16 @@
             if (res.status >= 400 && res.status < 500 && res.status !== 429) return null;
             continue;
           }
-          const json = await res.json();
+                    const json = await res.json();
           const url = json?.data?.url || json?.data?.display_url || '';
           if (!/^https?:\/\//i.test(url)) {
             window.__lastImgbbFailReason = 'нет URL в ответе';
             continue;
           }
           window.__lastImgbbFailReason = '';
+          window.__lastImgbbUploadedSize = Number(json?.data?.size || imgBlob.size || 0);
           return url;
+
         } catch (e) {
           clearTimeout(timerId);
           window.__lastImgbbFailReason = (e && e.name === 'AbortError') ? `таймаут (${attempt}/3)` : `ошибка сети (${attempt}/3)`;
@@ -9229,10 +9231,14 @@
         }
         pendingImgbbUploads.delete(imgEl);
         window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
-        if (cdnUrl && imgEl.isConnected && imgEl.src === rawSrc) {
+                if (cdnUrl && imgEl.isConnected && imgEl.src === rawSrc) {
           imgEl.src = cdnUrl;
+          if (window.__lastImgbbUploadedSize > 0) {
+            imgEl.dataset.imgbbBytes = String(window.__lastImgbbUploadedSize);
+          }
           delete imgEl.dataset.clipThumb;
         }
+
         updatePublishState();
         saveDraftToLocal();
         return cdnUrl;
@@ -12567,14 +12573,15 @@
         applyBarLevel(quotaReadsFill, (estReadsToday / 50000) * 100);
                 quotaWritesText.textContent = `~${estWritesToday.toLocaleString('ru-RU')} / 20 000`;
         applyBarLevel(quotaWritesFill, (estWritesToday / 20000) * 100);
-
         let totalCloudBytes = 0;
         let totalCloudFiles = 0;
         let totalImgbbPhotos = 0;
+        let totalImgbbBytes = 0;
         liveState.articleDocs.forEach(a => {
           totalCloudBytes += Number(a.cloudBytes || 0);
           totalCloudFiles += Number(a.cloudCount || 0);
           totalImgbbPhotos += Number(a.imgbbCount || 0);
+          totalImgbbBytes += Number(a.imgbbBytes || 0);
         });
         const cloudMb = totalCloudBytes / (1024 * 1024);
         const cloudLimitMb = 25 * 1024;
@@ -12587,7 +12594,12 @@
           applyBarLevel(quotaCloudFill, cloudPct);
         }
         if (quotaImgbbText) {
-          quotaImgbbText.textContent = `${totalImgbbPhotos} фото (до 32 МБ / файл)`;
+          const imgbbSizeStr = totalImgbbBytes >= 1024 * 1024
+            ? `${(totalImgbbBytes / (1024 * 1024)).toFixed(1)} МБ`
+            : `${Math.round(totalImgbbBytes / 1024)} КБ`;
+          quotaImgbbText.textContent = totalImgbbBytes > 0
+            ? `${totalImgbbPhotos} фото • ${imgbbSizeStr} (до 32 МБ / файл)`
+            : `${totalImgbbPhotos} фото (до 32 МБ / файл)`;
         }
 
         rankedArticles.sort((a, b) => b.bytes - a.bytes);
@@ -15342,18 +15354,21 @@ const titleText = titleEl.innerText.trim();
                  const actor = getLoginName(currentUser);
         const tmpLogBox = document.createElement('div');
         tmpLogBox.innerHTML = fullStoryStr;
-        const allSavedImgs = Array.from(tmpLogBox.querySelectorAll('img')).map(im => im.getAttribute('src') || '');
-        const imgbbImgsCount = allSavedImgs.filter(s => /^https?:\/\/[^/]*ibb\.co\//i.test(s)).length;
+                const allSavedImgEls = Array.from(tmpLogBox.querySelectorAll('img'));
+        const allSavedImgs = allSavedImgEls.map(im => im.getAttribute('src') || '');
+        const imgbbImgEls = allSavedImgEls.filter(im => /^https?:\/\/[^/]*ibb\.co\//i.test(im.getAttribute('src') || ''));
+        const imgbbImgsCount = imgbbImgEls.length;
+        const imgbbImgsBytes = imgbbImgEls.reduce((acc, im) => acc + (Number(im.dataset?.imgbbBytes) || 0), 0);
         const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
                 const cloudMediaEls = Array.from(tmpLogBox.querySelectorAll('.tg-cloud-media')).filter(el => el.querySelector('audio[src], video[src]'));
         const cloudMediaCount = cloudMediaEls.length;
         const cloudMediaBytes = cloudMediaEls.reduce((acc, el) => acc + (Number(el.dataset?.bytes) || 0), 0);
         db.collection('articles_meta').doc(targetSlug).set({
           imgbbCount: imgbbImgsCount,
+          imgbbBytes: imgbbImgsBytes,
           cloudCount: cloudMediaCount,
           cloudBytes: cloudMediaBytes
         }, { merge: true }).catch(() => {});
-
         let imgTargetTag = '';
         if (imgbbImgsCount > 0 && dbImgsCount > 0) {
           imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})`;
@@ -15625,7 +15640,7 @@ const titleText = titleEl.innerText.trim();
             pendingReloadAfterSave = true;
             if (!updateNotified) {
               updateNotified = true;
-              showToast(`Вышло обновление (${remoteBuildLabel}) - сохраните текст`, false, true);
+              showToast(`Вышло обновление (${remoteBuildLabel}) - применится после сохранения`, false, true);
             }
           }
 
