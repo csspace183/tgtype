@@ -8642,15 +8642,10 @@
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 
           if (isMobileDevice) {
-            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-7 (MediaSession + запуск через скрытый <video playsinline> для мобильного движка) ===
+            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-8 (автозапуск в прогретой вкладке; чистая пауза в новой вкладке по прямой ссылке) ===
             singleAudio.preload = 'auto';
             singleAudio.playsInline = true;
             singleAudio.setAttribute('playsinline', '');
-            try {
-              if ('mediaSession' in navigator) {
-                navigator.mediaSession.playbackState = 'playing';
-              }
-            } catch (e) {}
             const tryMobilePlay = () => {
               if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
               if (!singleAudio.paused && !singleAudio.muted) return;
@@ -8658,18 +8653,6 @@
               singleAudio.play().catch(() => {
                 singleAudio.pause();
                 singleAudio.muted = false;
-                document.getElementById('tgMobVidProxy')?.remove();
-                const vProxy = document.createElement('video');
-                vProxy.id = 'tgMobVidProxy';
-                vProxy.src = singleAudio.src;
-                vProxy.playsInline = true;
-                vProxy.setAttribute('playsinline', '');
-                vProxy.setAttribute('webkit-playsinline', '');
-                vProxy.muted = false;
-                vProxy.volume = singleAudio.volume;
-                vProxy.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;';
-                document.body.appendChild(vProxy);
-                vProxy.play().catch(() => { vProxy.remove(); });
               });
             };
             tryMobilePlay();
@@ -8678,14 +8661,9 @@
               singleAudio.addEventListener('canplay', tryMobilePlay, { once: true });
             }
           } else {
-            // === ВЕТКА ПК: Вариант ПК-7 (MediaSession + прямой fetch -> AudioContext.decodeAudioData воспроизведение) ===
+            // === ВЕТКА ПК: Вариант ПК-8 (автозапуск в прогретой вкладке; чистая пауза в новой вкладке по прямой ссылке) ===
             singleAudio.preload = 'auto';
             singleAudio.setAttribute('playsinline', '');
-            try {
-              if ('mediaSession' in navigator) {
-                navigator.mediaSession.playbackState = 'playing';
-              }
-            } catch (e) {}
             const tryPcPlay = () => {
               if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
               if (!singleAudio.paused && !singleAudio.muted) return;
@@ -8693,25 +8671,6 @@
               singleAudio.play().catch(() => {
                 singleAudio.pause();
                 singleAudio.muted = false;
-                const Ctx = window.AudioContext || window.webkitAudioContext;
-                if (Ctx) {
-                  fetch(singleAudio.src)
-                    .then(r => r.arrayBuffer())
-                    .then(buf => {
-                      const ctx = new Ctx();
-                      return ctx.decodeAudioData(buf).then(audioBuf => {
-                        const srcNode = ctx.createBufferSource();
-                        srcNode.buffer = audioBuf;
-                        const gain = ctx.createGain();
-                        gain.gain.value = singleAudio.volume;
-                        srcNode.connect(gain);
-                        gain.connect(ctx.destination);
-                        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-                        srcNode.start(0);
-                      });
-                    })
-                    .catch(() => {});
-                }
               });
             };
             tryPcPlay();
@@ -8722,6 +8681,7 @@
           }
         }
       }
+
 
     }
     const VP_PLAY_BIG_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>';
