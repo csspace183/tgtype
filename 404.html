@@ -4176,33 +4176,24 @@
         function handleIncomingLiveEdit(data) {
       if (!data || !currentSlug || data.slug !== currentSlug) return;
       if (titleEl.innerHTML === data.title && storyEl.innerHTML === data.story) return;
-      const getCodeBlockKey = (b, idx) => {
-        const titleTxt = (b.querySelector('.tg-code-lang')?.textContent || '').trim();
-        const tagTxt = (b.querySelector('.tg-code-tag')?.textContent || '').trim();
-        return `${titleTxt}::${tagTxt}::${idx}`;
-      };
-      const expandedKeys = new Set();
-      const expandedNameOnly = new Set();
-      const seenBefore = {};
+      const expandedById = new Set();
+      const expandedByTitle = new Set();
       storyEl.querySelectorAll('.tg-code-block').forEach(b => {
-        const base = `${(b.querySelector('.tg-code-lang')?.textContent || '').trim()}::${(b.querySelector('.tg-code-tag')?.textContent || '').trim()}`;
-        const occ = seenBefore[base] || 0;
-        seenBefore[base] = occ + 1;
         if (!b.classList.contains('is-collapsed')) {
-          expandedKeys.add(`${base}::${occ}`);
-          expandedNameOnly.add(base);
+          if (b.dataset.codeId) expandedById.add(b.dataset.codeId);
+          const titleKey = `${(b.querySelector('.tg-code-lang')?.textContent || '').trim()}::${(b.querySelector('.tg-code-tag')?.textContent || '').trim()}`;
+          expandedByTitle.add(titleKey);
         }
       });
       isApplyingRemoteLiveEdit = true;
       titleEl.innerHTML = data.title || '';
       storyEl.innerHTML = data.story || '';
       refreshAllCodeBlocks(isViewMode);
-      const seenAfter = {};
       storyEl.querySelectorAll('.tg-code-block').forEach(b => {
-        const base = `${(b.querySelector('.tg-code-lang')?.textContent || '').trim()}::${(b.querySelector('.tg-code-tag')?.textContent || '').trim()}`;
-        const occ = seenAfter[base] || 0;
-        seenAfter[base] = occ + 1;
-        if (expandedKeys.has(`${base}::${occ}`) || (occ === 0 && expandedNameOnly.has(base))) {
+        const titleKey = `${(b.querySelector('.tg-code-lang')?.textContent || '').trim()}::${(b.querySelector('.tg-code-tag')?.textContent || '').trim()}`;
+        const matchId = b.dataset.codeId && expandedById.has(b.dataset.codeId);
+        const matchTitle = expandedById.size === 0 && expandedByTitle.has(titleKey);
+        if (matchId || matchTitle) {
           b.classList.remove('is-collapsed');
           updateCodeToggleUI(b);
         }
@@ -4653,9 +4644,19 @@
       if (toggleBtn) toggleBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
       if (headToggleBtn) headToggleBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
     }
+        function ensureCodeBlockUid(block) {
+      if (!block) return '';
+      if (!block.dataset.codeId) {
+        block.dataset.codeId = 'cb_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      }
+      return block.dataset.codeId;
+    }
+
     function normalizeCodeBlockStructure(block) {
       if (!block) return;
+      ensureCodeBlockUid(block);
       const head = block.querySelector('.tg-code-head');
+
       const pre = block.querySelector('pre');
       if (head && pre && !block.querySelector('.tg-code-body')) {
         const bodyWrap = document.createElement('div');
@@ -7282,8 +7283,10 @@
                  // Безопасно пересобираем карточки CODE только из чистого текста (защита от XSS)
         if (node.classList && node.classList.contains('tg-code-block')) {
           if (node.parentElement && node.parentElement.closest('.tg-code-block')) return null;
-          const wasCollapsed = node.classList.contains('is-collapsed');
+                   const wasCollapsed = node.classList.contains('is-collapsed');
+          const preservedCodeId = (node.dataset && node.dataset.codeId) ? String(node.dataset.codeId).replace(/[^a-zA-Z0-9_-]/g, '') : '';
           const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'code').trim().slice(0, 120);
+
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 120);
 
@@ -7293,7 +7296,8 @@
           const rawCode = srcCodeEl?.textContent || '';
 
           const safeBlock = document.createElement('div');
-          safeBlock.className = 'tg-code-block' + (wasCollapsed ? ' is-collapsed' : '');
+                    safeBlock.className = 'tg-code-block' + (wasCollapsed ? ' is-collapsed' : '');
+          if (preservedCodeId) safeBlock.dataset.codeId = preservedCodeId;
           safeBlock.setAttribute('contenteditable', 'false');
 
           safeBlock.innerHTML = `
