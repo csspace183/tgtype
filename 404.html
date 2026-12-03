@@ -3176,10 +3176,78 @@
     .tg-switch input:checked + .tg-switch-slider {
       background-color: #28a745;
     }
-    .tg-switch input:checked + .tg-switch-slider::before {
+        .tg-switch input:checked + .tg-switch-slider::before {
       transform: translateX(20px);
     }
+
+    /* Модальное окно запуска музыки при открытии новой вкладки по прямой ссылке */
+    .tg-audio-gate-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 270;
+      background: rgba(0, 0, 0, 0.58);
+      -webkit-backdrop-filter: blur(5px);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      animation: smoothFadeIn 0.2s ease forwards;
+    }
+    .tg-audio-gate-box {
+      background: var(--popover-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 14px 38px var(--shadow);
+      width: 100%;
+      max-width: 350px;
+      padding: 22px 20px;
+      text-align: center;
+    }
+    .tg-audio-gate-box.is-mobile {
+      max-width: 310px;
+      padding: 24px 18px;
+      border-radius: 18px;
+    }
+    .tg-audio-gate-icon {
+      font-size: 30px;
+      line-height: 1;
+      margin-bottom: 10px;
+    }
+    .tg-audio-gate-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 6px;
+      color: var(--text);
+    }
+    .tg-audio-gate-desc {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+      margin: 0 0 16px;
+    }
+    .tg-audio-gate-btn {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 10px;
+      border: none;
+      background: #3b82f6;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(59, 130, 246, 0.38);
+      transition: background-color 0.15s ease, transform 0.12s ease;
+    }
+    .tg-audio-gate-btn:hover {
+      background: #2563eb;
+    }
+    .tg-audio-gate-btn:active {
+      transform: scale(0.98);
+    }
   </style>
+
 </head>
 <body>
 
@@ -8628,61 +8696,66 @@
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
-                    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+          const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+          const showAudioStartGate = (mobileView) => {
+            if (document.getElementById('tgAudioGateOverlay') || !singleAudio.isConnected) return;
+            const gate = document.createElement('div');
+            gate.id = 'tgAudioGateOverlay';
+            gate.className = 'tg-audio-gate-overlay';
+            gate.innerHTML = `
+              <div class="tg-audio-gate-box${mobileView ? ' is-mobile' : ''}">
+                <div class="tg-audio-gate-icon">🎵</div>
+                <div class="tg-audio-gate-title">Включено автовоспроизведение</div>
+                <div class="tg-audio-gate-desc">На этой странице автоматически играет музыка. Нажмите кнопку ниже, чтобы продолжить.</div>
+                <button type="button" class="tg-audio-gate-btn">Продолжить</button>
+              </div>
+            `;
+            const confirmStart = ev => {
+              if (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+              }
+              singleAudio.muted = false;
+              singleAudio.play().catch(() => {});
+              gate.remove();
+            };
+            gate.querySelector('.tg-audio-gate-btn').addEventListener('click', confirmStart);
+            gate.addEventListener('click', e => {
+              if (e.target === gate) confirmStart(e);
+            });
+            document.body.appendChild(gate);
+          };
+
           if (isMobileDevice) {
+            // === ВЕТКА ТЕЛЕФОН ===
             singleAudio.preload = 'auto';
             singleAudio.playsInline = true;
+            singleAudio.setAttribute('playsinline', '');
             singleAudio.muted = false;
             singleAudio.play().catch(() => {
-              singleAudio.muted = true;
-              singleAudio.play().catch(() => {});
-              const unlockEvents = ['touchstart', 'touchend', 'touchmove', 'pointerdown', 'click', 'scroll'];
-              const unmuteOnTouch = () => {
-                if (!singleAudio.isConnected) {
-                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
-                  return;
-                }
-                if (isAudioAutoplayEnabled()) {
-                  singleAudio.muted = false;
-                  if (singleAudio.paused) singleAudio.play().catch(() => {});
-                }
-                if (!singleAudio.muted && !singleAudio.paused) {
-                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
-                }
-              };
-              unlockEvents.forEach(evt => {
-                document.addEventListener(evt, unmuteOnTouch, { passive: true, capture: true });
-              });
+              singleAudio.pause();
+              singleAudio.muted = false;
+              showAudioStartGate(true);
             });
           } else {
-
+            // === ВЕТКА ПК ===
+            singleAudio.preload = 'auto';
             singleAudio.setAttribute('playsinline', '');
-            const tryPlay = () => {
+            const tryPcPlay = () => {
               if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
               if (!singleAudio.paused && !singleAudio.muted) return;
               singleAudio.muted = false;
               singleAudio.play().catch(() => {
+                singleAudio.pause();
                 singleAudio.muted = false;
-                const gestureEvents = ['pointerdown', 'keydown', 'touchstart', 'click'];
-                const unmuteOnInteract = () => {
-                  if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
-                    gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
-                    return;
-                  }
-                  singleAudio.muted = false;
-                  singleAudio.play().then(() => {
-                    gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
-                  }).catch(() => {});
-                };
-                gestureEvents.forEach(evt => {
-                  document.addEventListener(evt, unmuteOnInteract, { passive: true });
-                });
+                showAudioStartGate(false);
               });
             };
-            tryPlay();
+            tryPcPlay();
             if (singleAudio.readyState < 3) {
-              singleAudio.addEventListener('loadeddata', tryPlay, { once: true });
-              singleAudio.addEventListener('canplay', tryPlay, { once: true });
+              singleAudio.addEventListener('loadeddata', tryPcPlay, { once: true });
+              singleAudio.addEventListener('canplay', tryPcPlay, { once: true });
             }
           }
         }
