@@ -4570,7 +4570,18 @@
     let isManualLogout = false;
         const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
     const isManualReload = (navEntry && navEntry.type === 'reload') || (performance.navigation && performance.navigation.type === 1);
-           if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
+              const isMobileBoot = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const curBootParams = new URLSearchParams(window.location.search);
+    const blogHopTarget = curBootParams.get('_from_blog');
+
+    if (window.location.pathname.replace(/^\/+|\/+$/g, '') === 'blog' && blogHopTarget) {
+      sessionStorage.setItem('tgtype_tab_warmed', '1');
+      const backLink = document.createElement('a');
+      backLink.href = '/' + encodeURIComponent(blogHopTarget) + '?_ap=1';
+      backLink.style.display = 'none';
+      document.documentElement.appendChild(backLink);
+      backLink.click();
+    } else if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
       sessionStorage.setItem('tgtype_tab_warmed', '1');
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('_r');
@@ -4581,11 +4592,22 @@
       let audioSlugs = {};
       try { audioSlugs = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {}; } catch (e) {}
       const isFreshNewTab = !sessionStorage.getItem('tgtype_tab_warmed');
-      if (slugCheck && audioSlugs[slugCheck] && (isManualReload || isFreshNewTab)) {
-        sessionStorage.setItem('tgtype_tab_warmed', '1');
-        const navUrl = new URL(window.location.href);
-        navUrl.searchParams.set('_ap', '1');
-        window.location.replace(navUrl.toString());
+
+      if (slugCheck && audioSlugs[slugCheck]) {
+        if (isFreshNewTab) {
+          sessionStorage.setItem('tgtype_tab_warmed', '1');
+          if (isMobileBoot) {
+            // === ВЕТКА ТЕЛЕФОН: имитация перехода /test7 -> /blog -> /test7 ===
+            window.location.assign('/blog?_from_blog=' + encodeURIComponent(slugCheck));
+          } else {
+            // === ВЕТКА ПК: имитация перехода /test7 -> /blog -> /test7 ===
+            window.location.assign('/blog?_from_blog=' + encodeURIComponent(slugCheck));
+          }
+        } else if (isManualReload) {
+          const navUrl = new URL(window.location.href);
+          navUrl.searchParams.set('_ap', '1');
+          window.location.replace(navUrl.toString());
+        }
       }
     }
 
