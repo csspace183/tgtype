@@ -6881,10 +6881,14 @@
     });
 
     closeLinkPopover.addEventListener('click', hideLinkPopover);
-    photoBtn.addEventListener('click', () => {
+        photoBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
+      if (!imagesUploadAllowed) {
+        showToast('Загрузка картинок и GIF отключена в панели', true);
+        return;
+      }
       if (isSelectionInsideCodeBlock()) return;
       fileInput.click();
     });
@@ -7917,7 +7921,8 @@
           return safeBlock;
 
         }
-                        if (tag === 'IMG') {
+                               if (tag === 'IMG') {
+          if (!isViewMode && !imagesUploadAllowed) return null;
           let src = (node.getAttribute('src') || '').trim();
           const slotMatch = src.match(/^__TG_IMG_SLOT_(\d+)__$/);
           if (slotMatch) {
@@ -8025,11 +8030,16 @@
             uploadAndInsertCloudMedia(f);
             return;
           }
-          if (item.type.indexOf('image') === 0) {
+                    if (item.type.indexOf('image') === 0) {
             e.preventDefault();
+            if (!imagesUploadAllowed) {
+              showToast('Загрузка картинок и GIF отключена в панели', true);
+              return;
+            }
             compressAndInsertImage(f);
             return;
           }
+
         }
       }
 
@@ -8244,6 +8254,7 @@
             let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
       let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
+           let imagesUploadAllowed = localStorage.getItem('tgtype_images_allowed') !== '0';
        let imgbbApiKey = (localStorage.getItem('tgtype_imgbb_api_key') || '').trim();
             let imgbbUploadEnabled = localStorage.getItem('tgtype_imgbb_enabled') !== '0';
     let cloudinaryCloudName = (localStorage.getItem('tgtype_cloud_name') || '').trim();
@@ -8993,10 +9004,12 @@
         img.onerror = () => resolve(dataUrl);
         img.src = dataUrl;
       });
-    }
-
-    function compressAndInsertImage(file) {
+    }    function compressAndInsertImage(file) {
       if (!file) return;
+      if (!imagesUploadAllowed) {
+        showToast('Загрузка картинок и GIF отключена в панели', true);
+        return;
+      }
 
       const reader = new FileReader();
             reader.onload = event => {
@@ -9176,9 +9189,14 @@
           localStorage.setItem('tgtype_dev_mode', nextDevMode ? '1' : '0');
           document.body.classList.toggle('is-dev-mode', nextDevMode);
           if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(nextDevMode);
-
+          imagesUploadAllowed = cfg.imagesUploadAllowed !== false;
+          localStorage.setItem('tgtype_images_allowed', imagesUploadAllowed ? '1' : '0');
+          if (photoBtn) {
+            photoBtn.style.opacity = imagesUploadAllowed ? '' : '0.45';
+          }
           imgCompressEnabled = cfg.imgCompressEnabled !== false;
           localStorage.setItem('tgtype_img_compress_enabled', imgCompressEnabled ? '1' : '0');
+
           const cfgImgQ = Number(cfg.imgCompressQuality);
           imgCompressQuality = (!isNaN(cfgImgQ) && cfgImgQ >= 10 && cfgImgQ <= 100) ? Math.round(cfgImgQ) : 80;
           localStorage.setItem('tgtype_img_compress_quality', String(imgCompressQuality));
@@ -10344,25 +10362,32 @@
               </div>
             </div>
           </div>
-                   <div class="panel-dual-row">
+                              <div class="panel-dual-row">
             <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-wrap:wrap;">
               <div style="min-width:0; flex:1;">
-                <div class="panel-toggle-title">Хранилище картинок: <span id="imgStorageTargetBadge" style="color:#28a745;">ImgBB</span></div>
-                <div class="panel-toggle-desc">Тумблер вкл. — фото улетают в ImgBB (экономит 1 ГБ базы). Выкл. — сохраняются в Firebase.</div>
+                <div class="panel-toggle-title">Загрузка картинок и GIF: <span id="imgAllowStatusBadge" style="color:#28a745;">Вкл.</span> • Хранилище: <span id="imgStorageTargetBadge" style="color:#28a745;">ImgBB</span></div>
+                <div class="panel-toggle-desc">Левый тумблер — разрешает вставку фото/GIF. Правый тумблер — выбор хранилища (ImgBB / Firebase).</div>
               </div>
               <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex-shrink:0;">
-                <label class="tg-switch" title="Вкл: ImgBB / Выкл: Firebase">
-                  <input type="checkbox" id="toggleImgbbStorage">
+                <label class="tg-switch" title="Вкл / Выкл загрузку любых картинок и GIF">
+                  <input type="checkbox" id="toggleImagesAllowed">
                   <span class="tg-switch-slider"></span>
                 </label>
-                <div id="imgbbKeyControlsWrap" style="display:flex; align-items:center; gap:6px;">
-                  <input type="password" id="imgbbApiKeyInput" placeholder="Вставьте API ключ..." style="width:175px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
-                                    <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
-                  <button type="button" id="clearImgbbApiKeyBtn" class="panel-online-btn" title="Очистить ключ">Сброс</button>
+                <div id="imgStorageSubControls" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; transition: opacity 0.2s ease;">
+                  <label class="tg-switch" title="Вкл: ImgBB / Выкл: Firebase">
+                    <input type="checkbox" id="toggleImgbbStorage">
+                    <span class="tg-switch-slider"></span>
+                  </label>
+                  <div id="imgbbKeyControlsWrap" style="display:flex; align-items:center; gap:6px;">
+                    <input type="password" id="imgbbApiKeyInput" placeholder="Вставьте API ключ..." style="width:175px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                    <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
+                    <button type="button" id="clearImgbbApiKeyBtn" class="panel-online-btn" title="Очистить ключ">Сброс</button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
+
           <div class="panel-dual-row">
             <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-wrap:wrap;">
               <div style="min-width:0; flex:1;">
@@ -11196,6 +11221,9 @@
       const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
                   const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
       const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
+                const toggleImagesAllowed = wrap.querySelector('#toggleImagesAllowed');
+      const imgAllowStatusBadge = wrap.querySelector('#imgAllowStatusBadge');
+      const imgStorageSubControls = wrap.querySelector('#imgStorageSubControls');
            const toggleImgbbStorage = wrap.querySelector('#toggleImgbbStorage');
       const imgStorageTargetBadge = wrap.querySelector('#imgStorageTargetBadge');
       const imgbbKeyControlsWrap = wrap.querySelector('#imgbbKeyControlsWrap');
@@ -11205,6 +11233,16 @@
       if (imgbbApiKeyInput) imgbbApiKeyInput.value = imgbbApiKey || '';
 
       const syncImgbbToggleUI = () => {
+        const isAllowed = Boolean(imagesUploadAllowed);
+        if (toggleImagesAllowed) toggleImagesAllowed.checked = isAllowed;
+        if (imgAllowStatusBadge) {
+          imgAllowStatusBadge.textContent = isAllowed ? 'Вкл.' : 'Выкл.';
+          imgAllowStatusBadge.style.color = isAllowed ? '#28a745' : '#d9534f';
+        }
+        if (imgStorageSubControls) {
+          imgStorageSubControls.style.opacity = isAllowed ? '1' : '0.4';
+          imgStorageSubControls.style.pointerEvents = isAllowed ? 'auto' : 'none';
+        }
         const isImgbb = Boolean(imgbbUploadEnabled);
         if (toggleImgbbStorage) toggleImgbbStorage.checked = isImgbb;
         if (imgStorageTargetBadge) {
@@ -11218,6 +11256,29 @@
       };
       syncImgbbToggleUI();
 
+      if (toggleImagesAllowed) {
+        toggleImagesAllowed.addEventListener('change', async () => {
+          const nextVal = toggleImagesAllowed.checked;
+          toggleImagesAllowed.disabled = true;
+          try {
+            await db.collection('settings').doc('global').set({
+              imagesUploadAllowed: nextVal
+            }, { merge: true });
+            imagesUploadAllowed = nextVal;
+            localStorage.setItem('tgtype_images_allowed', nextVal ? '1' : '0');
+            syncImgbbToggleUI();
+            const adminActor = getLoginName(currentUser);
+            const msg = nextVal ? 'Включена загрузка картинок и GIF' : 'Отключена загрузка картинок и GIF';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(nextVal ? 'Загрузка картинок и GIF включена' : 'Загрузка картинок и GIF выключена');
+          } catch (err) {
+            toggleImagesAllowed.checked = !nextVal;
+            alert('Ошибка сохранения настройки: ' + err.message);
+          } finally {
+            toggleImagesAllowed.disabled = false;
+          }
+        });
+      }
       if (toggleImgbbStorage) {
         toggleImgbbStorage.addEventListener('change', async () => {
           const nextVal = toggleImgbbStorage.checked;
