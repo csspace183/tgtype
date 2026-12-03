@@ -9132,9 +9132,8 @@
         }
       } catch (e) {}
     }
-
     window.__lastImgbbFailReason = '';
-    async function uploadDataUrlToImgbb(dataUrl, timeoutMs = 30000) {
+    async function uploadDataUrlToImgbb(dataUrl) {
       window.__lastImgbbFailReason = '';
       await ensureImgbbConfigReady();
       if (!imgbbUploadEnabled) { window.__lastImgbbFailReason = 'выкл. в панели'; return null; }
@@ -9144,50 +9143,56 @@
       const commaIdx = dataUrl.indexOf(',');
       if (commaIdx === -1) return null;
       const base64Body = dataUrl.slice(commaIdx + 1);
-      const ctrl = new AbortController();
-      const timerId = setTimeout(() => ctrl.abort(), timeoutMs);
-           try {
-        const mimeMatch = dataUrl.match(/^data:([^;]+);/i);
-        const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-        const ext = mimeType.includes('png') ? 'png' : (mimeType.includes('gif') ? 'gif' : (mimeType.includes('webp') ? 'webp' : 'jpg'));
-        const binStr = atob(base64Body);
-        const bytes = new Uint8Array(binStr.length);
-        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-        const imgBlob = new Blob([bytes], { type: mimeType });
 
-        const fd = new FormData();
-        fd.append('key', key);
-        fd.append('image', imgBlob, `image.${ext}`);
-        const imgbbHost = ['api', 'imgbb', 'com'].join('.');
-        const imgbbEndpoint = ['https:', '', imgbbHost, '1', 'upload'].join('/');
-        const res = await fetch(imgbbEndpoint, {
-          method: 'POST',
-          body: fd,
-          signal: ctrl.signal
-        });
-        clearTimeout(timerId);
-        if (!res.ok) {
-          let apiErrMsg = '';
-          try {
-            const errJson = await res.json();
-            apiErrMsg = errJson?.error?.message ? `: ${errJson.error.message}` : '';
-          } catch (e) {}
-          window.__lastImgbbFailReason = `HTTP ${res.status}${apiErrMsg}`;
-          return null;
-        }
+      const mimeMatch = dataUrl.match(/^data:([^;]+);/i);
+      const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+      const ext = mimeType.includes('png') ? 'png' : (mimeType.includes('gif') ? 'gif' : (mimeType.includes('webp') ? 'webp' : 'jpg'));
+      const binStr = atob(base64Body);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      const imgBlob = new Blob([bytes], { type: mimeType });
+      const adaptiveTimeoutMs = imgBlob.size > 1024 * 1024 ? 7000 : 3500;
+      const imgbbHost = ['api', 'imgbb', 'com'].join('.');
+      const imgbbEndpoint = ['https:', '', imgbbHost, '1', 'upload'].join('/');
 
-        const json = await res.json();
-        const url = json?.data?.url || json?.data?.display_url || '';
-        if (!/^https?:\/\//i.test(url)) {
-          window.__lastImgbbFailReason = 'нет URL в ответе';
-          return null;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const ctrl = new AbortController();
+        const timerId = setTimeout(() => ctrl.abort(), adaptiveTimeoutMs);
+        try {
+          const fd = new FormData();
+          fd.append('key', key);
+          fd.append('image', imgBlob, `image.${ext}`);
+          const res = await fetch(imgbbEndpoint, {
+            method: 'POST',
+            body: fd,
+            signal: ctrl.signal
+          });
+          clearTimeout(timerId);
+          if (!res.ok) {
+            let apiErrMsg = '';
+            try {
+              const errJson = await res.json();
+              apiErrMsg = errJson?.error?.message ? `: ${errJson.error.message}` : '';
+            } catch (e) {}
+            window.__lastImgbbFailReason = `HTTP ${res.status}${apiErrMsg}`;
+            if (res.status >= 400 && res.status < 500 && res.status !== 429) return null;
+            continue;
+          }
+          const json = await res.json();
+          const url = json?.data?.url || json?.data?.display_url || '';
+          if (!/^https?:\/\//i.test(url)) {
+            window.__lastImgbbFailReason = 'нет URL в ответе';
+            continue;
+          }
+          window.__lastImgbbFailReason = '';
+          return url;
+        } catch (e) {
+          clearTimeout(timerId);
+          window.__lastImgbbFailReason = (e && e.name === 'AbortError') ? `таймаут (${attempt}/3)` : `ошибка сети (${attempt}/3)`;
+          if (attempt < 3) await new Promise(r => setTimeout(r, 300));
         }
-        return url;
-      } catch (e) {
-        clearTimeout(timerId);
-        window.__lastImgbbFailReason = (e && e.name === 'AbortError') ? 'таймаут 30с' : 'ошибка сети';
-        return null;
       }
+      return null;
     }
 
     function scheduleImgbbUploadForElement(imgEl) {
@@ -9196,8 +9201,7 @@
       const rawSrc = imgEl.src;
       window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
       updatePublishState();
-      const task = uploadDataUrlToImgbb(rawSrc, 25000).then(cdnUrl => {
-
+        const task = uploadDataUrlToImgbb(rawSrc).then(cdnUrl => {
         pendingImgbbUploads.delete(imgEl);
         window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
         if (cdnUrl && imgEl.isConnected && imgEl.src === rawSrc) {
