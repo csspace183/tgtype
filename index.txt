@@ -4575,16 +4575,18 @@
       cleanUrl.searchParams.delete('_r');
       cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-          } else if (isManualReload && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+          } else if (!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
       const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
       let audioSlugs = {};
       try { audioSlugs = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {}; } catch (e) {}
-      if (slugCheck && audioSlugs[slugCheck]) {
+      const needsNavUnlock = isManualReload || !(navigator.userActivation && navigator.userActivation.hasBeenActive);
+      if (slugCheck && audioSlugs[slugCheck] && needsNavUnlock) {
         const navUrl = new URL(window.location.href);
         navUrl.searchParams.set('_ap', '1');
         window.location.replace(navUrl.toString());
       }
     }
+
     const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
     let currentSlug = pathSlug;
 
@@ -8636,7 +8638,7 @@
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-                  if (isMobileDevice) {
+                           if (isMobileDevice) {
             singleAudio.preload = 'auto';
             singleAudio.autoplay = true;
             singleAudio.playsInline = true;
@@ -8647,9 +8649,12 @@
               singleAudio.play().catch(() => {});
             };
             startMobileDirect();
+            setTimeout(startMobileDirect, 150);
+            setTimeout(startMobileDirect, 500);
+            singleAudio.addEventListener('loadeddata', startMobileDirect, { once: true });
             singleAudio.addEventListener('canplay', startMobileDirect, { once: true });
             singleAudio.addEventListener('canplaythrough', startMobileDirect, { once: true });
-            const mobileGestures = ['touchstart', 'touchend', 'pointerdown', 'click'];
+            const mobileGestures = ['touchstart', 'touchend', 'touchmove', 'pointerdown', 'click'];
             const onMobileGesture = () => {
               if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
                 mobileGestures.forEach(ev => document.removeEventListener(ev, onMobileGesture, true));
@@ -14099,13 +14104,15 @@
               return;
             }
           }
-          const fullStoryHtml = await hydrateChunkedStory(slug, data);
+                    const fullStoryHtml = await hydrateChunkedStory(slug, data);
           lockedPrivateArticle = false;
+          isViewMode = true;
           metaInfoEl.style.display = '';
           toolbarRow.style.display = '';
           storyEl.style.display = '';
-                    titleEl.innerHTML = sanitizePastedHtml(data.title || '');
+          titleEl.innerHTML = sanitizePastedHtml(data.title || '');
           storyEl.innerHTML = sanitizePastedHtml(fullStoryHtml);
+
           refreshAllCodeBlocks(true);
           storyEl.querySelectorAll('.tg-code-block').forEach(b => ensureCodeBlockUid(b));
 
