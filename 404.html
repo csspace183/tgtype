@@ -10855,14 +10855,17 @@
           </div>
           <div id="reportsContainer"></div>
         </div>
-        <div class="panel-section">
+               <div class="panel-section">
           <h4 class="panel-section-title" id="bansSectionTitle">Забаненные аккаунты и IP (0)</h4>
           <div id="bansContainer"></div>
         </div>
+
+        <div class="panel-section">
           <div class="panel-section-head">
             <h4 class="panel-section-title">Резервное копирование</h4>
-            <span style="font-size:11px; color:var(--muted);">Полный слепок базы (статьи, юзеры, жалобы, баны, настройки, логи)</span>
+            <span id="backupFreshnessBadge" style="font-size:11.5px; font-weight:600; color:var(--muted);">Бэкап ещё не создавался</span>
           </div>
+
           <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
             <div style="font-size:12.5px; color:var(--muted); line-height:1.4; flex:1; min-width:220px;">
               Выгружает полную резервную копию всех данных сайта (включая ключи облаков, жалобы, баны, визиты и логи) в один JSON-файл.
@@ -11664,10 +11667,40 @@
       const bansSectionTitle = wrap.querySelector('#bansSectionTitle');
       const exportSiteBackupBtn = wrap.querySelector('#exportSiteBackupBtn');
       const importSiteBackupBtn = wrap.querySelector('#importSiteBackupBtn');
-      const importSiteBackupInput = wrap.querySelector('#importSiteBackupInput');
+            const importSiteBackupInput = wrap.querySelector('#importSiteBackupInput');
       const backupStatusMsg = wrap.querySelector('#backupStatusMsg');
+      const backupFreshnessBadge = wrap.querySelector('#backupFreshnessBadge');
+      const LAST_BACKUP_AT_KEY = 'tgtype_last_backup_at';
+
+      const refreshBackupFreshnessUI = () => {
+        if (!backupFreshnessBadge) return;
+        const ts = Number(localStorage.getItem(LAST_BACKUP_AT_KEY) || 0);
+        if (!ts) {
+          backupFreshnessBadge.style.color = '#f5b014';
+          backupFreshnessBadge.textContent = 'Бэкап ещё не создавался';
+          return;
+        }
+        const now = Date.now();
+        const diffDays = Math.floor((now - ts) / 86400000);
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const hm = new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+        if (ts >= todayStart.getTime()) {
+          backupFreshnessBadge.style.color = '#28a745';
+          backupFreshnessBadge.textContent = `Последний бэкап: сегодня в ${hm}`;
+        } else if (diffDays <= 6) {
+          backupFreshnessBadge.style.color = '#28a745';
+          backupFreshnessBadge.textContent = `Последний бэкап: ${formatRuDate(ts)}`;
+        } else {
+          backupFreshnessBadge.style.color = '#f5b014';
+          backupFreshnessBadge.textContent = `Давно не делали бэкап (${diffDays} дн. назад)`;
+        }
+      };
+      refreshBackupFreshnessUI();
 
       if (exportSiteBackupBtn) {
+
         exportSiteBackupBtn.addEventListener('click', async () => {
           if (!db || !currentUser || !isAdmin(currentUser)) return;
           exportSiteBackupBtn.disabled = true;
@@ -11773,9 +11806,12 @@
             const adminActor = getLoginName(currentUser);
             const logTxt = `Скачан полный бэкап (${sizeLabel}) (статей: ${backupPayload.stats.articlesCount}, польз.: ${backupPayload.stats.usersCount}, жалоб: ${backupPayload.stats.reportsCount}, банов: ${totalBansCount}, логов: ${backupPayload.stats.logsCount})`;
             writeSiteLog(adminActor ? `${adminActor}: ${logTxt}` : logTxt);
+                        localStorage.setItem(LAST_BACKUP_AT_KEY, String(Date.now()));
+            refreshBackupFreshnessUI();
             backupStatusMsg.style.color = '#28a745';
             backupStatusMsg.textContent = `Готово (${sizeLabel}): ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} польз., ${backupPayload.stats.reportsCount} жалоб, ${totalBansCount} банов, ${backupPayload.stats.logsCount} логов.`;
             showToast('Полный бэкап скачан');
+
           } catch (err) {
             backupStatusMsg.style.color = '#d9534f';
             backupStatusMsg.textContent = 'Ошибка создания бэкапа: ' + err.message;
