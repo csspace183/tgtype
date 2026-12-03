@@ -8631,74 +8631,38 @@
           localStorage.setItem('tgtype_audio_slugs_v1', JSON.stringify(map));
         } catch (e) {}
       }
-           if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
+             if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
-          const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-          if (isMobileDevice) {
-            singleAudio.preload = 'auto';
-            singleAudio.playsInline = true;
+          singleAudio.setAttribute('playsinline', '');
+          const tryPlay = () => {
+            if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
+            if (!singleAudio.paused && !singleAudio.muted) return;
             singleAudio.muted = false;
             singleAudio.play().catch(() => {
-              singleAudio.muted = true;
-              singleAudio.play().catch(() => {});
-              const unlockEvents = ['touchstart', 'touchend', 'touchmove', 'pointerdown', 'click', 'scroll'];
-              const unmuteOnTouch = () => {
-                if (!singleAudio.isConnected) {
-                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
+              singleAudio.muted = false;
+              const gestureEvents = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'];
+              const unmuteOnInteract = () => {
+                if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
+                  gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract, true));
                   return;
                 }
-                if (isAudioAutoplayEnabled()) {
-                  singleAudio.muted = false;
-                  if (singleAudio.paused) singleAudio.play().catch(() => {});
-                }
-                if (!singleAudio.muted && !singleAudio.paused) {
-                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
-                }
+                singleAudio.muted = false;
+                singleAudio.play().then(() => {
+                  gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract, true));
+                }).catch(() => {});
               };
-              unlockEvents.forEach(evt => {
-                document.addEventListener(evt, unmuteOnTouch, { passive: true, capture: true });
+              gestureEvents.forEach(evt => {
+                document.addEventListener(evt, unmuteOnInteract, { passive: true, capture: true });
               });
             });
-          } else {
-            const tryPlay = () => {
-              if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
-              if (!singleAudio.paused && !singleAudio.muted) return;
-              singleAudio.muted = false;
-              singleAudio.play().catch(() => {
-                const retryKey = 'tgtype_ap_retry_' + pathSlug;
-                if (!sessionStorage.getItem(retryKey)) {
-                  sessionStorage.setItem(retryKey, '1');
-                  const navUrl = new URL(window.location.href);
-                  navUrl.searchParams.set('_ap', '1');
-                  window.location.replace(navUrl.toString());
-                  return;
-                }
-                sessionStorage.removeItem(retryKey);
-                singleAudio.muted = false;
-                const gestureEvents = ['pointerdown', 'keydown', 'touchstart'];
-                const unmuteOnInteract = () => {
-                  if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
-                    gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
-                    return;
-                  }
-                  singleAudio.muted = false;
-                  singleAudio.play().then(() => {
-                    gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
-                  }).catch(() => {});
-                };
-                gestureEvents.forEach(evt => {
-                  document.addEventListener(evt, unmuteOnInteract, { passive: true });
-                });
-              });
-            };
-            tryPlay();
-            if (singleAudio.readyState < 3) {
-              singleAudio.addEventListener('loadeddata', tryPlay, { once: true });
-              singleAudio.addEventListener('canplay', tryPlay, { once: true });
-            }
+          };
+          tryPlay();
+          if (singleAudio.readyState < 3) {
+            singleAudio.addEventListener('loadeddata', tryPlay, { once: true });
+            singleAudio.addEventListener('canplay', tryPlay, { once: true });
           }
         }
       }
