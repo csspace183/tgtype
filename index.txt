@@ -11823,21 +11823,58 @@
                 for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
                 return (c ^ 0xffffffff) >>> 0;
               };
-              const siteFiles = ['index.html', '404.html', 'CNAME', 'firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'];
-              const entries = [];
+                                          const entries = [];
               const enc = new TextEncoder();
               const nocache = Date.now();
-              await Promise.all(siteFiles.map(async fname => {
-                try {
-                  const r = await fetch(`/${fname}?_zip=${nocache}`, { cache: 'no-store' });
-                  if (!r.ok) return;
-                  const data = new Uint8Array(await r.arrayBuffer());
-                  if (!data.length) return;
-                  entries.push({ nameBytes: enc.encode(fname), data, crc: crc32(data) });
-                } catch (e) {}
-              }));
-              if (!entries.length) return null;
+              let fetchedViaGitHub = false;
 
+              try {
+                // Укажите ваш логин GitHub и имя репозитория, если оно отличается от tgtype
+                const ghOwner = (liveState.cfg?.githubOwner || '').trim();
+                const ghRepo = (liveState.cfg?.githubRepo || 'tgtype').trim();
+                if (ghOwner && ghRepo) {
+                  const treeRes = await fetch(`https://github.com{encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/git/trees/main?recursive=1&_=${nocache}`);
+                  if (treeRes.ok) {
+                    const treeJson = await treeRes.json();
+                    const blobs = (treeJson.tree || []).filter(item => item.type === 'blob' && item.path);
+                    await Promise.all(blobs.map(async item => {
+                      try {
+                        const rawUrl = `https://githubusercontent.com{encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/main/${item.path.split('/').map(encodeURIComponent).join('/')}?_=${nocache}`;
+                        const fr = await fetch(rawUrl, { cache: 'no-store' });
+                        if (!fr.ok) return;
+                        const data = new Uint8Array(await fr.arrayBuffer());
+                        entries.push({ nameBytes: enc.encode(item.path), data, crc: crc32(data) });
+                      } catch (e) {}
+                    }));
+                    if (entries.length > 0) fetchedViaGitHub = true;
+                  }
+                }
+              } catch (e) {}
+
+              if (!fetchedViaGitHub) {
+                const verNum = (document.getElementById('siteVerBadge')?.textContent || '').replace(/^beta\s*/i, '').trim();
+                const fallbackFiles = [
+                  'index.html',
+                  '404.html',
+                  'index.txt',
+                  ...(verNum ? [`! backup ${verNum}.txt`] : []),
+                  'firebase-app-compat.js',
+                  'firebase-auth-compat.js',
+                  'firebase-firestore-compat.js'
+                ];
+                await Promise.all(fallbackFiles.map(async fname => {
+                  try {
+                    const r = await fetch(`/${encodeURIComponent(fname)}?_zip=${nocache}`, { cache: 'no-store' });
+                    if (!r.ok) return;
+                    const data = new Uint8Array(await r.arrayBuffer());
+                    if (!data.length) return;
+                    entries.push({ nameBytes: enc.encode(fname), data, crc: crc32(data) });
+                  } catch (e) {}
+                }));
+                const cnameData = enc.encode(window.location.hostname || 'tgtype.click');
+                entries.push({ nameBytes: enc.encode('CNAME'), data: cnameData, crc: crc32(cnameData) });
+              }
+              if (!entries.length) return null;
               const parts = [];
               const central = [];
               let offset = 0;
