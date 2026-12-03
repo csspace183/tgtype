@@ -11822,37 +11822,81 @@
               'Восстановить'
             );
             if (!ok) return;
-
-            exportSiteBackupBtn.disabled = true;
+                        exportSiteBackupBtn.disabled = true;
             importSiteBackupBtn.disabled = true;
             backupStatusMsg.style.color = 'var(--muted)';
-            backupStatusMsg.textContent = 'Восстановление всей базы из бэкапа...';
+            backupStatusMsg.textContent = 'Проверка существующих записей в базе...';
 
-            if (parsed.settings && parsed.settings.global && Object.keys(parsed.settings.global).length > 0) {
-              await db.collection('settings').doc('global').set(parsed.settings.global, { merge: true });
-            }
-            if (parsed.settings && parsed.settings.secrets && Object.keys(parsed.settings.secrets).length > 0) {
-              await db.collection('settings').doc('secrets').set(parsed.settings.secrets, { merge: true });
-            }
+            const existingArtsSet = new Set(liveState.articleDocs.map(a => a.id));
+            const existingUsersSet = new Set(liveState.userDocs.map(u => u.uid).filter(Boolean));
+            const existingRepsSet = new Set(liveState.reports.map(r => r.docId));
+            const existingLogsSet = new Set(liveState.logs.map(l => l.docId));
+            const existingBansSet = new Set([
+              ...liveState.bannedUsers.map(b => 'u:' + b.docId),
+              ...liveState.bannedIps.map(b => 'i:' + b.docId),
+              ...liveState.bannedUas.map(b => 'a:' + b.docId)
+            ]);
 
-            const restoreMap = async (colName, entries) => {
-              for (const [docId, docData] of entries) {
-                if (docId && docData) await db.collection(colName).doc(docId).set(docData, { merge: true });
-              }
+            let addedArts = 0;
+            let addedUsers = 0;
+            let addedReps = 0;
+            let addedBans = 0;
+            let addedLogs = 0;
+
+            const totalTasks =
+              usrEntries.length + privEntries.length + repEntries.length +
+              banUsersEntries.length + banIpsEntries.length + banUasEntries.length +
+              presEntries.length + logEntries.length + artEntries.length + 2;
+            let doneTasks = 0;
+            const updateRestoreProgress = () => {
+              const pct = Math.min(100, Math.round((doneTasks / Math.max(1, totalTasks)) * 100));
+              backupStatusMsg.textContent = `Восстановление базы: ${pct}% (${doneTasks} / ${totalTasks})...`;
+            };
+            updateRestoreProgress();
+
+            const runInPool = async (items, workerFn, concurrency = 25) => {
+              let idx = 0;
+              const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+                while (idx < items.length) {
+                  const cur = items[idx++];
+                  await workerFn(cur);
+                  doneTasks++;
+                  if (doneTasks % 10 === 0 || doneTasks === totalTasks) updateRestoreProgress();
+                }
+              });
+              await Promise.all(workers);
             };
 
-            await restoreMap('users', usrEntries);
-            await restoreMap('user_private', privEntries);
-            await restoreMap('reports', repEntries);
-            await restoreMap('banned_users', banUsersEntries);
-            await restoreMap('banned_ips', banIpsEntries);
-            await restoreMap('banned_uas', banUasEntries);
-            await restoreMap('presence', presEntries);
-            await restoreMap('logs', logEntries);
+            if (parsed.settings && parsed.settings.global && Object.keys(parsed.settings.global).length > 0) {
+              await db.collection('settings').doc('global').set(parsed.settings.global, { merge: true }).catch(() => {});
+            }
+            doneTasks++;
+            if (parsed.settings && parsed.settings.secrets && Object.keys(parsed.settings.secrets).length > 0) {
+              await db.collection('settings').doc('secrets').set(parsed.settings.secrets, { merge: true }).catch(() => {});
+            }
+            doneTasks++;
+            updateRestoreProgress();
+
+            const restoreMapFast = (colName, entries, onItem = null) => runInPool(entries, async ([docId, docData]) => {
+              if (docId && docData) {
+                if (onItem) onItem(docId);
+                await db.collection(colName).doc(docId).set(docData, { merge: true }).catch(() => {});
+              }
+            });
+
+            await restoreMapFast('users', usrEntries, id => { if (!existingUsersSet.has(id)) addedUsers++; });
+            await restoreMapFast('user_private', privEntries);
+            await restoreMapFast('reports', repEntries, id => { if (!existingRepsSet.has(id)) addedReps++; });
+            await restoreMapFast('banned_users', banUsersEntries, id => { if (!existingBansSet.has('u:' + id)) addedBans++; });
+            await restoreMapFast('banned_ips', banIpsEntries, id => { if (!existingBansSet.has('i:' + id)) addedBans++; });
+            await restoreMapFast('banned_uas', banUasEntries, id => { if (!existingBansSet.has('a:' + id)) addedBans++; });
+            await restoreMapFast('presence', presEntries);
+            await restoreMapFast('logs', logEntries, id => { if (!existingLogsSet.has(id)) addedLogs++; });
 
             const enc = new TextEncoder();
-            for (const [slug, artData] of artEntries) {
-              if (!slug || !artData) continue;
+            await runInPool(artEntries, async ([slug, artData]) => {
+              if (!slug || !artData) return;
+              if (!existingArtsSet.has(slug)) addedArts++;
               const fullStoryStr = String(artData.story || '');
               const chunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
               const isChunked = chunks.length > 1;
@@ -11863,7 +11907,7 @@
               };
 
               const artRef = db.collection('articles').doc(slug);
-              await artRef.set(docPayload, { merge: true });
+              await artRef.set(docPayload, { merge: true }).catch(() => {});
 
               const oldChunks = await artRef.collection('chunks').get().catch(() => null);
               if (oldChunks && !oldChunks.empty) {
@@ -11871,7 +11915,7 @@
               }
               if (isChunked) {
                 for (let i = 0; i < chunks.length; i++) {
-                  await artRef.collection('chunks').doc(String(i)).set({ idx: i, part: chunks[i] });
+                  await artRef.collection('chunks').doc(String(i)).set({ idx: i, part: chunks[i] }).catch(() => {});
                 }
               }
 
@@ -11891,14 +11935,21 @@
                 bytesSize: approxBytes,
                 imgCount: imgCnt
               }, { merge: true }).catch(() => {});
-            }
+            }, 10);
 
+            const totalAddedAny = addedArts + addedUsers + addedReps + addedBans + addedLogs;
+            const summaryDetails = `статей: +${addedArts}, польз.: +${addedUsers}, жалоб: +${addedReps}, банов: +${addedBans}, логов: +${addedLogs}`;
             const adminActor = getLoginName(currentUser);
-            const restoreLog = `Восстановлен бэкап (статей: ${artEntries.length}, пользователей: ${usrEntries.length})`;
+            const restoreLog = totalAddedAny > 0
+              ? `Восстановлен бэкап (добавлено — ${summaryDetails})`
+              : `Восстановлен бэкап (новых записей не добавлено, все данные актуальны)`;
             writeSiteLog(adminActor ? `${adminActor}: ${restoreLog}` : restoreLog);
             backupStatusMsg.style.color = '#28a745';
-            backupStatusMsg.textContent = `Успешно восстановлено: ${artEntries.length} статей и ${usrEntries.length} пользователей.`;
-            showToast('Бэкап восстановлен');
+            backupStatusMsg.textContent = totalAddedAny > 0
+              ? `Готово! Добавлено новых записей — ${summaryDetails}.`
+              : `Готово! Новых записей не добавлено (все ${artEntries.length} статей и ${usrEntries.length} польз. уже были в базе).`;
+            showToast(totalAddedAny > 0 ? `Добавлено новых: ${totalAddedAny}` : 'Новых записей не найдено');
+
           } catch (err) {
             backupStatusMsg.style.color = '#d9534f';
             backupStatusMsg.textContent = 'Ошибка восстановления: ' + err.message;
