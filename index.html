@@ -8204,38 +8204,28 @@
 
       syncAllAudioAutoButtons();
              const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
+            const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
       if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
-        const firstMuteBtn = firstCard.querySelector('.tg-ap-mute-btn');
-        const firstVolEl = firstCard.querySelector('.tg-ap-vol');
-        const firstHeadRow = firstCard.querySelector('.tg-cloud-audio-head');
+        const firstPlayBtn = firstCard.querySelector('.tg-ap-play-btn');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
           const tryPlay = () => {
-            if (!isAudioAutoplayEnabled() || !singleAudio.paused || !singleAudio.isConnected) return;
+            if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
+            if (!singleAudio.paused && !singleAudio.muted) return;
+            singleAudio.muted = false;
             singleAudio.play().catch(() => {
               singleAudio.muted = true;
-              if (firstMuteBtn) firstMuteBtn.innerHTML = AP_VOL_OFF_SVG;
-              if (firstVolEl) paintRangeFill(firstVolEl, 0);
-              let unmuteBadge = firstHeadRow?.querySelector('.tg-ap-unmute-badge') || null;
-              if (firstHeadRow && !unmuteBadge) {
-                unmuteBadge = document.createElement('button');
-                unmuteBadge.type = 'button';
-                unmuteBadge.className = 'tg-ap-auto-btn tg-ap-unmute-badge';
-                unmuteBadge.textContent = '🔇 Включить звук';
-                unmuteBadge.style.marginLeft = 'auto';
-                firstHeadRow.appendChild(unmuteBadge);
+              if (firstPlayBtn) {
+                firstPlayBtn.innerHTML = AP_PAUSE_SVG;
+                firstPlayBtn.title = 'Пауза';
               }
-
               singleAudio.play().catch(() => {});
               const unmuteOnInteract = () => {
-                if (unmuteBadge) unmuteBadge.remove();
                 if (!singleAudio.isConnected) return;
                 if (isAudioAutoplayEnabled()) {
                   singleAudio.muted = false;
-                  if (firstMuteBtn) firstMuteBtn.innerHTML = singleAudio.volume === 0 ? AP_VOL_OFF_SVG : AP_VOL_ON_SVG;
-                  if (firstVolEl) paintRangeFill(firstVolEl, singleAudio.volume * 100);
                   if (singleAudio.paused) singleAudio.play().catch(() => {});
                 }
               };
@@ -8250,6 +8240,7 @@
           }
         }
       }
+
     }
 
     const audioObserver = new MutationObserver(() => {
