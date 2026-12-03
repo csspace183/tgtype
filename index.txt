@@ -8221,16 +8221,21 @@
                 firstPlayBtn.title = 'Пауза';
               }
               singleAudio.play().catch(() => {});
+                            const gestureEvents = ['pointerdown', 'keydown', 'touchstart'];
               const unmuteOnInteract = () => {
-                if (!singleAudio.isConnected) return;
-                if (isAudioAutoplayEnabled()) {
-                  singleAudio.muted = false;
-                  if (singleAudio.paused) singleAudio.play().catch(() => {});
+                if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
+                  gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
+                  return;
                 }
+                singleAudio.muted = false;
+                singleAudio.play().then(() => {
+                  gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
+                }).catch(() => {});
               };
-                           ['pointerdown', 'keydown', 'touchstart', 'click', 'mousemove', 'scroll'].forEach(evt => {
-                document.addEventListener(evt, unmuteOnInteract, { once: true, passive: true });
+              gestureEvents.forEach(evt => {
+                document.addEventListener(evt, unmuteOnInteract, { passive: true });
               });
+
 
             });
           };
