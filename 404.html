@@ -4157,18 +4157,37 @@
     // Живая синхронизация заголовка и текста между открытыми вкладками одной статьи
     const tabSyncChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('tgtype_live_sync') : null;
     let isApplyingRemoteLiveEdit = false;
+        let lastBroadcastOutsideSig = null;
+    function getOutsideCodeSignature() {
+      const clone = storyEl.cloneNode(true);
+      clone.querySelectorAll('.tg-code-block').forEach(b => b.remove());
+      return `${titleEl.innerText.trim()}::${clone.innerText.replace(/\s+/g, ' ').trim()}::${clone.querySelectorAll('img, iframe').length}`;
+    }
+
     function broadcastLiveEdit() {
       if (isApplyingRemoteLiveEdit || !currentSlug || isViewMode) return;
+      const curOutsideSig = getOutsideCodeSignature();
+      if (lastBroadcastOutsideSig === null) {
+        lastBroadcastOutsideSig = curOutsideSig;
+      }
+      const outsideChanged = curOutsideSig !== lastBroadcastOutsideSig;
+      lastBroadcastOutsideSig = curOutsideSig;
+
       const ae = document.activeElement;
-      const inCode = Boolean(ae && ae.closest && ae.closest('.tg-code-block'));
+      const focusInCode = Boolean(ae && ae.closest && ae.closest('.tg-code-block'));
+      const isOutsideEdit = outsideChanged && !focusInCode;
+
       let caretRatio = null;
-      if (!inCode) {
+      if (isOutsideEdit) {
         const sel = window.getSelection();
         if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-          const rect = sel.getRangeAt(0).getBoundingClientRect();
-          const sRect = storyEl.getBoundingClientRect();
-          if (rect && rect.height && sRect.height > 0) {
-            caretRatio = Math.max(0, Math.min(1, (rect.top - sRect.top) / sRect.height));
+          const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+          if (!anchorEl?.closest('.tg-code-block')) {
+            const rect = sel.getRangeAt(0).getBoundingClientRect();
+            const sRect = storyEl.getBoundingClientRect();
+            if (rect && rect.height && sRect.height > 0) {
+              caretRatio = Math.max(0, Math.min(1, (rect.top - sRect.top) / sRect.height));
+            }
           }
         }
       }
@@ -4176,7 +4195,7 @@
         slug: currentSlug,
         title: titleEl.innerHTML,
         story: storyEl.innerHTML,
-        inCode: inCode,
+        inCode: !isOutsideEdit,
         caretRatio: caretRatio,
         ts: Date.now()
       };
