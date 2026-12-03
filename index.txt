@@ -1913,13 +1913,44 @@
     .tg-cloud-media.is-video:fullscreen .tg-vp-controls {
       border-radius: 0;
     }
-
     .tg-cloud-uploading {
       padding: 18px 14px;
       font-size: 13px;
       font-weight: 600;
       color: var(--muted);
       text-align: center;
+    }
+    .tg-drop-overlay {
+      position: fixed;
+      inset: 16px;
+      z-index: 275;
+      border-radius: 16px;
+      border: 2px dashed #3b82f6;
+      background: rgba(17, 19, 23, 0.76);
+      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: #f8fafc;
+      pointer-events: none;
+      opacity: 0;
+      transform: scale(0.985);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+    .tg-drop-overlay.is-visible {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .tg-drop-overlay-title {
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .tg-drop-overlay-sub {
+      font-size: 13px;
+      color: #94a3b8;
     }
 
     .status { font-size: 13px; color: var(--muted); margin-top: 10px; font-weight: 500; min-height: 18px; }
@@ -3427,9 +3458,12 @@
       </form>
     </div>
   </div>
+    <div id="tgDropOverlay" class="tg-drop-overlay">
+    <div class="tg-drop-overlay-title">Отпустите файл, чтобы вставить в запись</div>
+    <div class="tg-drop-overlay-sub">Поддерживаются фото, GIF, аудио (MP3, WAV, OGG) и видео (MP4, WebM, MOV)</div>
+  </div>
   <div id="tgProgressPill" class="tg-progress-pill"><span class="tg-progress-spin"></span><span id="tgProgressText">Загрузка...</span></div>
   <div id="tgToast" class="tg-toast"></div>
-
   <div id="authModal" class="modal-bg">
     <div class="modal-box">
       <h3 id="modalTitle">Вход</h3>
@@ -6923,6 +6957,55 @@
       for (const f of e.target.files || []) compressAndInsertImage(f);
       fileInput.value = '';
     });
+    const tgDropOverlay = document.getElementById('tgDropOverlay');
+    let dragFilesDepth = 0;
+    const hideDropOverlay = () => {
+      dragFilesDepth = 0;
+      if (tgDropOverlay) tgDropOverlay.classList.remove('is-visible');
+    };
+
+    window.addEventListener('dragenter', e => {
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        dragFilesDepth++;
+        if (tgDropOverlay) tgDropOverlay.classList.add('is-visible');
+      }
+    });
+
+    window.addEventListener('dragleave', e => {
+      if (!dragFilesDepth) return;
+      dragFilesDepth = Math.max(0, dragFilesDepth - 1);
+      if (dragFilesDepth === 0 && tgDropOverlay) {
+        tgDropOverlay.classList.remove('is-visible');
+      }
+    });
+
+    window.addEventListener('dragover', e => {
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        if (tgDropOverlay) tgDropOverlay.classList.add('is-visible');
+      }
+    });
+
+    window.addEventListener('drop', e => {
+      hideDropOverlay();
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
+      if (!storyEl.contains(e.target)) {
+        const files = Array.from(e.dataTransfer?.files || []);
+        if (!files.length) return;
+        e.preventDefault();
+        for (const f of files) {
+          if (isSupportedCloudMediaFile(f)) {
+            uploadAndInsertCloudMedia(f);
+          } else if ((f.type || '').startsWith('image/')) {
+            if (!imagesUploadAllowed) showToast('Загрузка картинок и GIF отключена в панели', true);
+            else compressAndInsertImage(f);
+          }
+        }
+      }
+    });
 
     storyEl.addEventListener('dragover', e => {
       if (isViewMode) return;
@@ -6933,7 +7016,9 @@
     });
 
     storyEl.addEventListener('drop', e => {
+      hideDropOverlay();
       if (isViewMode) return;
+
       const files = Array.from(e.dataTransfer?.files || []);
       if (!files.length) return;
       e.preventDefault();
