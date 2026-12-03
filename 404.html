@@ -6937,7 +6937,6 @@
           }
           h.caret = getCaretOffsetIn(activeCode) ?? curTxt.length;
         };
-
         if ((e.ctrlKey || e.metaKey) && !e.altKey) {
           if (e.code === 'KeyZ' && !e.shiftKey) {
             e.preventDefault();
@@ -6945,6 +6944,8 @@
             pushCodeHist();
             const h = activeCode.__codeHist;
             if (h.undo.length > 0) {
+              const parentBlock = activeCode.closest('.tg-code-block');
+              const wasExpanded = parentBlock && !parentBlock.classList.contains('is-collapsed');
               const curCaret = getCaretOffsetIn(activeCode) ?? (activeCode.textContent || '').length;
               h.redo.push({ text: activeCode.textContent || '', caret: curCaret });
               const prev = h.undo.pop();
@@ -6952,12 +6953,41 @@
               h.last = prev.text;
               h.caret = prev.caret;
               applyCodeHighlight(activeCode, false);
+              if (wasExpanded && parentBlock) {
+                parentBlock.classList.remove('is-collapsed');
+                updateCodeToggleUI(parentBlock);
+              }
               setCaretOffsetIn(activeCode, prev.caret);
               updatePublishState();
               saveDraftToLocal();
             }
             return;
           }
+          if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
+            e.preventDefault();
+            e.stopPropagation();
+            const h = activeCode.__codeHist;
+            if (h.redo.length > 0) {
+              const parentBlock = activeCode.closest('.tg-code-block');
+              const wasExpanded = parentBlock && !parentBlock.classList.contains('is-collapsed');
+              const curCaret = getCaretOffsetIn(activeCode) ?? (activeCode.textContent || '').length;
+              h.undo.push({ text: activeCode.textContent || '', caret: curCaret });
+              const next = h.redo.pop();
+              activeCode.textContent = next.text;
+              h.last = next.text;
+              h.caret = next.caret;
+              applyCodeHighlight(activeCode, false);
+              if (wasExpanded && parentBlock) {
+                parentBlock.classList.remove('is-collapsed');
+                updateCodeToggleUI(parentBlock);
+              }
+              setCaretOffsetIn(activeCode, next.caret);
+              updatePublishState();
+              saveDraftToLocal();
+            }
+            return;
+          }
+
           if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
             e.preventDefault();
             e.stopPropagation();
