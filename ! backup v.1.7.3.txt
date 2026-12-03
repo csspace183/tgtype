@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>tgtype</title>
+    <title>Новая запись</title>
   <link id="siteFavicon" rel="icon" type="image/png" href="">
   <script>
     (function () {
@@ -3176,10 +3176,78 @@
     .tg-switch input:checked + .tg-switch-slider {
       background-color: #28a745;
     }
-    .tg-switch input:checked + .tg-switch-slider::before {
+        .tg-switch input:checked + .tg-switch-slider::before {
       transform: translateX(20px);
     }
+
+    /* Модальное окно запуска музыки при открытии новой вкладки по прямой ссылке */
+    .tg-audio-gate-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 270;
+      background: rgba(0, 0, 0, 0.58);
+      -webkit-backdrop-filter: blur(5px);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      animation: smoothFadeIn 0.2s ease forwards;
+    }
+    .tg-audio-gate-box {
+      background: var(--popover-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 14px 38px var(--shadow);
+      width: 100%;
+      max-width: 350px;
+      padding: 22px 20px;
+      text-align: center;
+    }
+    .tg-audio-gate-box.is-mobile {
+      max-width: 310px;
+      padding: 24px 18px;
+      border-radius: 18px;
+    }
+    .tg-audio-gate-icon {
+      font-size: 30px;
+      line-height: 1;
+      margin-bottom: 10px;
+    }
+    .tg-audio-gate-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 6px;
+      color: var(--text);
+    }
+    .tg-audio-gate-desc {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+      margin: 0 0 16px;
+    }
+    .tg-audio-gate-btn {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 10px;
+      border: none;
+      background: #3b82f6;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(59, 130, 246, 0.38);
+      transition: background-color 0.15s ease, transform 0.12s ease;
+    }
+    .tg-audio-gate-btn:hover {
+      background: #2563eb;
+    }
+    .tg-audio-gate-btn:active {
+      transform: scale(0.98);
+    }
   </style>
+
 </head>
 <body>
 
@@ -4915,14 +4983,16 @@
       titleEl.classList.remove('is-title-error');
       if (titleErrorHint) titleErrorHint.classList.remove('show');
     }
-
     titleEl.addEventListener('input', () => {
-      if (titleEl.innerText.trim().length > 0) clearTitleError();
+      const curTitleTxt = titleEl.innerText.trim();
+      if (curTitleTxt.length > 0) clearTitleError();
+      if (!isViewMode && !pathSlug) {
+        document.title = curTitleTxt ? `${curTitleTxt} — tgtype` : 'Новая запись — tgtype';
+      }
       updateTitleSideLabel();
       updatePublishState();
       saveDraftToLocal();
     });
-
     metaInfoEl.addEventListener('input', updatePublishState);
     function formatRuDate(timestamp) {
       if (!timestamp) return '—';
@@ -8015,10 +8085,13 @@
               mediaEl.getAttribute('title') ||
               fallbackUrlName
             ).trim().slice(0, 140);
-            const wrap = document.createElement('div');
+                        const wrap = document.createElement('div');
             wrap.className = 'tg-cloud-media ' + (isAudio ? 'is-audio' : 'is-video');
             wrap.dataset.title = rawName;
+            const rawBytes = Number(node.dataset?.bytes || 0);
+            if (rawBytes > 0) wrap.dataset.bytes = String(rawBytes);
             wrap.setAttribute('contenteditable', 'false');
+
                                     if (isAudio) {
               const titleDiv = document.createElement('div');
               titleDiv.className = 'tg-cloud-audio-title';
@@ -8628,61 +8701,66 @@
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
-                    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+          const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+          const showAudioStartGate = (mobileView) => {
+            if (document.getElementById('tgAudioGateOverlay') || !singleAudio.isConnected) return;
+            const gate = document.createElement('div');
+            gate.id = 'tgAudioGateOverlay';
+            gate.className = 'tg-audio-gate-overlay';
+            gate.innerHTML = `
+              <div class="tg-audio-gate-box${mobileView ? ' is-mobile' : ''}">
+                <div class="tg-audio-gate-icon">🎵</div>
+                <div class="tg-audio-gate-title">Включено автовоспроизведение</div>
+                <div class="tg-audio-gate-desc">На этой странице автоматически играет музыка. Нажмите кнопку ниже, чтобы продолжить.</div>
+                <button type="button" class="tg-audio-gate-btn">Продолжить</button>
+              </div>
+            `;
+            const confirmStart = ev => {
+              if (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+              }
+              singleAudio.muted = false;
+              singleAudio.play().catch(() => {});
+              gate.remove();
+            };
+            gate.querySelector('.tg-audio-gate-btn').addEventListener('click', confirmStart);
+            gate.addEventListener('click', e => {
+              if (e.target === gate) confirmStart(e);
+            });
+            document.body.appendChild(gate);
+          };
+
           if (isMobileDevice) {
+            // === ВЕТКА ТЕЛЕФОН ===
             singleAudio.preload = 'auto';
             singleAudio.playsInline = true;
+            singleAudio.setAttribute('playsinline', '');
             singleAudio.muted = false;
             singleAudio.play().catch(() => {
-              singleAudio.muted = true;
-              singleAudio.play().catch(() => {});
-              const unlockEvents = ['touchstart', 'touchend', 'touchmove', 'pointerdown', 'click', 'scroll'];
-              const unmuteOnTouch = () => {
-                if (!singleAudio.isConnected) {
-                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
-                  return;
-                }
-                if (isAudioAutoplayEnabled()) {
-                  singleAudio.muted = false;
-                  if (singleAudio.paused) singleAudio.play().catch(() => {});
-                }
-                if (!singleAudio.muted && !singleAudio.paused) {
-                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
-                }
-              };
-              unlockEvents.forEach(evt => {
-                document.addEventListener(evt, unmuteOnTouch, { passive: true, capture: true });
-              });
+              singleAudio.pause();
+              singleAudio.muted = false;
+              showAudioStartGate(true);
             });
           } else {
-
+            // === ВЕТКА ПК ===
+            singleAudio.preload = 'auto';
             singleAudio.setAttribute('playsinline', '');
-            const tryPlay = () => {
+            const tryPcPlay = () => {
               if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
               if (!singleAudio.paused && !singleAudio.muted) return;
               singleAudio.muted = false;
               singleAudio.play().catch(() => {
+                singleAudio.pause();
                 singleAudio.muted = false;
-                const gestureEvents = ['pointerdown', 'keydown', 'touchstart', 'click'];
-                const unmuteOnInteract = () => {
-                  if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
-                    gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
-                    return;
-                  }
-                  singleAudio.muted = false;
-                  singleAudio.play().then(() => {
-                    gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
-                  }).catch(() => {});
-                };
-                gestureEvents.forEach(evt => {
-                  document.addEventListener(evt, unmuteOnInteract, { passive: true });
-                });
+                showAudioStartGate(false);
               });
             };
-            tryPlay();
+            tryPcPlay();
             if (singleAudio.readyState < 3) {
-              singleAudio.addEventListener('loadeddata', tryPlay, { once: true });
-              singleAudio.addEventListener('canplay', tryPlay, { once: true });
+              singleAudio.addEventListener('loadeddata', tryPcPlay, { once: true });
+              singleAudio.addEventListener('canplay', tryPcPlay, { once: true });
             }
           }
         }
@@ -8997,8 +9075,11 @@
         const secureUrl = String(json?.secure_url || '').trim();
         if (!/^https:\/\//i.test(secureUrl)) throw new Error('Не получена ссылка');
         wrap.innerHTML = '';
-        const finalTitle = String(json?.original_filename ? `${json.original_filename}${json.format ? '.' + json.format : ''}` : cleanName).trim() || cleanName;
+               const finalTitle = String(json?.original_filename ? `${json.original_filename}${json.format ? '.' + json.format : ''}` : cleanName).trim() || cleanName;
         wrap.dataset.title = finalTitle;
+        const uploadedBytes = Number(json?.bytes || file.size || 0);
+        if (uploadedBytes > 0) wrap.dataset.bytes = String(uploadedBytes);
+
                 if (isAudio) {
           const titleDiv = document.createElement('div');
           titleDiv.className = 'tg-cloud-audio-title';
@@ -9059,9 +9140,8 @@
         }
       } catch (e) {}
     }
-
     window.__lastImgbbFailReason = '';
-    async function uploadDataUrlToImgbb(dataUrl, timeoutMs = 30000) {
+    async function uploadDataUrlToImgbb(dataUrl) {
       window.__lastImgbbFailReason = '';
       await ensureImgbbConfigReady();
       if (!imgbbUploadEnabled) { window.__lastImgbbFailReason = 'выкл. в панели'; return null; }
@@ -9071,50 +9151,56 @@
       const commaIdx = dataUrl.indexOf(',');
       if (commaIdx === -1) return null;
       const base64Body = dataUrl.slice(commaIdx + 1);
-      const ctrl = new AbortController();
-      const timerId = setTimeout(() => ctrl.abort(), timeoutMs);
-           try {
-        const mimeMatch = dataUrl.match(/^data:([^;]+);/i);
-        const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-        const ext = mimeType.includes('png') ? 'png' : (mimeType.includes('gif') ? 'gif' : (mimeType.includes('webp') ? 'webp' : 'jpg'));
-        const binStr = atob(base64Body);
-        const bytes = new Uint8Array(binStr.length);
-        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-        const imgBlob = new Blob([bytes], { type: mimeType });
 
-        const fd = new FormData();
-        fd.append('key', key);
-        fd.append('image', imgBlob, `image.${ext}`);
-        const imgbbHost = ['api', 'imgbb', 'com'].join('.');
-        const imgbbEndpoint = ['https:', '', imgbbHost, '1', 'upload'].join('/');
-        const res = await fetch(imgbbEndpoint, {
-          method: 'POST',
-          body: fd,
-          signal: ctrl.signal
-        });
-        clearTimeout(timerId);
-        if (!res.ok) {
-          let apiErrMsg = '';
-          try {
-            const errJson = await res.json();
-            apiErrMsg = errJson?.error?.message ? `: ${errJson.error.message}` : '';
-          } catch (e) {}
-          window.__lastImgbbFailReason = `HTTP ${res.status}${apiErrMsg}`;
-          return null;
-        }
+      const mimeMatch = dataUrl.match(/^data:([^;]+);/i);
+      const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+      const ext = mimeType.includes('png') ? 'png' : (mimeType.includes('gif') ? 'gif' : (mimeType.includes('webp') ? 'webp' : 'jpg'));
+      const binStr = atob(base64Body);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      const imgBlob = new Blob([bytes], { type: mimeType });
+      const adaptiveTimeoutMs = imgBlob.size > 1024 * 1024 ? 7000 : 3500;
+      const imgbbHost = ['api', 'imgbb', 'com'].join('.');
+      const imgbbEndpoint = ['https:', '', imgbbHost, '1', 'upload'].join('/');
 
-        const json = await res.json();
-        const url = json?.data?.url || json?.data?.display_url || '';
-        if (!/^https?:\/\//i.test(url)) {
-          window.__lastImgbbFailReason = 'нет URL в ответе';
-          return null;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const ctrl = new AbortController();
+        const timerId = setTimeout(() => ctrl.abort(), adaptiveTimeoutMs);
+        try {
+          const fd = new FormData();
+          fd.append('key', key);
+          fd.append('image', imgBlob, `image.${ext}`);
+          const res = await fetch(imgbbEndpoint, {
+            method: 'POST',
+            body: fd,
+            signal: ctrl.signal
+          });
+          clearTimeout(timerId);
+          if (!res.ok) {
+            let apiErrMsg = '';
+            try {
+              const errJson = await res.json();
+              apiErrMsg = errJson?.error?.message ? `: ${errJson.error.message}` : '';
+            } catch (e) {}
+            window.__lastImgbbFailReason = `HTTP ${res.status}${apiErrMsg}`;
+            if (res.status >= 400 && res.status < 500 && res.status !== 429) return null;
+            continue;
+          }
+          const json = await res.json();
+          const url = json?.data?.url || json?.data?.display_url || '';
+          if (!/^https?:\/\//i.test(url)) {
+            window.__lastImgbbFailReason = 'нет URL в ответе';
+            continue;
+          }
+          window.__lastImgbbFailReason = '';
+          return url;
+        } catch (e) {
+          clearTimeout(timerId);
+          window.__lastImgbbFailReason = (e && e.name === 'AbortError') ? `таймаут (${attempt}/3)` : `ошибка сети (${attempt}/3)`;
+          if (attempt < 3) await new Promise(r => setTimeout(r, 300));
         }
-        return url;
-      } catch (e) {
-        clearTimeout(timerId);
-        window.__lastImgbbFailReason = (e && e.name === 'AbortError') ? 'таймаут 30с' : 'ошибка сети';
-        return null;
       }
+      return null;
     }
 
     function scheduleImgbbUploadForElement(imgEl) {
@@ -9123,8 +9209,7 @@
       const rawSrc = imgEl.src;
       window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
       updatePublishState();
-      const task = uploadDataUrlToImgbb(rawSrc, 25000).then(cdnUrl => {
-
+        const task = uploadDataUrlToImgbb(rawSrc).then(cdnUrl => {
         pendingImgbbUploads.delete(imgEl);
         window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
         if (cdnUrl && imgEl.isConnected && imgEl.src === rawSrc) {
@@ -10293,7 +10378,7 @@
       }
 
       titleEl.textContent = 'Панель управления';
-      document.title = 'Панель управления — tgtype';
+      document.title = 'Панель управления';
       setStatus('Подключение к Live-статистике...');
 
       const startOfDay = new Date();
@@ -10409,7 +10494,6 @@
                 <div class="quota-track"><div class="quota-fill" id="quotaWritesFill"></div></div>
               </div>
             </div>
-
             <div class="quota-heavy-wrap">
               <div class="quota-heavy-head">
                 <span class="quota-heavy-summary" id="quotaHeavySummary">Самые тяжёлые статьи: расчёт...</span>
@@ -10418,6 +10502,33 @@
               <ul class="quota-heavy-list is-collapsed" id="quotaHeavyList"></ul>
             </div>
           </div>
+
+          <div class="quota-box" id="mediaQuotaBox">
+            <div class="quota-box-head">
+              <span class="quota-box-title">Облачные хранилища</span>
+              <div style="display:flex; align-items:center; gap:10px;">
+                <a href="https://cloudinary.com" target="_blank" class="quota-console-link" title="Открыть точную статистику кредитов в Cloudinary">Cloudinary ↗</a>
+                <a href="https://ibb.co" target="_blank" class="quota-console-link" title="Открыть профиль ImgBB">ImgBB ↗</a>
+              </div>
+            </div>
+            <div class="quota-bars-grid">
+              <div>
+                <div class="quota-item-top">
+                  <span class="quota-item-name">Cloudinary (Free 25 ГБ)</span>
+                  <span class="quota-item-val" id="quotaCloudText">0 МБ / 25 600 МБ (0 файлов)</span>
+                </div>
+                <div class="quota-track"><div class="quota-fill" id="quotaCloudFill"></div></div>
+              </div>
+                           <div>
+                <div class="quota-item-top">
+                  <span class="quota-item-name">ImgBB (Free • Безлимит)</span>
+                  <span class="quota-item-val" id="quotaImgbbText">0 фото (до 32 МБ / файл)</span>
+                </div>
+                <div class="quota-track"><div class="quota-fill" id="quotaImgbbFill" style="width:0%;"></div></div>
+              </div>
+            </div>
+          </div>
+
           <div class="online-box" id="onlineBox">
 
             <div class="online-box-head">
@@ -10744,13 +10855,32 @@
           </div>
           <div id="reportsContainer"></div>
         </div>
-
-        <div class="panel-section">
+               <div class="panel-section">
           <h4 class="panel-section-title" id="bansSectionTitle">Забаненные аккаунты и IP (0)</h4>
           <div id="bansContainer"></div>
         </div>
 
+        <div class="panel-section">
+          <div class="panel-section-head">
+            <h4 class="panel-section-title">Резервное копирование</h4>
+            <span id="backupFreshnessBadge" style="font-size:11.5px; font-weight:600; color:var(--muted);">Бэкап ещё не создавался</span>
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div style="font-size:12.5px; color:var(--muted); line-height:1.4; flex:1; min-width:220px;">
+              Выгружает полную резервную копию всех данных сайта (включая ключи облаков, жалобы, баны, визиты и логи) в один JSON-файл.
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+              <button type="button" id="exportSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Скачать бэкап (JSON)</button>
+              <button type="button" id="importSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Восстановить из файла</button>
+              <input type="file" id="importSiteBackupInput" accept=".json,application/json" style="display:none;">
+            </div>
+          </div>
+          <div id="backupStatusMsg" style="font-size:12px; color:var(--muted); margin-top:8px; min-height:16px;"></div>
+        </div>
+
       `;
+
             storyEl.after(wrap);
       wrap.querySelectorAll('.online-table-wrap, .users-dir-table-wrap').forEach(scrollBox => {
         let isDragging = false;
@@ -10834,8 +10964,12 @@
       const quotaReadsText = wrap.querySelector('#quotaReadsText');
       const quotaReadsFill = wrap.querySelector('#quotaReadsFill');
       const quotaWritesText = wrap.querySelector('#quotaWritesText');
-      const quotaWritesFill = wrap.querySelector('#quotaWritesFill');
+            const quotaWritesFill = wrap.querySelector('#quotaWritesFill');
+      const quotaCloudText = wrap.querySelector('#quotaCloudText');
+      const quotaCloudFill = wrap.querySelector('#quotaCloudFill');
+      const quotaImgbbText = wrap.querySelector('#quotaImgbbText');
       const quotaHeavySummary = wrap.querySelector('#quotaHeavySummary');
+
       const quotaHeavyList = wrap.querySelector('#quotaHeavyList');
       const toggleHeavyListBtn = wrap.querySelector('#toggleHeavyListBtn');
 
@@ -11528,9 +11662,426 @@
         URL.revokeObjectURL(url);
         showToast('Лог скачан');
       });
-
       const bansContainer = wrap.querySelector('#bansContainer');
       const bansSectionTitle = wrap.querySelector('#bansSectionTitle');
+      const exportSiteBackupBtn = wrap.querySelector('#exportSiteBackupBtn');
+      const importSiteBackupBtn = wrap.querySelector('#importSiteBackupBtn');
+            const importSiteBackupInput = wrap.querySelector('#importSiteBackupInput');
+      const backupStatusMsg = wrap.querySelector('#backupStatusMsg');
+      const backupFreshnessBadge = wrap.querySelector('#backupFreshnessBadge');
+      const LAST_BACKUP_AT_KEY = 'tgtype_last_backup_at';
+
+      const refreshBackupFreshnessUI = () => {
+        if (!backupFreshnessBadge) return;
+        const ts = Number(localStorage.getItem(LAST_BACKUP_AT_KEY) || 0);
+        if (!ts) {
+          backupFreshnessBadge.style.color = '#f5b014';
+          backupFreshnessBadge.textContent = 'Бэкап ещё не создавался';
+          return;
+        }
+        const now = Date.now();
+        const diffDays = Math.floor((now - ts) / 86400000);
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const hm = new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        backupFreshnessBadge.style.color = 'var(--muted)';
+        if (ts >= todayStart.getTime()) {
+          backupFreshnessBadge.innerHTML = `Последний бэкап: <span style="color:#28a745;">сегодня в ${hm}</span>`;
+        } else if (diffDays <= 6) {
+          backupFreshnessBadge.innerHTML = `Последний бэкап: <span style="color:#28a745;">${formatRuDate(ts)}</span>`;
+        } else {
+          backupFreshnessBadge.innerHTML = `Последний бэкап: <span style="color:#f5b014;">${diffDays} дн. назад</span>`;
+        }
+      };
+      refreshBackupFreshnessUI();
+
+      if (exportSiteBackupBtn) {
+
+        exportSiteBackupBtn.addEventListener('click', async () => {
+          if (!db || !currentUser || !isAdmin(currentUser)) return;
+          exportSiteBackupBtn.disabled = true;
+          importSiteBackupBtn.disabled = true;
+          backupStatusMsg.style.color = 'var(--muted)';
+          backupStatusMsg.textContent = 'Сбор используемого контента (статьи, чанки, пользователи, настройки)...';
+          try {
+                        const [articlesSnap, usersSnap, userPrivSnap, reportsSnap, banUsersSnap, banIpsSnap, banUasSnap, presenceSnap, logsSnap, globalSnap, secretsSnap] = await Promise.all([
+              db.collection('articles').get(),
+              db.collection('users').get(),
+              db.collection('user_private').get().catch(() => ({ docs: [] })),
+              db.collection('reports').get().catch(() => ({ docs: [] })),
+              db.collection('banned_users').get().catch(() => ({ docs: [] })),
+              db.collection('banned_ips').get().catch(() => ({ docs: [] })),
+              db.collection('banned_uas').get().catch(() => ({ docs: [] })),
+              db.collection('presence').get().catch(() => ({ docs: [] })),
+              db.collection('logs').get().catch(() => ({ docs: [] })),
+              db.collection('settings').doc('global').get().catch(() => null),
+              db.collection('settings').doc('secrets').get().catch(() => null)
+            ]);
+
+            const articlesBackup = {};
+            const mediaLinksSet = new Set();
+
+            await Promise.all(articlesSnap.docs.map(async doc => {
+              const rawData = doc.data() || {};
+              const fullStory = await hydrateChunkedStory(doc.id, rawData);
+              const cleanDoc = { ...rawData, story: fullStory, chunksCount: 0 };
+              articlesBackup[doc.id] = cleanDoc;
+
+              const tmpBox = document.createElement('div');
+              tmpBox.innerHTML = fullStory;
+              tmpBox.querySelectorAll('img[src]').forEach(im => {
+                const s = im.getAttribute('src') || '';
+                if (/^https?:\/\//i.test(s)) mediaLinksSet.add(s);
+              });
+              tmpBox.querySelectorAll('audio[src], video[src]').forEach(md => {
+                const s = md.getAttribute('src') || '';
+                if (/^https?:\/\//i.test(s)) mediaLinksSet.add(s);
+              });
+            }));
+
+            const snapToObj = snap => {
+              const out = {};
+              if (snap && snap.docs) snap.docs.forEach(d => { out[d.id] = d.data() || {}; });
+              return out;
+            };
+
+            const usersBackup = snapToObj(usersSnap);
+            const userPrivateBackup = snapToObj(userPrivSnap);
+            const reportsBackup = snapToObj(reportsSnap);
+            const presenceBackup = snapToObj(presenceSnap);
+            const logsBackup = snapToObj(logsSnap);
+            const bansBackup = {
+              users: snapToObj(banUsersSnap),
+              ips: snapToObj(banIpsSnap),
+              uas: snapToObj(banUasSnap)
+            };
+            const totalBansCount = Object.keys(bansBackup.users).length + Object.keys(bansBackup.ips).length + Object.keys(bansBackup.uas).length;
+
+            const backupPayload = {
+              app: 'tgtype',
+              exportedAt: Date.now(),
+              exportedDate: formatRuDate(Date.now()),
+              stats: {
+                articlesCount: Object.keys(articlesBackup).length,
+                usersCount: Object.keys(usersBackup).length,
+                reportsCount: Object.keys(reportsBackup).length,
+                bansCount: totalBansCount,
+                presenceCount: Object.keys(presenceBackup).length,
+                logsCount: Object.keys(logsBackup).length,
+                mediaLinksCount: mediaLinksSet.size
+              },
+              settings: {
+                global: (globalSnap && globalSnap.exists) ? (globalSnap.data() || {}) : {},
+                secrets: (secretsSnap && secretsSnap.exists) ? (secretsSnap.data() || {}) : {}
+              },
+              users: usersBackup,
+              user_private: userPrivateBackup,
+              reports: reportsBackup,
+              bans: bansBackup,
+              presence: presenceBackup,
+              logs: logsBackup,
+              articles: articlesBackup,
+              usedMediaUrls: Array.from(mediaLinksSet)
+            };
+
+            const jsonStr = JSON.stringify(backupPayload, null, 2);
+            const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+            const sizeLabel = blob.size >= 1024 * 1024
+              ? `${(blob.size / (1024 * 1024)).toFixed(1)}МБ`
+              : `${Math.max(1, Math.round(blob.size / 1024))}КБ`;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const dateTag = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `tgtype-backup-${dateTag}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+
+            const adminActor = getLoginName(currentUser);
+            const logTxt = `Скачан полный бэкап (${sizeLabel}) (статей: ${backupPayload.stats.articlesCount}, польз.: ${backupPayload.stats.usersCount}, жалоб: ${backupPayload.stats.reportsCount}, банов: ${totalBansCount}, логов: ${backupPayload.stats.logsCount})`;
+            writeSiteLog(adminActor ? `${adminActor}: ${logTxt}` : logTxt);
+                        // Параллельная сборка ZIP-архива актуальных файлов сайта
+            const buildSiteCodeZipBlob = async () => {
+              const crcTable = new Uint32Array(256);
+              for (let n = 0; n < 256; n++) {
+                let c = n;
+                for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+                crcTable[n] = c;
+              }
+              const crc32 = buf => {
+                let c = 0xffffffff;
+                for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+                return (c ^ 0xffffffff) >>> 0;
+              };
+              const siteFiles = ['index.html', '404.html', 'CNAME', 'firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'];
+              const entries = [];
+              const enc = new TextEncoder();
+              const nocache = Date.now();
+              await Promise.all(siteFiles.map(async fname => {
+                try {
+                  const r = await fetch(`/${fname}?_zip=${nocache}`, { cache: 'no-store' });
+                  if (!r.ok) return;
+                  const data = new Uint8Array(await r.arrayBuffer());
+                  if (!data.length) return;
+                  entries.push({ nameBytes: enc.encode(fname), data, crc: crc32(data) });
+                } catch (e) {}
+              }));
+              if (!entries.length) return null;
+
+              const parts = [];
+              const central = [];
+              let offset = 0;
+              const nowD = new Date();
+              const dosTime = ((nowD.getHours() & 0x1f) << 11) | ((nowD.getMinutes() & 0x3f) << 5) | ((nowD.getSeconds() >> 1) & 0x1f);
+              const dosDate = (((Math.max(1980, nowD.getFullYear()) - 1980) & 0x7f) << 9) | (((nowD.getMonth() + 1) & 0xf) << 5) | (nowD.getDate() & 0x1f);
+
+              for (const ent of entries) {
+                const lh = new Uint8Array(30 + ent.nameBytes.length);
+                const lv = new DataView(lh.buffer);
+                lv.setUint32(0, 0x04034b50, true);
+                lv.setUint16(4, 20, true);
+                lv.setUint16(8, 0, true);
+                lv.setUint16(10, dosTime, true);
+                lv.setUint16(12, dosDate, true);
+                lv.setUint32(14, ent.crc, true);
+                lv.setUint32(18, ent.data.length, true);
+                lv.setUint32(22, ent.data.length, true);
+                lv.setUint16(26, ent.nameBytes.length, true);
+                lh.set(ent.nameBytes, 30);
+                parts.push(lh, ent.data);
+
+                const ch = new Uint8Array(46 + ent.nameBytes.length);
+                const cv = new DataView(ch.buffer);
+                cv.setUint32(0, 0x02014b50, true);
+                cv.setUint16(4, 20, true);
+                cv.setUint16(6, 20, true);
+                cv.setUint16(12, dosTime, true);
+                cv.setUint16(14, dosDate, true);
+                cv.setUint32(16, ent.crc, true);
+                cv.setUint32(20, ent.data.length, true);
+                cv.setUint32(24, ent.data.length, true);
+                cv.setUint16(28, ent.nameBytes.length, true);
+                cv.setUint32(42, offset, true);
+                ch.set(ent.nameBytes, 46);
+                central.push(ch);
+                offset += lh.length + ent.data.length;
+              }
+              const cdSize = central.reduce((s, b) => s + b.length, 0);
+              const eocd = new Uint8Array(22);
+              const ev = new DataView(eocd.buffer);
+              ev.setUint32(0, 0x06054b50, true);
+              ev.setUint16(8, entries.length, true);
+              ev.setUint16(10, entries.length, true);
+              ev.setUint32(12, cdSize, true);
+              ev.setUint32(16, offset, true);
+              return new Blob([...parts, ...central, eocd], { type: 'application/zip' });
+            };
+
+            const zipBlob = await buildSiteCodeZipBlob().catch(() => null);
+            let zipNote = '';
+            if (zipBlob) {
+              const zipUrl = URL.createObjectURL(zipBlob);
+              const za = document.createElement('a');
+              za.href = zipUrl;
+              za.download = `tgtype-site-${dateTag}.zip`;
+              document.body.appendChild(za);
+              za.click();
+              za.remove();
+              URL.revokeObjectURL(zipUrl);
+              const zipKb = Math.max(1, Math.round(zipBlob.size / 1024));
+              zipNote = ` + ZIP сайта (${zipKb}КБ)`;
+            }
+            localStorage.setItem(LAST_BACKUP_AT_KEY, String(Date.now()));
+            refreshBackupFreshnessUI();
+            backupStatusMsg.style.color = '#28a745';
+            backupStatusMsg.textContent = `Готово (${sizeLabel}${zipNote}): ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} польз., ${backupPayload.stats.reportsCount} жалоб, ${totalBansCount} банов, ${backupPayload.stats.logsCount} логов.`;
+            showToast(zipBlob ? 'Скачаны JSON-база и ZIP сайта' : 'Полный бэкап скачан');
+          } catch (err) {
+            backupStatusMsg.style.color = '#d9534f';
+            backupStatusMsg.textContent = 'Ошибка создания бэкапа: ' + err.message;
+          } finally {
+            exportSiteBackupBtn.disabled = false;
+            importSiteBackupBtn.disabled = false;
+          }
+        });
+      }
+
+      if (importSiteBackupBtn && importSiteBackupInput) {
+        importSiteBackupBtn.addEventListener('click', () => {
+          if (!db || !currentUser || !isAdmin(currentUser)) return;
+          importSiteBackupInput.value = '';
+          importSiteBackupInput.click();
+        });
+
+        importSiteBackupInput.addEventListener('change', async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          try {
+            const rawText = await file.text();
+            const parsed = JSON.parse(rawText);
+            if (!parsed || parsed.app !== 'tgtype' || typeof parsed.articles !== 'object') {
+              backupStatusMsg.style.color = '#d9534f';
+              backupStatusMsg.textContent = 'Неверный формат файла: выберите JSON-бэкап, созданный на tgtype.';
+              return;
+            }
+
+            const artEntries = Object.entries(parsed.articles || {});
+            const usrEntries = Object.entries(parsed.users || {});
+            const privEntries = Object.entries(parsed.user_private || {});
+            const repEntries = Object.entries(parsed.reports || {});
+            const presEntries = Object.entries(parsed.presence || {});
+            const logEntries = Object.entries(parsed.logs || {});
+            const banUsersEntries = Object.entries(parsed.bans?.users || {});
+            const banIpsEntries = Object.entries(parsed.bans?.ips || {});
+            const banUasEntries = Object.entries(parsed.bans?.uas || {});
+            const totalBansRestore = banUsersEntries.length + banIpsEntries.length + banUasEntries.length;
+
+            const ok = await openSiteConfirmModal(
+              'Восстановить из бэкапа',
+              `Загрузить в базу <b>${artEntries.length}</b> статей, <b>${usrEntries.length}</b> пользователей, <b>${repEntries.length}</b> жалоб, <b>${totalBansRestore}</b> банов, настройки и логи из файла от <b>${escapeHtml(parsed.exportedDate || '—')}</b>?`,
+              'Восстановить'
+            );
+            if (!ok) return;
+                        exportSiteBackupBtn.disabled = true;
+            importSiteBackupBtn.disabled = true;
+            backupStatusMsg.style.color = 'var(--muted)';
+            backupStatusMsg.textContent = 'Проверка существующих записей в базе...';
+
+            const existingArtsSet = new Set(liveState.articleDocs.map(a => a.id));
+            const existingUsersSet = new Set(liveState.userDocs.map(u => u.uid).filter(Boolean));
+            const existingRepsSet = new Set(liveState.reports.map(r => r.docId));
+            const existingLogsSet = new Set(liveState.logs.map(l => l.docId));
+            const existingBansSet = new Set([
+              ...liveState.bannedUsers.map(b => 'u:' + b.docId),
+              ...liveState.bannedIps.map(b => 'i:' + b.docId),
+              ...liveState.bannedUas.map(b => 'a:' + b.docId)
+            ]);
+
+            let addedArts = 0;
+            let addedUsers = 0;
+            let addedReps = 0;
+            let addedBans = 0;
+            let addedLogs = 0;
+
+            const totalTasks =
+              usrEntries.length + privEntries.length + repEntries.length +
+              banUsersEntries.length + banIpsEntries.length + banUasEntries.length +
+              presEntries.length + logEntries.length + artEntries.length + 2;
+            let doneTasks = 0;
+            const updateRestoreProgress = () => {
+              const pct = Math.min(100, Math.round((doneTasks / Math.max(1, totalTasks)) * 100));
+              backupStatusMsg.textContent = `Восстановление базы: ${pct}% (${doneTasks} / ${totalTasks})...`;
+            };
+            updateRestoreProgress();
+
+            const runInPool = async (items, workerFn, concurrency = 25) => {
+              let idx = 0;
+              const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+                while (idx < items.length) {
+                  const cur = items[idx++];
+                  await workerFn(cur);
+                  doneTasks++;
+                  if (doneTasks % 10 === 0 || doneTasks === totalTasks) updateRestoreProgress();
+                }
+              });
+              await Promise.all(workers);
+            };
+
+            if (parsed.settings && parsed.settings.global && Object.keys(parsed.settings.global).length > 0) {
+              await db.collection('settings').doc('global').set(parsed.settings.global, { merge: true }).catch(() => {});
+            }
+            doneTasks++;
+            if (parsed.settings && parsed.settings.secrets && Object.keys(parsed.settings.secrets).length > 0) {
+              await db.collection('settings').doc('secrets').set(parsed.settings.secrets, { merge: true }).catch(() => {});
+            }
+            doneTasks++;
+            updateRestoreProgress();
+
+            const restoreMapFast = (colName, entries, onItem = null) => runInPool(entries, async ([docId, docData]) => {
+              if (docId && docData) {
+                if (onItem) onItem(docId);
+                await db.collection(colName).doc(docId).set(docData, { merge: true }).catch(() => {});
+              }
+            });
+
+            await restoreMapFast('users', usrEntries, id => { if (!existingUsersSet.has(id)) addedUsers++; });
+            await restoreMapFast('user_private', privEntries);
+            await restoreMapFast('reports', repEntries, id => { if (!existingRepsSet.has(id)) addedReps++; });
+            await restoreMapFast('banned_users', banUsersEntries, id => { if (!existingBansSet.has('u:' + id)) addedBans++; });
+            await restoreMapFast('banned_ips', banIpsEntries, id => { if (!existingBansSet.has('i:' + id)) addedBans++; });
+            await restoreMapFast('banned_uas', banUasEntries, id => { if (!existingBansSet.has('a:' + id)) addedBans++; });
+            await restoreMapFast('presence', presEntries);
+            await restoreMapFast('logs', logEntries, id => { if (!existingLogsSet.has(id)) addedLogs++; });
+
+            const enc = new TextEncoder();
+            await runInPool(artEntries, async ([slug, artData]) => {
+              if (!slug || !artData) return;
+              if (!existingArtsSet.has(slug)) addedArts++;
+              const fullStoryStr = String(artData.story || '');
+              const chunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
+              const isChunked = chunks.length > 1;
+              const docPayload = {
+                ...artData,
+                story: isChunked ? '' : fullStoryStr,
+                chunksCount: isChunked ? chunks.length : 0
+              };
+
+              const artRef = db.collection('articles').doc(slug);
+              await artRef.set(docPayload, { merge: true }).catch(() => {});
+
+              const oldChunks = await artRef.collection('chunks').get().catch(() => null);
+              if (oldChunks && !oldChunks.empty) {
+                await Promise.all(oldChunks.docs.map(d => d.ref.delete().catch(() => {})));
+              }
+              if (isChunked) {
+                for (let i = 0; i < chunks.length; i++) {
+                  await artRef.collection('chunks').doc(String(i)).set({ idx: i, part: chunks[i] }).catch(() => {});
+                }
+              }
+
+              const approxBytes = enc.encode(String(artData.title || '') + fullStoryStr).length + 256;
+              const imgCnt = (fullStoryStr.match(/<img\b/gi) || []).length;
+              await db.collection('articles_meta').doc(slug).set({
+                title: artData.title || slug,
+                ownerUid: artData.ownerUid || '',
+                ownerLogin: artData.ownerLogin || '',
+                createdAt: artData.createdAt || artData.updatedAt || Date.now(),
+                updatedAt: artData.updatedAt || Date.now(),
+                isPrivate: Boolean(artData.isPrivate),
+                views: Number(artData.views) || 0,
+                ip: artData.ip || '',
+                countryCode: artData.countryCode || '',
+                userAgent: artData.userAgent || '',
+                bytesSize: approxBytes,
+                imgCount: imgCnt
+              }, { merge: true }).catch(() => {});
+            }, 10);
+
+            const totalAddedAny = addedArts + addedUsers + addedReps + addedBans + addedLogs;
+            const summaryDetails = `статей: +${addedArts}, польз.: +${addedUsers}, жалоб: +${addedReps}, банов: +${addedBans}, логов: +${addedLogs}`;
+            const adminActor = getLoginName(currentUser);
+            const restoreLog = totalAddedAny > 0
+              ? `Восстановлен бэкап (добавлено — ${summaryDetails})`
+              : `Восстановлен бэкап (новых записей не добавлено, все данные актуальны)`;
+            writeSiteLog(adminActor ? `${adminActor}: ${restoreLog}` : restoreLog);
+            backupStatusMsg.style.color = '#28a745';
+            backupStatusMsg.textContent = totalAddedAny > 0
+              ? `Готово! Добавлено новых записей — ${summaryDetails}.`
+              : `Готово! Новых записей не добавлено (все ${artEntries.length} статей и ${usrEntries.length} польз. уже были в базе).`;
+            showToast(totalAddedAny > 0 ? `Добавлено новых: ${totalAddedAny}` : 'Новых записей не найдено');
+
+          } catch (err) {
+            backupStatusMsg.style.color = '#d9534f';
+            backupStatusMsg.textContent = 'Ошибка восстановления: ' + err.message;
+          } finally {
+            exportSiteBackupBtn.disabled = false;
+            importSiteBackupBtn.disabled = false;
+          }
+        });
+      }
+
       const snowToggle = wrap.querySelector('#toggleSnowFeature');
       const maintToggle = wrap.querySelector('#toggleMaintenanceMode');
       const disableRegToggle = wrap.querySelector('#toggleDisableReg');
@@ -11892,8 +12443,30 @@
         const estWritesToday = (liveState.presenceDocs.length * 6) + todayViewsCount + todayLogsCount + todayArticlesCount;
         quotaReadsText.textContent = `~${estReadsToday.toLocaleString('ru-RU')} / 50 000`;
         applyBarLevel(quotaReadsFill, (estReadsToday / 50000) * 100);
-        quotaWritesText.textContent = `~${estWritesToday.toLocaleString('ru-RU')} / 20 000`;
+                quotaWritesText.textContent = `~${estWritesToday.toLocaleString('ru-RU')} / 20 000`;
         applyBarLevel(quotaWritesFill, (estWritesToday / 20000) * 100);
+
+        let totalCloudBytes = 0;
+        let totalCloudFiles = 0;
+        let totalImgbbPhotos = 0;
+        liveState.articleDocs.forEach(a => {
+          totalCloudBytes += Number(a.cloudBytes || 0);
+          totalCloudFiles += Number(a.cloudCount || 0);
+          totalImgbbPhotos += Number(a.imgbbCount || 0);
+        });
+        const cloudMb = totalCloudBytes / (1024 * 1024);
+        const cloudLimitMb = 25 * 1024;
+        const cloudPct = (cloudMb / cloudLimitMb) * 100;
+                if (quotaCloudText && quotaCloudFill) {
+          const fMod10 = totalCloudFiles % 10;
+          const fMod100 = totalCloudFiles % 100;
+          const fileWord = (fMod100 >= 11 && fMod100 <= 14) ? 'файлов' : (fMod10 === 1 ? 'файл' : (fMod10 >= 2 && fMod10 <= 4 ? 'файла' : 'файлов'));
+          quotaCloudText.textContent = `${totalCloudFiles} ${fileWord} • ${cloudMb.toFixed(1)} МБ / 25 600 МБ (${cloudPct.toFixed(1)}%)`;
+          applyBarLevel(quotaCloudFill, cloudPct);
+        }
+        if (quotaImgbbText) {
+          quotaImgbbText.textContent = `${totalImgbbPhotos} фото (до 32 МБ / файл)`;
+        }
 
         rankedArticles.sort((a, b) => b.bytes - a.bytes);
         const topHeavy = rankedArticles.slice(0, 15);
@@ -12612,10 +13185,21 @@
           }
           return true;
         });
+        const totalLogsNum = allSortedLogs.length;
+        const logCountColor = totalLogsNum >= 2500 ? '#d9534f' : (totalLogsNum >= 1000 ? '#f5b014' : '');
+        const logCountTitle = totalLogsNum >= 1000 ? ' title="Накопилось много записей — рекомендуется скачать и очистить"' : '';
+        const formatLogNumHtml = num => logCountColor
+          ? `<span style="color:${logCountColor};"${logCountTitle}>${num}</span>`
+          : String(num);
 
-        logsSectionTitle.textContent = allSortedLogs.length > 0
-          ? (sortedLogs.length !== allSortedLogs.length ? `Журнал событий (${sortedLogs.length} из ${allSortedLogs.length})` : `Журнал событий (${allSortedLogs.length})`)
-          : 'Журнал событий';
+        if (totalLogsNum > 0) {
+          logsSectionTitle.innerHTML = sortedLogs.length !== totalLogsNum
+            ? `Журнал событий (${sortedLogs.length} из ${formatLogNumHtml(totalLogsNum)})`
+            : `Журнал событий (${formatLogNumHtml(totalLogsNum)})`;
+        } else {
+          logsSectionTitle.textContent = 'Журнал событий';
+        }
+
         downloadLogsBtn.style.display = allSortedLogs.length > 0 ? 'inline-block' : 'none';
         clearLogsBtn.style.display = allSortedLogs.length > 0 ? 'inline-block' : 'none';
         if (sortedLogs.length === 0) {
@@ -14637,7 +15221,15 @@ const titleText = titleEl.innerText.trim();
         const allSavedImgs = Array.from(tmpLogBox.querySelectorAll('img')).map(im => im.getAttribute('src') || '');
         const imgbbImgsCount = allSavedImgs.filter(s => /^https?:\/\/[^/]*ibb\.co\//i.test(s)).length;
         const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
-        const cloudMediaCount = tmpLogBox.querySelectorAll('.tg-cloud-media audio[src], .tg-cloud-media video[src]').length;
+                const cloudMediaEls = Array.from(tmpLogBox.querySelectorAll('.tg-cloud-media')).filter(el => el.querySelector('audio[src], video[src]'));
+        const cloudMediaCount = cloudMediaEls.length;
+        const cloudMediaBytes = cloudMediaEls.reduce((acc, el) => acc + (Number(el.dataset?.bytes) || 0), 0);
+        db.collection('articles_meta').doc(targetSlug).set({
+          imgbbCount: imgbbImgsCount,
+          cloudCount: cloudMediaCount,
+          cloudBytes: cloudMediaBytes
+        }, { merge: true }).catch(() => {});
+
         let imgTargetTag = '';
         if (imgbbImgsCount > 0 && dbImgsCount > 0) {
           imgTargetTag = ` • фото: ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})`;
