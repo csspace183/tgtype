@@ -1586,11 +1586,25 @@
       padding: 13px 16px;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
     }
+        .tg-cloud-audio-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
     #story .tg-cloud-media.is-audio .tg-cloud-audio-title {
       color: #f0f4f8;
       font-size: 13.5px;
-      margin-bottom: 10px;
+      margin-bottom: 0;
+      padding-right: 0;
+      min-width: 0;
+      flex: 1;
     }
+    #story[contenteditable="true"] .tg-cloud-audio-head {
+      padding-right: 28px;
+    }
+
     #story .tg-cloud-media audio {
       display: none !important;
     }
@@ -8030,24 +8044,50 @@
     function isAudioAutoplayEnabled() {
       return localStorage.getItem(AUDIO_AUTOPLAY_KEY) !== '0';
     }
-    function syncAllAudioAutoButtons() {
+       function syncAllAudioAutoButtons() {
       const enabled = isAudioAutoplayEnabled();
       storyEl.querySelectorAll('.tg-ap-auto-btn').forEach(btn => {
         btn.classList.toggle('is-off', !enabled);
-        btn.textContent = enabled ? 'Авто: Вкл' : 'Авто: Выкл';
+        btn.textContent = enabled ? 'Автовоспроизведение: Вкл' : 'Автовоспроизведение: Выкл';
         btn.title = enabled
           ? 'Автовоспроизведение при открытии страницы включено (нажмите, чтобы отключить)'
           : 'Автовоспроизведение отключено (нажмите, чтобы включить)';
       });
     }
-    let autoplayedForCurrentSlug = '';
+    let autoplayedAudioEl = null;
 
     function initCustomAudioPlayers() {
       const audioCards = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio')).filter(c => c.querySelector('audio'));
       audioCards.forEach(card => {
         const audio = card.querySelector('audio');
         if (!audio) return;
-        card.querySelectorAll('.tg-ap-controls').forEach(old => old.remove());
+        card.querySelectorAll('.tg-ap-controls, .tg-ap-auto-btn').forEach(old => old.remove());
+
+        const titleElInCard = card.querySelector('.tg-cloud-audio-title');
+        let headRow = card.querySelector('.tg-cloud-audio-head');
+        if (!headRow) {
+          headRow = document.createElement('div');
+          headRow.className = 'tg-cloud-audio-head';
+          if (titleElInCard) {
+            titleElInCard.replaceWith(headRow);
+            headRow.appendChild(titleElInCard);
+          } else {
+            card.prepend(headRow);
+          }
+        }
+
+        const autoBtn = document.createElement('button');
+        autoBtn.type = 'button';
+        autoBtn.className = 'tg-ap-auto-btn';
+        autoBtn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          const nextState = !isAudioAutoplayEnabled();
+          localStorage.setItem(AUDIO_AUTOPLAY_KEY, nextState ? '1' : '0');
+          syncAllAudioAutoButtons();
+          showToast(nextState ? 'Автовоспроизведение включено' : 'Автовоспроизведение отключено');
+        });
+        headRow.appendChild(autoBtn);
 
         const ui = document.createElement('div');
         ui.className = 'tg-ap-controls';
@@ -8059,7 +8099,6 @@
             <button type="button" class="tg-ap-mute-btn" title="Звук">${AP_VOL_ON_SVG}</button>
             <input type="range" class="tg-ap-range tg-ap-vol" min="0" max="1" step="0.02" value="1">
           </div>
-          <button type="button" class="tg-ap-auto-btn"></button>
         `;
 
         const playBtn = ui.querySelector('.tg-ap-play-btn');
@@ -8067,15 +8106,6 @@
         const seekEl = ui.querySelector('.tg-ap-seek');
         const muteBtn = ui.querySelector('.tg-ap-mute-btn');
         const volEl = ui.querySelector('.tg-ap-vol');
-        const autoBtn = ui.querySelector('.tg-ap-auto-btn');
-        autoBtn.addEventListener('click', e => {
-          e.preventDefault();
-          e.stopPropagation();
-          const nextState = !isAudioAutoplayEnabled();
-          localStorage.setItem(AUDIO_AUTOPLAY_KEY, nextState ? '1' : '0');
-          syncAllAudioAutoButtons();
-          showToast(nextState ? 'Автопроигрывание включено' : 'Автопроигрывание отключено');
-        });
 
         const savedVol = Number(localStorage.getItem('tgtype_audio_vol'));
         if (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) {
@@ -8156,14 +8186,12 @@
       });
 
       syncAllAudioAutoButtons();
-
-      const slugKey = currentSlug || '__draft__';
-      if (isViewMode && audioCards.length === 1 && isAudioAutoplayEnabled() && autoplayedForCurrentSlug !== slugKey) {
+      if (isViewMode && audioCards.length === 1 && isAudioAutoplayEnabled()) {
         const singleAudio = audioCards[0].querySelector('audio');
-        if (singleAudio && singleAudio.src) {
-          autoplayedForCurrentSlug = slugKey;
+        if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
+          autoplayedAudioEl = singleAudio;
           const tryPlay = () => {
-            if (!isAudioAutoplayEnabled() || !singleAudio.paused) return;
+            if (!isAudioAutoplayEnabled() || !singleAudio.paused || !singleAudio.isConnected) return;
             singleAudio.play().catch(() => {
               const resumeOnFirstInteract = () => {
                 if (isAudioAutoplayEnabled() && singleAudio.paused && singleAudio.isConnected) {
@@ -8178,6 +8206,7 @@
           else singleAudio.addEventListener('canplay', tryPlay, { once: true });
         }
       }
+
     }
 
     const audioObserver = new MutationObserver(() => {
