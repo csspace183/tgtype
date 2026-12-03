@@ -8120,11 +8120,14 @@
         const seekEl = ui.querySelector('.tg-ap-seek');
         const muteBtn = ui.querySelector('.tg-ap-mute-btn');
         const volEl = ui.querySelector('.tg-ap-vol');
-
-        const savedVol = Number(localStorage.getItem('tgtype_audio_vol'));
+        const rawSavedVol = localStorage.getItem('tgtype_audio_vol');
+        const savedVol = rawSavedVol !== null ? Number(rawSavedVol) : 1;
         if (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) {
           audio.volume = savedVol;
           volEl.value = String(savedVol);
+        } else {
+          audio.volume = 1;
+          volEl.value = '1';
         }
         paintRangeFill(seekEl, 0);
         paintRangeFill(volEl, audio.volume * 100);
@@ -8205,15 +8208,27 @@
         const singleAudio = audioCards[0].querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
-          const tryPlay = () => {
+                   const tryPlay = () => {
             if (!isAudioAutoplayEnabled() || !singleAudio.paused || !singleAudio.isConnected) return;
             singleAudio.play().catch(() => {
               singleAudio.muted = true;
+              muteBtn.innerHTML = AP_VOL_OFF_SVG;
+              paintRangeFill(volEl, 0);
+              const unmuteBadge = document.createElement('button');
+              unmuteBadge.type = 'button';
+              unmuteBadge.className = 'tg-ap-auto-btn';
+              unmuteBadge.textContent = '🔇 Включить звук';
+              unmuteBadge.style.marginLeft = 'auto';
+              headRow.appendChild(unmuteBadge);
+
               singleAudio.play().catch(() => {});
               const unmuteOnInteract = () => {
+                unmuteBadge.remove();
                 if (!singleAudio.isConnected) return;
                 if (isAudioAutoplayEnabled()) {
                   singleAudio.muted = false;
+                  muteBtn.innerHTML = singleAudio.volume === 0 ? AP_VOL_OFF_SVG : AP_VOL_ON_SVG;
+                  paintRangeFill(volEl, singleAudio.volume * 100);
                   if (singleAudio.paused) singleAudio.play().catch(() => {});
                 }
               };
@@ -8222,6 +8237,7 @@
               });
             });
           };
+
           tryPlay();
           if (singleAudio.readyState < 2) {
             singleAudio.addEventListener('canplay', tryPlay, { once: true });
