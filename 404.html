@@ -8631,76 +8631,54 @@
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 
           if (isMobileDevice) {
-            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-1 ===
+            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-2 (Web Audio API маршрутизация + мгновенный старт без ожидания тапов) ===
             singleAudio.preload = 'auto';
             singleAudio.playsInline = true;
             singleAudio.setAttribute('playsinline', '');
+            singleAudio.crossOrigin = 'anonymous';
             singleAudio.muted = false;
+            try {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (AudioCtx && !singleAudio.__waConnected) {
+                const ctx = new AudioCtx();
+                const srcNode = ctx.createMediaElementSource(singleAudio);
+                srcNode.connect(ctx.destination);
+                singleAudio.__waConnected = true;
+                if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+              }
+            } catch (e) {}
             singleAudio.play().catch(() => {
-              singleAudio.muted = true;
-              singleAudio.play().catch(() => {});
-              const mobEvents = ['touchstart', 'touchend', 'pointerdown', 'click'];
-              const unlockMobileAudio = () => {
-                if (!singleAudio.isConnected) {
-                  mobEvents.forEach(ev => document.removeEventListener(ev, unlockMobileAudio, true));
-                  return;
-                }
-                if (isAudioAutoplayEnabled()) {
-                  singleAudio.muted = false;
-                  if (singleAudio.paused) {
-                    singleAudio.play().catch(() => {});
-                  }
-                }
-                if (!singleAudio.muted && !singleAudio.paused) {
-                  mobEvents.forEach(ev => document.removeEventListener(ev, unlockMobileAudio, true));
-                }
-              };
-              mobEvents.forEach(ev => {
-                document.addEventListener(ev, unlockMobileAudio, { passive: true, capture: true });
-              });
+              singleAudio.pause();
+              singleAudio.muted = false;
             });
           } else {
-            // === ВЕТКА ПК: Вариант ПК-1 ===
+            // === ВЕТКА ПК: Вариант ПК-2 (тихий прогрев буфера AudioContext -> прямой play без ожидания клика) ===
             singleAudio.preload = 'auto';
             singleAudio.muted = false;
+            try {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              if (AudioCtx) {
+                const ctx = new AudioCtx();
+                const buf = ctx.createBuffer(1, 1, 22050);
+                const osc = ctx.createBufferSource();
+                osc.buffer = buf;
+                osc.connect(ctx.destination);
+                osc.start(0);
+                if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+              }
+            } catch (e) {}
             singleAudio.play().catch(() => {
               singleAudio.muted = true;
               singleAudio.play().then(() => {
                 setTimeout(() => {
                   if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) return;
-                  try {
-                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                    if (AudioCtx) {
-                      const ctx = new AudioCtx();
-                      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-                    }
-                  } catch (e) {}
                   singleAudio.muted = false;
                   if (singleAudio.paused) {
-                    singleAudio.play().catch(() => {
-                      singleAudio.muted = true;
-                      singleAudio.play().catch(() => {});
-                    });
+                    singleAudio.pause();
                   }
-                }, 90);
-              }).catch(() => {});
-
-              const pcEvents = ['pointerdown', 'mousedown', 'keydown', 'click'];
-              const unlockPcAudio = () => {
-                if (!singleAudio.isConnected) {
-                  pcEvents.forEach(ev => document.removeEventListener(ev, unlockPcAudio, true));
-                  return;
-                }
-                if (isAudioAutoplayEnabled()) {
-                  singleAudio.muted = false;
-                  if (singleAudio.paused) singleAudio.play().catch(() => {});
-                }
-                if (!singleAudio.muted && !singleAudio.paused) {
-                  pcEvents.forEach(ev => document.removeEventListener(ev, unlockPcAudio, true));
-                }
-              };
-              pcEvents.forEach(ev => {
-                document.addEventListener(ev, unlockPcAudio, { passive: true, capture: true });
+                }, 120);
+              }).catch(() => {
+                singleAudio.muted = false;
               });
             });
           }
