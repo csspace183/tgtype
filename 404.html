@@ -10859,16 +10859,15 @@
           <h4 class="panel-section-title" id="bansSectionTitle">Забаненные аккаунты и IP (0)</h4>
           <div id="bansContainer"></div>
         </div>
-
-        <div class="panel-section">
           <div class="panel-section-head">
             <h4 class="panel-section-title">Резервное копирование</h4>
-            <span style="font-size:11px; color:var(--muted);">Статьи, пользователи, настройки и реестр медиа</span>
+            <span style="font-size:11px; color:var(--muted);">Полный слепок базы (статьи, юзеры, жалобы, баны, настройки, логи)</span>
           </div>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
             <div style="font-size:12.5px; color:var(--muted); line-height:1.4; flex:1; min-width:220px;">
-              Выгружает только используемый контент сайта (без временных сессий и логов) в один JSON-файл для переноса или восстановления.
+              Выгружает полную резервную копию всех данных сайта (включая ключи облаков, жалобы, баны, визиты и логи) в один JSON-файл.
             </div>
+
             <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
               <button type="button" id="exportSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#28a745; color:#28a745;">Скачать бэкап (JSON)</button>
               <button type="button" id="importSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Восстановить из файла</button>
@@ -11676,10 +11675,18 @@
           backupStatusMsg.style.color = 'var(--muted)';
           backupStatusMsg.textContent = 'Сбор используемого контента (статьи, чанки, пользователи, настройки)...';
           try {
-            const [articlesSnap, usersSnap, globalSnap] = await Promise.all([
+                        const [articlesSnap, usersSnap, userPrivSnap, reportsSnap, banUsersSnap, banIpsSnap, banUasSnap, presenceSnap, logsSnap, globalSnap, secretsSnap] = await Promise.all([
               db.collection('articles').get(),
               db.collection('users').get(),
-              db.collection('settings').doc('global').get().catch(() => null)
+              db.collection('user_private').get().catch(() => ({ docs: [] })),
+              db.collection('reports').get().catch(() => ({ docs: [] })),
+              db.collection('banned_users').get().catch(() => ({ docs: [] })),
+              db.collection('banned_ips').get().catch(() => ({ docs: [] })),
+              db.collection('banned_uas').get().catch(() => ({ docs: [] })),
+              db.collection('presence').get().catch(() => ({ docs: [] })),
+              db.collection('logs').get().catch(() => ({ docs: [] })),
+              db.collection('settings').doc('global').get().catch(() => null),
+              db.collection('settings').doc('secrets').get().catch(() => null)
             ]);
 
             const articlesBackup = {};
@@ -11703,10 +11710,23 @@
               });
             }));
 
-            const usersBackup = {};
-            usersSnap.docs.forEach(d => {
-              usersBackup[d.id] = d.data() || {};
-            });
+            const snapToObj = snap => {
+              const out = {};
+              if (snap && snap.docs) snap.docs.forEach(d => { out[d.id] = d.data() || {}; });
+              return out;
+            };
+
+            const usersBackup = snapToObj(usersSnap);
+            const userPrivateBackup = snapToObj(userPrivSnap);
+            const reportsBackup = snapToObj(reportsSnap);
+            const presenceBackup = snapToObj(presenceSnap);
+            const logsBackup = snapToObj(logsSnap);
+            const bansBackup = {
+              users: snapToObj(banUsersSnap),
+              ips: snapToObj(banIpsSnap),
+              uas: snapToObj(banUasSnap)
+            };
+            const totalBansCount = Object.keys(bansBackup.users).length + Object.keys(bansBackup.ips).length + Object.keys(bansBackup.uas).length;
 
             const backupPayload = {
               app: 'tgtype',
@@ -11715,15 +11735,26 @@
               stats: {
                 articlesCount: Object.keys(articlesBackup).length,
                 usersCount: Object.keys(usersBackup).length,
+                reportsCount: Object.keys(reportsBackup).length,
+                bansCount: totalBansCount,
+                presenceCount: Object.keys(presenceBackup).length,
+                logsCount: Object.keys(logsBackup).length,
                 mediaLinksCount: mediaLinksSet.size
               },
               settings: {
-                global: (globalSnap && globalSnap.exists) ? (globalSnap.data() || {}) : {}
+                global: (globalSnap && globalSnap.exists) ? (globalSnap.data() || {}) : {},
+                secrets: (secretsSnap && secretsSnap.exists) ? (secretsSnap.data() || {}) : {}
               },
               users: usersBackup,
+              user_private: userPrivateBackup,
+              reports: reportsBackup,
+              bans: bansBackup,
+              presence: presenceBackup,
+              logs: logsBackup,
               articles: articlesBackup,
               usedMediaUrls: Array.from(mediaLinksSet)
             };
+
             const jsonStr = JSON.stringify(backupPayload, null, 2);
             const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
             const sizeLabel = blob.size >= 1024 * 1024
@@ -11738,12 +11769,13 @@
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
+
             const adminActor = getLoginName(currentUser);
-            const logTxt = `Скачан резервный бэкап (${sizeLabel}) (статей: ${backupPayload.stats.articlesCount}, пользователей: ${backupPayload.stats.usersCount}, медиа-ссылок: ${backupPayload.stats.mediaLinksCount})`;
+            const logTxt = `Скачан полный бэкап (${sizeLabel}) (статей: ${backupPayload.stats.articlesCount}, польз.: ${backupPayload.stats.usersCount}, жалоб: ${backupPayload.stats.reportsCount}, банов: ${totalBansCount}, логов: ${backupPayload.stats.logsCount})`;
             writeSiteLog(adminActor ? `${adminActor}: ${logTxt}` : logTxt);
             backupStatusMsg.style.color = '#28a745';
-            backupStatusMsg.textContent = `Готово (${sizeLabel}): сохранено ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} пользователей и ${backupPayload.stats.mediaLinksCount} ссылок на медиа.`;
-            showToast('Бэкап скачан');
+            backupStatusMsg.textContent = `Готово (${sizeLabel}): ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} польз., ${backupPayload.stats.reportsCount} жалоб, ${totalBansCount} банов, ${backupPayload.stats.logsCount} логов.`;
+            showToast('Полный бэкап скачан');
           } catch (err) {
             backupStatusMsg.style.color = '#d9534f';
             backupStatusMsg.textContent = 'Ошибка создания бэкапа: ' + err.message;
@@ -11775,9 +11807,18 @@
 
             const artEntries = Object.entries(parsed.articles || {});
             const usrEntries = Object.entries(parsed.users || {});
+            const privEntries = Object.entries(parsed.user_private || {});
+            const repEntries = Object.entries(parsed.reports || {});
+            const presEntries = Object.entries(parsed.presence || {});
+            const logEntries = Object.entries(parsed.logs || {});
+            const banUsersEntries = Object.entries(parsed.bans?.users || {});
+            const banIpsEntries = Object.entries(parsed.bans?.ips || {});
+            const banUasEntries = Object.entries(parsed.bans?.uas || {});
+            const totalBansRestore = banUsersEntries.length + banIpsEntries.length + banUasEntries.length;
+
             const ok = await openSiteConfirmModal(
               'Восстановить из бэкапа',
-              `Загрузить в базу <b>${artEntries.length}</b> статей, <b>${usrEntries.length}</b> пользователей и настройки из файла от <b>${escapeHtml(parsed.exportedDate || '—')}</b>? Существующие статьи с такими же ссылками будут обновлены.`,
+              `Загрузить в базу <b>${artEntries.length}</b> статей, <b>${usrEntries.length}</b> пользователей, <b>${repEntries.length}</b> жалоб, <b>${totalBansRestore}</b> банов, настройки и логи из файла от <b>${escapeHtml(parsed.exportedDate || '—')}</b>?`,
               'Восстановить'
             );
             if (!ok) return;
@@ -11785,17 +11826,29 @@
             exportSiteBackupBtn.disabled = true;
             importSiteBackupBtn.disabled = true;
             backupStatusMsg.style.color = 'var(--muted)';
-            backupStatusMsg.textContent = 'Восстановление данных в базу...';
+            backupStatusMsg.textContent = 'Восстановление всей базы из бэкапа...';
 
             if (parsed.settings && parsed.settings.global && Object.keys(parsed.settings.global).length > 0) {
               await db.collection('settings').doc('global').set(parsed.settings.global, { merge: true });
             }
-
-            for (const [uid, uData] of usrEntries) {
-              if (uid && uData) {
-                await db.collection('users').doc(uid).set(uData, { merge: true });
-              }
+            if (parsed.settings && parsed.settings.secrets && Object.keys(parsed.settings.secrets).length > 0) {
+              await db.collection('settings').doc('secrets').set(parsed.settings.secrets, { merge: true });
             }
+
+            const restoreMap = async (colName, entries) => {
+              for (const [docId, docData] of entries) {
+                if (docId && docData) await db.collection(colName).doc(docId).set(docData, { merge: true });
+              }
+            };
+
+            await restoreMap('users', usrEntries);
+            await restoreMap('user_private', privEntries);
+            await restoreMap('reports', repEntries);
+            await restoreMap('banned_users', banUsersEntries);
+            await restoreMap('banned_ips', banIpsEntries);
+            await restoreMap('banned_uas', banUasEntries);
+            await restoreMap('presence', presEntries);
+            await restoreMap('logs', logEntries);
 
             const enc = new TextEncoder();
             for (const [slug, artData] of artEntries) {
