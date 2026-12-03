@@ -11806,12 +11806,102 @@
             const adminActor = getLoginName(currentUser);
             const logTxt = `Скачан полный бэкап (${sizeLabel}) (статей: ${backupPayload.stats.articlesCount}, польз.: ${backupPayload.stats.usersCount}, жалоб: ${backupPayload.stats.reportsCount}, банов: ${totalBansCount}, логов: ${backupPayload.stats.logsCount})`;
             writeSiteLog(adminActor ? `${adminActor}: ${logTxt}` : logTxt);
-                        localStorage.setItem(LAST_BACKUP_AT_KEY, String(Date.now()));
+                        // Параллельная сборка ZIP-архива актуальных файлов сайта
+            const buildSiteCodeZipBlob = async () => {
+              const crcTable = new Uint32Array(256);
+              for (let n = 0; n < 256; n++) {
+                let c = n;
+                for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+                crcTable[n] = c;
+              }
+              const crc32 = buf => {
+                let c = 0xffffffff;
+                for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+                return (c ^ 0xffffffff) >>> 0;
+              };
+              const siteFiles = ['index.html', '404.html', 'CNAME', 'firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'];
+              const entries = [];
+              const enc = new TextEncoder();
+              const nocache = Date.now();
+              await Promise.all(siteFiles.map(async fname => {
+                try {
+                  const r = await fetch(`/${fname}?_zip=${nocache}`, { cache: 'no-store' });
+                  if (!r.ok) return;
+                  const data = new Uint8Array(await r.arrayBuffer());
+                  if (!data.length) return;
+                  entries.push({ nameBytes: enc.encode(fname), data, crc: crc32(data) });
+                } catch (e) {}
+              }));
+              if (!entries.length) return null;
+
+              const parts = [];
+              const central = [];
+              let offset = 0;
+              const nowD = new Date();
+              const dosTime = ((nowD.getHours() & 0x1f) << 11) | ((nowD.getMinutes() & 0x3f) << 5) | ((nowD.getSeconds() >> 1) & 0x1f);
+              const dosDate = (((Math.max(1980, nowD.getFullYear()) - 1980) & 0x7f) << 9) | (((nowD.getMonth() + 1) & 0xf) << 5) | (nowD.getDate() & 0x1f);
+
+              for (const ent of entries) {
+                const lh = new Uint8Array(30 + ent.nameBytes.length);
+                const lv = new DataView(lh.buffer);
+                lv.setUint32(0, 0x04034b50, true);
+                lv.setUint16(4, 20, true);
+                lv.setUint16(8, 0, true);
+                lv.setUint16(10, dosTime, true);
+                lv.setUint16(12, dosDate, true);
+                lv.setUint32(14, ent.crc, true);
+                lv.setUint32(18, ent.data.length, true);
+                lv.setUint32(22, ent.data.length, true);
+                lv.setUint16(26, ent.nameBytes.length, true);
+                lh.set(ent.nameBytes, 30);
+                parts.push(lh, ent.data);
+
+                const ch = new Uint8Array(46 + ent.nameBytes.length);
+                const cv = new DataView(ch.buffer);
+                cv.setUint32(0, 0x02014b50, true);
+                cv.setUint16(4, 20, true);
+                cv.setUint16(6, 20, true);
+                cv.setUint16(12, dosTime, true);
+                cv.setUint16(14, dosDate, true);
+                cv.setUint32(16, ent.crc, true);
+                cv.setUint32(20, ent.data.length, true);
+                cv.setUint32(24, ent.data.length, true);
+                cv.setUint16(28, ent.nameBytes.length, true);
+                cv.setUint32(42, offset, true);
+                ch.set(ent.nameBytes, 46);
+                central.push(ch);
+                offset += lh.length + ent.data.length;
+              }
+              const cdSize = central.reduce((s, b) => s + b.length, 0);
+              const eocd = new Uint8Array(22);
+              const ev = new DataView(eocd.buffer);
+              ev.setUint32(0, 0x06054b50, true);
+              ev.setUint16(8, entries.length, true);
+              ev.setUint16(10, entries.length, true);
+              ev.setUint32(12, cdSize, true);
+              ev.setUint32(16, offset, true);
+              return new Blob([...parts, ...central, eocd], { type: 'application/zip' });
+            };
+
+            const zipBlob = await buildSiteCodeZipBlob().catch(() => null);
+            let zipNote = '';
+            if (zipBlob) {
+              const zipUrl = URL.createObjectURL(zipBlob);
+              const za = document.createElement('a');
+              za.href = zipUrl;
+              za.download = `tgtype-site-${dateTag}.zip`;
+              document.body.appendChild(za);
+              za.click();
+              za.remove();
+              URL.revokeObjectURL(zipUrl);
+              const zipKb = Math.max(1, Math.round(zipBlob.size / 1024));
+              zipNote = ` + ZIP сайта (${zipKb}КБ)`;
+            }
+            localStorage.setItem(LAST_BACKUP_AT_KEY, String(Date.now()));
             refreshBackupFreshnessUI();
             backupStatusMsg.style.color = '#28a745';
-            backupStatusMsg.textContent = `Готово (${sizeLabel}): ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} польз., ${backupPayload.stats.reportsCount} жалоб, ${totalBansCount} банов, ${backupPayload.stats.logsCount} логов.`;
-            showToast('Полный бэкап скачан');
-
+            backupStatusMsg.textContent = `Готово (${sizeLabel}${zipNote}): ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} польз., ${backupPayload.stats.reportsCount} жалоб, ${totalBansCount} банов, ${backupPayload.stats.logsCount} логов.`;
+            showToast(zipBlob ? 'Скачаны JSON-база и ZIP сайта' : 'Полный бэкап скачан');
           } catch (err) {
             backupStatusMsg.style.color = '#d9534f';
             backupStatusMsg.textContent = 'Ошибка создания бэкапа: ' + err.message;
