@@ -8415,16 +8415,24 @@
             range.deleteContents();
             const tmpWrap = document.createElement('div');
             tmpWrap.innerHTML = cleanHtml;
-            const hasBlockItem = Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol'));
+                        const hasBlockItem = Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol'));
             if (hasBlockItem) {
               const ancEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
               const inlineOrHeading = ancEl?.closest('h3, b, strong, i, em, u, s, span, font');
               if (inlineOrHeading && storyEl.contains(inlineOrHeading)) {
-                let topWrap = inlineOrHeading;
-                while (topWrap.parentElement && topWrap.parentElement !== storyEl) {
-                  topWrap = topWrap.parentElement;
+                let targetWrap = inlineOrHeading;
+                while (targetWrap.parentElement && targetWrap.parentElement !== storyEl && !['P', 'DIV', 'H3', 'BLOCKQUOTE', 'LI'].includes(targetWrap.tagName)) {
+                  targetWrap = targetWrap.parentElement;
                 }
-                range.setStartAfter(topWrap);
+                const preCheck = document.createRange();
+                preCheck.setStart(targetWrap, 0);
+                preCheck.setEnd(range.startContainer, range.startOffset);
+                const isAtStart = preCheck.toString().replace(/[\u200B\u00A0\s]/g, '').length === 0;
+                if (isAtStart) {
+                  range.setStartBefore(targetWrap);
+                } else if (targetWrap.parentElement === storyEl) {
+                  range.setStartAfter(targetWrap);
+                }
                 range.collapse(true);
               }
             }
@@ -15156,8 +15164,10 @@ const titleText = titleEl.innerText.trim();
           countryCode: netInfo.countryCode || '',
           userAgent: navigator.userAgent || ''
         };
-
-        if (isAdmin(currentUser)) {
+        const isSystemSitePage = ['changelog', 'start', 'security', 'rules'].includes(targetSlug);
+        if (isSystemSitePage) {
+          payload.customMeta = `Последнее обновление • ${formatRuDate(now)}`;
+        } else if (isAdmin(currentUser)) {
           payload.customMeta = metaInfoEl.innerText.trim();
         } else {
           payload.customMeta = firebase.firestore.FieldValue.delete();
