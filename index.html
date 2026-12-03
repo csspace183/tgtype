@@ -8200,26 +8200,32 @@
       });
 
       syncAllAudioAutoButtons();
-      if (isViewMode && audioCards.length === 1 && isAudioAutoplayEnabled()) {
+            if (isViewMode && audioCards.length === 1 && isAudioAutoplayEnabled()) {
         const singleAudio = audioCards[0].querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
           const tryPlay = () => {
             if (!isAudioAutoplayEnabled() || !singleAudio.paused || !singleAudio.isConnected) return;
             singleAudio.play().catch(() => {
-              const resumeOnFirstInteract = () => {
-                if (isAudioAutoplayEnabled() && singleAudio.paused && singleAudio.isConnected) {
-                  singleAudio.play().catch(() => {});
+              singleAudio.muted = true;
+              singleAudio.play().catch(() => {});
+              const unmuteOnInteract = () => {
+                if (!singleAudio.isConnected) return;
+                if (isAudioAutoplayEnabled()) {
+                  singleAudio.muted = false;
+                  if (singleAudio.paused) singleAudio.play().catch(() => {});
                 }
               };
-              document.addEventListener('pointerdown', resumeOnFirstInteract, { once: true });
-              document.addEventListener('keydown', resumeOnFirstInteract, { once: true });
+              ['pointerdown', 'keydown', 'touchstart', 'click'].forEach(evt => {
+                document.addEventListener(evt, unmuteOnInteract, { once: true, passive: true });
+              });
             });
           };
           if (singleAudio.readyState >= 2) tryPlay();
           else singleAudio.addEventListener('canplay', tryPlay, { once: true });
         }
       }
+
 
     }
 
