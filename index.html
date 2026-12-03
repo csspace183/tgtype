@@ -4173,19 +4173,36 @@
         localStorage.setItem('tgtype_live_sync_evt', JSON.stringify(payload));
       } catch (e) {}
     }
-    function handleIncomingLiveEdit(data) {
+        function handleIncomingLiveEdit(data) {
       if (!data || !currentSlug || data.slug !== currentSlug) return;
       if (titleEl.innerHTML === data.title && storyEl.innerHTML === data.story) return;
-      const expandedIndices = new Set();
-      storyEl.querySelectorAll('.tg-code-block').forEach((b, idx) => {
-        if (!b.classList.contains('is-collapsed')) expandedIndices.add(idx);
+      const getCodeBlockKey = (b, idx) => {
+        const titleTxt = (b.querySelector('.tg-code-lang')?.textContent || '').trim();
+        const tagTxt = (b.querySelector('.tg-code-tag')?.textContent || '').trim();
+        return `${titleTxt}::${tagTxt}::${idx}`;
+      };
+      const expandedKeys = new Set();
+      const expandedNameOnly = new Set();
+      const seenBefore = {};
+      storyEl.querySelectorAll('.tg-code-block').forEach(b => {
+        const base = `${(b.querySelector('.tg-code-lang')?.textContent || '').trim()}::${(b.querySelector('.tg-code-tag')?.textContent || '').trim()}`;
+        const occ = seenBefore[base] || 0;
+        seenBefore[base] = occ + 1;
+        if (!b.classList.contains('is-collapsed')) {
+          expandedKeys.add(`${base}::${occ}`);
+          expandedNameOnly.add(base);
+        }
       });
       isApplyingRemoteLiveEdit = true;
       titleEl.innerHTML = data.title || '';
       storyEl.innerHTML = data.story || '';
       refreshAllCodeBlocks(isViewMode);
-      storyEl.querySelectorAll('.tg-code-block').forEach((b, idx) => {
-        if (expandedIndices.has(idx)) {
+      const seenAfter = {};
+      storyEl.querySelectorAll('.tg-code-block').forEach(b => {
+        const base = `${(b.querySelector('.tg-code-lang')?.textContent || '').trim()}::${(b.querySelector('.tg-code-tag')?.textContent || '').trim()}`;
+        const occ = seenAfter[base] || 0;
+        seenAfter[base] = occ + 1;
+        if (expandedKeys.has(`${base}::${occ}`) || (occ === 0 && expandedNameOnly.has(base))) {
           b.classList.remove('is-collapsed');
           updateCodeToggleUI(b);
         }
