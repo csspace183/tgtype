@@ -4570,14 +4570,19 @@
     let isManualLogout = false;
         const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
     const isManualReload = (navEntry && navEntry.type === 'reload') || (performance.navigation && performance.navigation.type === 1);
-    if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
+        const hasClientNavFlag = window.location.search.includes('_r=') || window.location.search.includes('_ap=');
+    if (hasClientNavFlag) {
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('_r');
       cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-              } else if (isManualReload && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+      sessionStorage.removeItem('tgtype_ap_guard');
+    } else if (localStorage.getItem('tgtype_audio_autoplay') !== '0') {
       const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
-      if (slugCheck && slugCheck !== 'blog' && slugCheck !== 'panel' && slugCheck !== 'changelog') {
+      const isArticleRoute = Boolean(slugCheck && slugCheck !== 'blog' && slugCheck !== 'panel' && slugCheck !== 'changelog');
+      const isExternalOrReload = isManualReload || !document.referrer || !document.referrer.startsWith(window.location.origin);
+      if (isArticleRoute && isExternalOrReload && sessionStorage.getItem('tgtype_ap_guard') !== slugCheck) {
+        sessionStorage.setItem('tgtype_ap_guard', slugCheck);
         const navUrl = new URL(window.location.href);
         navUrl.searchParams.set('_ap', '1');
         window.location.replace(navUrl.toString());
