@@ -1920,45 +1920,47 @@
       color: var(--muted);
       text-align: center;
     }
-       .tg-drop-overlay {
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%) scale(0.96);
-      width: min(440px, calc(100vw - 32px));
+        .tg-drop-overlay {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      min-height: 220px;
       padding: 28px 24px;
       box-sizing: border-box;
-      z-index: 275;
+      z-index: 65;
       border-radius: 14px;
       border: 2px dashed #3b82f6;
-      background: rgba(17, 19, 23, 0.92);
-      -webkit-backdrop-filter: blur(8px);
-      backdrop-filter: blur(8px);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
+      background: rgba(17, 19, 23, 0.88);
+      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
-      gap: 6px;
+      gap: 8px;
       color: #f8fafc;
       pointer-events: none;
       opacity: 0;
+      transform: scale(0.99);
       transition: opacity 0.16s ease, transform 0.16s ease;
     }
     .tg-drop-overlay.is-visible {
       opacity: 1;
-      transform: translate(-50%, -50%) scale(1);
+      transform: scale(1);
     }
     .tg-drop-overlay-title {
-      font-size: 16px;
+      font-size: 19px;
       font-weight: 700;
     }
     .tg-drop-overlay-sub {
-      font-size: 12.5px;
+      font-size: 14px;
       color: #94a3b8;
-      line-height: 1.4;
+      line-height: 1.45;
+      max-width: 520px;
     }
+
     .status { font-size: 13px; color: var(--muted); margin-top: 10px; font-weight: 500; min-height: 18px; }
     .status.error { color: #d9534f; }
     .status.ok { color: #28a745; }
@@ -3334,8 +3336,11 @@
 
       </div>
     </div>
-
     <div id="story" class="editable" contenteditable="true" data-placeholder="Ваша история... (можно вставлять фото и виджеты через Ctrl+V)"></div>
+    <div id="tgDropOverlay" class="tg-drop-overlay">
+      <div class="tg-drop-overlay-title">Отпустите файл, чтобы вставить в запись</div>
+      <div class="tg-drop-overlay-sub">Поддерживаются фото, GIF, аудио (MP3, WAV, OGG) и видео (MP4, WebM, MOV)</div>
+    </div>
     <div id="status" class="status"></div>
 
     <div class="footer-bar">
@@ -3464,11 +3469,8 @@
       </form>
     </div>
   </div>
-    <div id="tgDropOverlay" class="tg-drop-overlay">
-    <div class="tg-drop-overlay-title">Отпустите файл, чтобы вставить в запись</div>
-    <div class="tg-drop-overlay-sub">Поддерживаются фото, GIF, аудио (MP3, WAV, OGG) и видео (MP4, WebM, MOV)</div>
-  </div>
-  <div id="tgProgressPill" class="tg-progress-pill"><span class="tg-progress-spin"></span><span id="tgProgressText">Загрузка...</span></div>
+    <div id="tgProgressPill" class="tg-progress-pill"><span class="tg-progress-spin"></span><span id="tgProgressText">Загрузка...</span></div>
+
   <div id="tgToast" class="tg-toast"></div>
   <div id="authModal" class="modal-bg">
     <div class="modal-box">
@@ -6965,10 +6967,28 @@
       for (const f of e.target.files || []) compressAndInsertImage(f);
       fileInput.value = '';
     });
-       const tgDropOverlay = document.getElementById('tgDropOverlay');
+           const tgDropOverlay = document.getElementById('tgDropOverlay');
     const hasDraggedFiles = e => {
       const types = e.dataTransfer ? Array.from(e.dataTransfer.types || []) : [];
       return types.includes('Files') || (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0);
+    };
+    const showDropOverlay = () => {
+      if (!tgDropOverlay) return;
+      const storyTop = storyEl.offsetTop;
+      const storyBottom = storyTop + storyEl.offsetHeight;
+      let contentBottom = storyTop;
+      Array.from(storyEl.children).forEach(ch => {
+        if (ch.tagName === 'BR') return;
+        const hasVisibleContent = Boolean(ch.querySelector('img, iframe, .tg-code-block, .tg-cloud-media, .tg-ymusic-embed')) || (ch.textContent || '').trim().length > 0;
+        if (hasVisibleContent) {
+          contentBottom = Math.max(contentBottom, ch.offsetTop + ch.offsetHeight + 16);
+        }
+      });
+      const topPos = Math.min(contentBottom, Math.max(storyTop, storyBottom - 220));
+      const boxHeight = Math.max(220, storyBottom - topPos);
+      tgDropOverlay.style.top = topPos + 'px';
+      tgDropOverlay.style.height = boxHeight + 'px';
+      tgDropOverlay.classList.add('is-visible');
     };
     const hideDropOverlay = () => {
       if (tgDropOverlay) tgDropOverlay.classList.remove('is-visible');
@@ -6978,7 +6998,7 @@
       if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
       if (hasDraggedFiles(e)) {
         e.preventDefault();
-        if (tgDropOverlay) tgDropOverlay.classList.add('is-visible');
+        showDropOverlay();
       }
     }, true);
 
@@ -6987,7 +7007,7 @@
       if (hasDraggedFiles(e)) {
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-        if (tgDropOverlay) tgDropOverlay.classList.add('is-visible');
+        showDropOverlay();
       }
     }, true);
 
