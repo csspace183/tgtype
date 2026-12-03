@@ -10873,18 +10873,26 @@
             <h4 class="panel-section-title">Резервное копирование</h4>
             <span id="backupFreshnessBadge" style="font-size:11.5px; font-weight:600; color:var(--muted);">Бэкап ещё не создавался</span>
           </div>
-
           <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
             <div style="font-size:12.5px; color:var(--muted); line-height:1.4; flex:1; min-width:220px;">
-              Выгружает полную резервную копию всех данных сайта (включая ключи облаков, жалобы, баны, визиты и логи) в один JSON-файл.
+              Выгружает полную резервную копию базы данных (JSON) и полный архив файлов репозитория (ZIP).
             </div>
-            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0; flex-wrap:wrap;">
               <button type="button" id="exportSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Скачать бэкап (JSON)</button>
               <button type="button" id="importSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Восстановить из файла</button>
               <input type="file" id="importSiteBackupInput" accept=".json,application/json" style="display:none;">
             </div>
           </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:10px; padding-top:10px; border-top:1px solid var(--border-light);">
+            <div style="font-size:12px; color:var(--muted);">Репозиторий для полного ZIP-архива (хранится закрыто, только для админа):</div>
+            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+              <input type="password" id="githubRepoPathInput" placeholder="логин/репозиторий" title="Например: username/tgtype (видит только админ)" style="width:175px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:12px; outline:none;">
+              <button type="button" id="saveGithubRepoBtn" class="panel-online-btn">ОК</button>
+              <button type="button" id="clearGithubRepoBtn" class="panel-online-btn" title="Очистить привязку">Сброс</button>
+            </div>
+          </div>
           <div id="backupStatusMsg" style="font-size:12px; color:var(--muted); margin-top:8px; min-height:16px;"></div>
+
         </div>
 
       `;
@@ -11677,9 +11685,68 @@
             const importSiteBackupInput = wrap.querySelector('#importSiteBackupInput');
       const backupStatusMsg = wrap.querySelector('#backupStatusMsg');
       const backupFreshnessBadge = wrap.querySelector('#backupFreshnessBadge');
-      const LAST_BACKUP_AT_KEY = 'tgtype_last_backup_at';
+            const LAST_BACKUP_AT_KEY = 'tgtype_last_backup_at';
+      const githubRepoPathInput = wrap.querySelector('#githubRepoPathInput');
+      const saveGithubRepoBtn = wrap.querySelector('#saveGithubRepoBtn');
+      const clearGithubRepoBtn = wrap.querySelector('#clearGithubRepoBtn');
+      let adminGithubRepoPath = '';
+
+      db.collection('settings').doc('admin_secrets').get().then(doc => {
+        if (doc && doc.exists) {
+          adminGithubRepoPath = String(doc.data()?.githubRepoPath || '').trim();
+          if (githubRepoPathInput && document.activeElement !== githubRepoPathInput) {
+            githubRepoPathInput.value = adminGithubRepoPath;
+          }
+        }
+      }).catch(() => {});
+
+      const applyGithubRepoSave = async (rawVal) => {
+        const cleaned = String(rawVal || '')
+          .trim()
+          .replace(/^https?:\/\/github\.com\//i, '')
+          .replace(/^\/+|\/+$/g, '')
+          .split('/')
+          .slice(0, 2)
+          .join('/');
+        if (cleaned && !cleaned.includes('/')) {
+          showToast('Укажите в формате: логин/репозиторий', true);
+          githubRepoPathInput?.focus();
+          return;
+        }
+        saveGithubRepoBtn.disabled = true;
+        clearGithubRepoBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('admin_secrets').set({
+            githubRepoPath: cleaned
+          }, { merge: true });
+          adminGithubRepoPath = cleaned;
+          if (githubRepoPathInput) githubRepoPathInput.value = cleaned;
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: ${cleaned ? 'Привязан GitHub-репозиторий для ZIP-бэкапа' : 'Очищена привязка GitHub-репозитория'}`
+            : (cleaned ? 'Привязан GitHub-репозиторий для ZIP-бэкапа' : 'Очищена привязка GitHub-репозитория'));
+          showToast(cleaned ? 'Репозиторий сохранен в закрытом хранилище' : 'Привязка репозитория очищена');
+        } catch (err) {
+          alert('Ошибка сохранения (проверьте Firestore Rules): ' + err.message);
+        } finally {
+          saveGithubRepoBtn.disabled = false;
+          clearGithubRepoBtn.disabled = false;
+        }
+      };
+
+      if (saveGithubRepoBtn) saveGithubRepoBtn.addEventListener('click', () => applyGithubRepoSave(githubRepoPathInput.value));
+      if (clearGithubRepoBtn) clearGithubRepoBtn.addEventListener('click', () => applyGithubRepoSave(''));
+      if (githubRepoPathInput) {
+        githubRepoPathInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyGithubRepoSave(githubRepoPathInput.value);
+          }
+        });
+      }
 
       const refreshBackupFreshnessUI = () => {
+
         if (!backupFreshnessBadge) return;
         const ts = Number(localStorage.getItem(LAST_BACKUP_AT_KEY) || 0);
         if (!ts) {
@@ -11827,24 +11894,34 @@
               const enc = new TextEncoder();
               const nocache = Date.now();
               let fetchedViaGitHub = false;
-
               try {
-                // Укажите ваш логин GitHub и имя репозитория, если оно отличается от tgtype
-                const ghOwner = (liveState.cfg?.githubOwner || '').trim();
-                const ghRepo = (liveState.cfg?.githubRepo || 'tgtype').trim();
-                if (ghOwner && ghRepo) {
-                  const treeRes = await fetch(`https://github.com{encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/git/trees/main?recursive=1&_=${nocache}`);
+                let repoFull = adminGithubRepoPath;
+                if (!repoFull) {
+                  const secDoc = await db.collection('settings').doc('admin_secrets').get().catch(() => null);
+                  if (secDoc && secDoc.exists) repoFull = String(secDoc.data()?.githubRepoPath || '').trim();
+                }
+                if (repoFull && repoFull.includes('/')) {
+                  const [ghOwner, ghRepo] = repoFull.split('/');
+                  const apiHost = ['api', 'github', 'com'].join('.');
+                  const rawHost = ['raw', 'githubusercontent', 'com'].join('.');
+                  const treeRes = await fetch(`https://${apiHost}/repos/${encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/git/trees/main?recursive=1&_=${nocache}`);
                   if (treeRes.ok) {
                     const treeJson = await treeRes.json();
                     const blobs = (treeJson.tree || []).filter(item => item.type === 'blob' && item.path);
                     await Promise.all(blobs.map(async item => {
                       try {
-                        const rawUrl = `https://githubusercontent.com{encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/main/${item.path.split('/').map(encodeURIComponent).join('/')}?_=${nocache}`;
+                        const rawUrl = `https://${rawHost}/${encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/main/${item.path.split('/').map(encodeURIComponent).join('/')}?_=${nocache}`;
                         const fr = await fetch(rawUrl, { cache: 'no-store' });
                         if (!fr.ok) return;
                         const data = new Uint8Array(await fr.arrayBuffer());
                         entries.push({ nameBytes: enc.encode(item.path), data, crc: crc32(data) });
                       } catch (e) {}
+                    }));
+                    if (entries.length > 0) fetchedViaGitHub = true;
+                  }
+                }
+              } catch (e) {}
+
                     }));
                     if (entries.length > 0) fetchedViaGitHub = true;
                   }
