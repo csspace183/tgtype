@@ -5603,10 +5603,12 @@
     let didDragStorySelection = false;
     let dragStartY = 0;
     let dragStartX = 0;
-    storyEl.addEventListener('mousedown', e => {
+        storyEl.addEventListener('mousedown', e => {
       if (e.button !== 0) return;
       if (e.target.closest('button, input, textarea, select, a, iframe')) return;
-      storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
+      }
       const inCode = e.target.closest('.tg-code-block');
       if (inCode && e.target.closest('code, .tg-code-lang, .tg-code-tag')) return;
       isDraggingStorySelection = true;
@@ -7157,22 +7159,40 @@
         }
 
       }
-                       if (!isViewMode) {
+            if (!isViewMode) {
         const clickedCard = e.target.closest('.tg-code-block, .tg-ymusic-embed, .tg-img-block, .tg-cloud-media');
         if (clickedCard && storyEl.contains(clickedCard) && !e.target.closest('button, input, code, .tg-code-lang, .tg-code-tag, iframe')) {
           const rect = clickedCard.getBoundingClientRect();
           const side = (e.clientX - rect.left) > (rect.width / 2) ? 'after' : 'before';
           e.preventDefault();
-          storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
-                    if (clickedCard.classList.contains('tg-img-block') || clickedCard.classList.contains('tg-cloud-media') || clickedCard.classList.contains('tg-code-block') || clickedCard.classList.contains('tg-ymusic-embed')) {
+          if (e.ctrlKey || e.metaKey) {
+            const nowSelected = clickedCard.classList.toggle('is-selected-block');
+            if (nowSelected) {
+              placeCaretAtBlockEdge(clickedCard, side);
+            } else {
+              clearEdgeCaret();
+            }
+          } else if (e.shiftKey) {
+            const allWidgets = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block, .tg-cloud-media'));
+            const anchorCard = storyEl.querySelector('.is-selected-block');
+            const fromIdx = anchorCard ? allWidgets.indexOf(anchorCard) : -1;
+            const toIdx = allWidgets.indexOf(clickedCard);
+            if (fromIdx !== -1 && toIdx !== -1) {
+              const start = Math.min(fromIdx, toIdx);
+              const end = Math.max(fromIdx, toIdx);
+              allWidgets.forEach((w, idx) => w.classList.toggle('is-selected-block', idx >= start && idx <= end));
+            } else {
+              clickedCard.classList.add('is-selected-block');
+            }
+            placeCaretAtBlockEdge(clickedCard, side);
+          } else {
+            storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
             clickedCard.classList.add('is-selected-block');
+            placeCaretAtBlockEdge(clickedCard, side);
           }
-
-          placeCaretAtBlockEdge(clickedCard, side);
           return;
         }
       }
-
       const clickedImg = e.target.closest('img');
       if (clickedImg && storyEl.contains(clickedImg) && isViewMode) {
         e.preventDefault();
