@@ -3197,7 +3197,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                 <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.3</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">😴</span><span id="devDownloadWrap" class="dev-download-wrap"><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
+                                 <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.4</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">😴</span><span id="devDownloadWrap" class="dev-download-wrap"><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
 
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -8623,23 +8623,72 @@
           localStorage.setItem('tgtype_audio_slugs_v1', JSON.stringify(map));
         } catch (e) {}
       }
-            if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
+                 if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
-                    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+          const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
           if (isMobileDevice) {
+            // === ВЕТКА ТЕЛЕФОН: Вариант Моб-1 ===
             singleAudio.preload = 'auto';
             singleAudio.playsInline = true;
+            singleAudio.setAttribute('playsinline', '');
             singleAudio.muted = false;
             singleAudio.play().catch(() => {
               singleAudio.muted = true;
               singleAudio.play().catch(() => {});
-              const unlockEvents = ['touchstart', 'touchend', 'touchmove', 'pointerdown', 'click', 'scroll'];
-              const unmuteOnTouch = () => {
+              const mobEvents = ['touchstart', 'touchend', 'pointerdown', 'click'];
+              const unlockMobileAudio = () => {
                 if (!singleAudio.isConnected) {
-                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
+                  mobEvents.forEach(ev => document.removeEventListener(ev, unlockMobileAudio, true));
+                  return;
+                }
+                if (isAudioAutoplayEnabled()) {
+                  singleAudio.muted = false;
+                  if (singleAudio.paused) {
+                    singleAudio.play().catch(() => {});
+                  }
+                }
+                if (!singleAudio.muted && !singleAudio.paused) {
+                  mobEvents.forEach(ev => document.removeEventListener(ev, unlockMobileAudio, true));
+                }
+              };
+              mobEvents.forEach(ev => {
+                document.addEventListener(ev, unlockMobileAudio, { passive: true, capture: true });
+              });
+            });
+          } else {
+            // === ВЕТКА ПК: Вариант ПК-1 ===
+            singleAudio.preload = 'auto';
+            singleAudio.muted = false;
+            singleAudio.play().catch(() => {
+              singleAudio.muted = true;
+              singleAudio.play().then(() => {
+                setTimeout(() => {
+                  if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) return;
+                  try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                      const ctx = new AudioCtx();
+                      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+                    }
+                  } catch (e) {}
+                  singleAudio.muted = false;
+                  if (singleAudio.paused) {
+                    singleAudio.play().catch(() => {
+                      singleAudio.muted = true;
+                      singleAudio.play().catch(() => {});
+                    });
+                  }
+                }, 90);
+              }).catch(() => {});
+
+              const pcEvents = ['pointerdown', 'mousedown', 'keydown', 'click'];
+              const unlockPcAudio = () => {
+                if (!singleAudio.isConnected) {
+                  pcEvents.forEach(ev => document.removeEventListener(ev, unlockPcAudio, true));
                   return;
                 }
                 if (isAudioAutoplayEnabled()) {
@@ -8647,43 +8696,13 @@
                   if (singleAudio.paused) singleAudio.play().catch(() => {});
                 }
                 if (!singleAudio.muted && !singleAudio.paused) {
-                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
+                  pcEvents.forEach(ev => document.removeEventListener(ev, unlockPcAudio, true));
                 }
               };
-              unlockEvents.forEach(evt => {
-                document.addEventListener(evt, unmuteOnTouch, { passive: true, capture: true });
+              pcEvents.forEach(ev => {
+                document.addEventListener(ev, unlockPcAudio, { passive: true, capture: true });
               });
             });
-          } else {
-
-            singleAudio.setAttribute('playsinline', '');
-            const tryPlay = () => {
-              if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
-              if (!singleAudio.paused && !singleAudio.muted) return;
-              singleAudio.muted = false;
-              singleAudio.play().catch(() => {
-                singleAudio.muted = false;
-                const gestureEvents = ['pointerdown', 'keydown', 'touchstart', 'click'];
-                const unmuteOnInteract = () => {
-                  if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
-                    gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
-                    return;
-                  }
-                  singleAudio.muted = false;
-                  singleAudio.play().then(() => {
-                    gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract));
-                  }).catch(() => {});
-                };
-                gestureEvents.forEach(evt => {
-                  document.addEventListener(evt, unmuteOnInteract, { passive: true });
-                });
-              });
-            };
-            tryPlay();
-            if (singleAudio.readyState < 3) {
-              singleAudio.addEventListener('loadeddata', tryPlay, { once: true });
-              singleAudio.addEventListener('canplay', tryPlay, { once: true });
-            }
           }
         }
       }
