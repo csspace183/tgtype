@@ -4570,12 +4570,22 @@
     let isManualLogout = false;
         const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
     const isManualReload = (navEntry && navEntry.type === 'reload') || (performance.navigation && performance.navigation.type === 1);
-          if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
+        if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('_r');
       cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    } else if (isManualReload && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+      const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
+      let audioSlugs = {};
+      try { audioSlugs = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {}; } catch (e) {}
+      if (slugCheck && audioSlugs[slugCheck]) {
+        const navUrl = new URL(window.location.href);
+        navUrl.searchParams.set('_ap', '1');
+        window.location.replace(navUrl.toString());
+      }
     }
+
     const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
     let currentSlug = pathSlug;
 
@@ -8622,42 +8632,60 @@
         } catch (e) {}
       }
              if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
-        const firstCard = audioCards[0];
+               const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
           singleAudio.setAttribute('playsinline', '');
-                    singleAudio.autoplay = true;
+          singleAudio.autoplay = true;
+          singleAudio.preload = 'auto';
+
+          const unlockViaAudioCtx = () => {
+            try {
+              const Ctx = window.AudioContext || window.webkitAudioContext;
+              if (Ctx) {
+                const ctx = window.__tgAudioCtx || (window.__tgAudioCtx = new Ctx());
+                if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+              }
+            } catch (e) {}
+          };
+
           const tryPlay = () => {
             if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
             if (!singleAudio.paused && !singleAudio.muted) return;
+            unlockViaAudioCtx();
             singleAudio.muted = false;
             singleAudio.play().catch(() => {
-              singleAudio.muted = false;
-              const gestureEvents = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'];
+              singleAudio.muted = true;
+              singleAudio.play().catch(() => {});
+              const gestureEvents = ['pointerdown', 'pointermove', 'mousemove', 'wheel', 'scroll', 'touchstart', 'touchend', 'touchmove', 'click', 'keydown'];
               const unmuteOnInteract = () => {
                 if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
                   gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract, true));
                   return;
                 }
+                unlockViaAudioCtx();
                 singleAudio.muted = false;
-                singleAudio.play().then(() => {
+                if (singleAudio.paused) {
+                  singleAudio.play().catch(() => {});
+                }
+                if (!singleAudio.muted && !singleAudio.paused) {
                   gestureEvents.forEach(ev => document.removeEventListener(ev, unmuteOnInteract, true));
-                }).catch(() => {});
+                }
               };
               gestureEvents.forEach(evt => {
                 document.addEventListener(evt, unmuteOnInteract, { passive: true, capture: true });
               });
             });
           };
-
           tryPlay();
           if (singleAudio.readyState < 3) {
             singleAudio.addEventListener('loadeddata', tryPlay, { once: true });
             singleAudio.addEventListener('canplay', tryPlay, { once: true });
           }
         }
-      }
+
+             }
 
     }
     const VP_PLAY_BIG_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>';
