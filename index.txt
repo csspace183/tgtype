@@ -10855,13 +10855,31 @@
           </div>
           <div id="reportsContainer"></div>
         </div>
-
         <div class="panel-section">
           <h4 class="panel-section-title" id="bansSectionTitle">Забаненные аккаунты и IP (0)</h4>
           <div id="bansContainer"></div>
         </div>
 
+        <div class="panel-section">
+          <div class="panel-section-head">
+            <h4 class="panel-section-title">Резервное копирование</h4>
+            <span style="font-size:11px; color:var(--muted);">Статьи, пользователи, настройки и реестр медиа</span>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div style="font-size:12.5px; color:var(--muted); line-height:1.4; flex:1; min-width:220px;">
+              Выгружает только используемый контент сайта (без временных сессий и логов) в один JSON-файл для переноса или восстановления.
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+              <button type="button" id="exportSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#28a745; color:#28a745;">Скачать бэкап (JSON)</button>
+              <button type="button" id="importSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Восстановить из файла</button>
+              <input type="file" id="importSiteBackupInput" accept=".json,application/json" style="display:none;">
+            </div>
+          </div>
+          <div id="backupStatusMsg" style="font-size:12px; color:var(--muted); margin-top:8px; min-height:16px;"></div>
+        </div>
+
       `;
+
             storyEl.after(wrap);
       wrap.querySelectorAll('.online-table-wrap, .users-dir-table-wrap').forEach(scrollBox => {
         let isDragging = false;
@@ -11643,9 +11661,200 @@
         URL.revokeObjectURL(url);
         showToast('Лог скачан');
       });
-
       const bansContainer = wrap.querySelector('#bansContainer');
       const bansSectionTitle = wrap.querySelector('#bansSectionTitle');
+      const exportSiteBackupBtn = wrap.querySelector('#exportSiteBackupBtn');
+      const importSiteBackupBtn = wrap.querySelector('#importSiteBackupBtn');
+      const importSiteBackupInput = wrap.querySelector('#importSiteBackupInput');
+      const backupStatusMsg = wrap.querySelector('#backupStatusMsg');
+
+      if (exportSiteBackupBtn) {
+        exportSiteBackupBtn.addEventListener('click', async () => {
+          if (!db || !currentUser || !isAdmin(currentUser)) return;
+          exportSiteBackupBtn.disabled = true;
+          importSiteBackupBtn.disabled = true;
+          backupStatusMsg.style.color = 'var(--muted)';
+          backupStatusMsg.textContent = 'Сбор используемого контента (статьи, чанки, пользователи, настройки)...';
+          try {
+            const [articlesSnap, usersSnap, globalSnap] = await Promise.all([
+              db.collection('articles').get(),
+              db.collection('users').get(),
+              db.collection('settings').doc('global').get().catch(() => null)
+            ]);
+
+            const articlesBackup = {};
+            const mediaLinksSet = new Set();
+
+            await Promise.all(articlesSnap.docs.map(async doc => {
+              const rawData = doc.data() || {};
+              const fullStory = await hydrateChunkedStory(doc.id, rawData);
+              const cleanDoc = { ...rawData, story: fullStory, chunksCount: 0 };
+              articlesBackup[doc.id] = cleanDoc;
+
+              const tmpBox = document.createElement('div');
+              tmpBox.innerHTML = fullStory;
+              tmpBox.querySelectorAll('img[src]').forEach(im => {
+                const s = im.getAttribute('src') || '';
+                if (/^https?:\/\//i.test(s)) mediaLinksSet.add(s);
+              });
+              tmpBox.querySelectorAll('audio[src], video[src]').forEach(md => {
+                const s = md.getAttribute('src') || '';
+                if (/^https?:\/\//i.test(s)) mediaLinksSet.add(s);
+              });
+            }));
+
+            const usersBackup = {};
+            usersSnap.docs.forEach(d => {
+              usersBackup[d.id] = d.data() || {};
+            });
+
+            const backupPayload = {
+              app: 'tgtype',
+              exportedAt: Date.now(),
+              exportedDate: formatRuDate(Date.now()),
+              stats: {
+                articlesCount: Object.keys(articlesBackup).length,
+                usersCount: Object.keys(usersBackup).length,
+                mediaLinksCount: mediaLinksSet.size
+              },
+              settings: {
+                global: (globalSnap && globalSnap.exists) ? (globalSnap.data() || {}) : {}
+              },
+              users: usersBackup,
+              articles: articlesBackup,
+              usedMediaUrls: Array.from(mediaLinksSet)
+            };
+
+            const jsonStr = JSON.stringify(backupPayload, null, 2);
+            const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const dateTag = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `tgtype-backup-${dateTag}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+
+            const adminActor = getLoginName(currentUser);
+            const logTxt = `Скачан резервный бэкап (статей: ${backupPayload.stats.articlesCount}, пользователей: ${backupPayload.stats.usersCount}, медиа-ссылок: ${backupPayload.stats.mediaLinksCount})`;
+            writeSiteLog(adminActor ? `${adminActor}: ${logTxt}` : logTxt);
+            backupStatusMsg.style.color = '#28a745';
+            backupStatusMsg.textContent = `Готово: сохранено ${backupPayload.stats.articlesCount} статей, ${backupPayload.stats.usersCount} пользователей и ${backupPayload.stats.mediaLinksCount} ссылок на медиа.`;
+            showToast('Бэкап скачан');
+          } catch (err) {
+            backupStatusMsg.style.color = '#d9534f';
+            backupStatusMsg.textContent = 'Ошибка создания бэкапа: ' + err.message;
+          } finally {
+            exportSiteBackupBtn.disabled = false;
+            importSiteBackupBtn.disabled = false;
+          }
+        });
+      }
+
+      if (importSiteBackupBtn && importSiteBackupInput) {
+        importSiteBackupBtn.addEventListener('click', () => {
+          if (!db || !currentUser || !isAdmin(currentUser)) return;
+          importSiteBackupInput.value = '';
+          importSiteBackupInput.click();
+        });
+
+        importSiteBackupInput.addEventListener('change', async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          try {
+            const rawText = await file.text();
+            const parsed = JSON.parse(rawText);
+            if (!parsed || parsed.app !== 'tgtype' || typeof parsed.articles !== 'object') {
+              backupStatusMsg.style.color = '#d9534f';
+              backupStatusMsg.textContent = 'Неверный формат файла: выберите JSON-бэкап, созданный на tgtype.';
+              return;
+            }
+
+            const artEntries = Object.entries(parsed.articles || {});
+            const usrEntries = Object.entries(parsed.users || {});
+            const ok = await openSiteConfirmModal(
+              'Восстановить из бэкапа',
+              `Загрузить в базу <b>${artEntries.length}</b> статей, <b>${usrEntries.length}</b> пользователей и настройки из файла от <b>${escapeHtml(parsed.exportedDate || '—')}</b>? Существующие статьи с такими же ссылками будут обновлены.`,
+              'Восстановить'
+            );
+            if (!ok) return;
+
+            exportSiteBackupBtn.disabled = true;
+            importSiteBackupBtn.disabled = true;
+            backupStatusMsg.style.color = 'var(--muted)';
+            backupStatusMsg.textContent = 'Восстановление данных в базу...';
+
+            if (parsed.settings && parsed.settings.global && Object.keys(parsed.settings.global).length > 0) {
+              await db.collection('settings').doc('global').set(parsed.settings.global, { merge: true });
+            }
+
+            for (const [uid, uData] of usrEntries) {
+              if (uid && uData) {
+                await db.collection('users').doc(uid).set(uData, { merge: true });
+              }
+            }
+
+            const enc = new TextEncoder();
+            for (const [slug, artData] of artEntries) {
+              if (!slug || !artData) continue;
+              const fullStoryStr = String(artData.story || '');
+              const chunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
+              const isChunked = chunks.length > 1;
+              const docPayload = {
+                ...artData,
+                story: isChunked ? '' : fullStoryStr,
+                chunksCount: isChunked ? chunks.length : 0
+              };
+
+              const artRef = db.collection('articles').doc(slug);
+              await artRef.set(docPayload, { merge: true });
+
+              const oldChunks = await artRef.collection('chunks').get().catch(() => null);
+              if (oldChunks && !oldChunks.empty) {
+                await Promise.all(oldChunks.docs.map(d => d.ref.delete().catch(() => {})));
+              }
+              if (isChunked) {
+                for (let i = 0; i < chunks.length; i++) {
+                  await artRef.collection('chunks').doc(String(i)).set({ idx: i, part: chunks[i] });
+                }
+              }
+
+              const approxBytes = enc.encode(String(artData.title || '') + fullStoryStr).length + 256;
+              const imgCnt = (fullStoryStr.match(/<img\b/gi) || []).length;
+              await db.collection('articles_meta').doc(slug).set({
+                title: artData.title || slug,
+                ownerUid: artData.ownerUid || '',
+                ownerLogin: artData.ownerLogin || '',
+                createdAt: artData.createdAt || artData.updatedAt || Date.now(),
+                updatedAt: artData.updatedAt || Date.now(),
+                isPrivate: Boolean(artData.isPrivate),
+                views: Number(artData.views) || 0,
+                ip: artData.ip || '',
+                countryCode: artData.countryCode || '',
+                userAgent: artData.userAgent || '',
+                bytesSize: approxBytes,
+                imgCount: imgCnt
+              }, { merge: true }).catch(() => {});
+            }
+
+            const adminActor = getLoginName(currentUser);
+            const restoreLog = `Восстановлен бэкап (статей: ${artEntries.length}, пользователей: ${usrEntries.length})`;
+            writeSiteLog(adminActor ? `${adminActor}: ${restoreLog}` : restoreLog);
+            backupStatusMsg.style.color = '#28a745';
+            backupStatusMsg.textContent = `Успешно восстановлено: ${artEntries.length} статей и ${usrEntries.length} пользователей.`;
+            showToast('Бэкап восстановлен');
+          } catch (err) {
+            backupStatusMsg.style.color = '#d9534f';
+            backupStatusMsg.textContent = 'Ошибка восстановления: ' + err.message;
+          } finally {
+            exportSiteBackupBtn.disabled = false;
+            importSiteBackupBtn.disabled = false;
+          }
+        });
+      }
+
       const snowToggle = wrap.querySelector('#toggleSnowFeature');
       const maintToggle = wrap.querySelector('#toggleMaintenanceMode');
       const disableRegToggle = wrap.querySelector('#toggleDisableReg');
