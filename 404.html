@@ -4575,12 +4575,11 @@
       cleanUrl.searchParams.delete('_r');
       cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-          } else if (!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+           } else if (!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
       const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
       let audioSlugs = {};
       try { audioSlugs = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {}; } catch (e) {}
-      const needsNavUnlock = isManualReload || !(navigator.userActivation && navigator.userActivation.hasBeenActive);
-      if (slugCheck && audioSlugs[slugCheck] && needsNavUnlock) {
+      if (slugCheck && audioSlugs[slugCheck]) {
         const navUrl = new URL(window.location.href);
         navUrl.searchParams.set('_ap', '1');
         window.location.replace(navUrl.toString());
@@ -8632,49 +8631,52 @@
           localStorage.setItem('tgtype_audio_slugs_v1', JSON.stringify(map));
         } catch (e) {}
       }
-      if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
-                       const firstCard = audioCards[0];
+           if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
+        const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-                           if (isMobileDevice) {
+          if (isMobileDevice) {
             singleAudio.preload = 'auto';
-            singleAudio.autoplay = true;
             singleAudio.playsInline = true;
             singleAudio.muted = false;
-            const startMobileDirect = () => {
-              if (!singleAudio.isConnected || !isAudioAutoplayEnabled() || !singleAudio.paused) return;
-              singleAudio.muted = false;
+            singleAudio.play().catch(() => {
+              singleAudio.muted = true;
               singleAudio.play().catch(() => {});
-            };
-            startMobileDirect();
-            setTimeout(startMobileDirect, 150);
-            setTimeout(startMobileDirect, 500);
-            singleAudio.addEventListener('loadeddata', startMobileDirect, { once: true });
-            singleAudio.addEventListener('canplay', startMobileDirect, { once: true });
-            singleAudio.addEventListener('canplaythrough', startMobileDirect, { once: true });
-            const mobileGestures = ['touchstart', 'touchend', 'touchmove', 'pointerdown', 'click'];
-            const onMobileGesture = () => {
-              if (!singleAudio.isConnected || !isAudioAutoplayEnabled()) {
-                mobileGestures.forEach(ev => document.removeEventListener(ev, onMobileGesture, true));
-                return;
-              }
-              singleAudio.muted = false;
-              singleAudio.play().then(() => {
-                mobileGestures.forEach(ev => document.removeEventListener(ev, onMobileGesture, true));
-              }).catch(() => {});
-            };
-            mobileGestures.forEach(evt => {
-              document.addEventListener(evt, onMobileGesture, { passive: true, capture: true });
+              const unlockEvents = ['touchstart', 'touchend', 'touchmove', 'pointerdown', 'click', 'scroll'];
+              const unmuteOnTouch = () => {
+                if (!singleAudio.isConnected) {
+                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
+                  return;
+                }
+                if (isAudioAutoplayEnabled()) {
+                  singleAudio.muted = false;
+                  if (singleAudio.paused) singleAudio.play().catch(() => {});
+                }
+                if (!singleAudio.muted && !singleAudio.paused) {
+                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
+                }
+              };
+              unlockEvents.forEach(evt => {
+                document.addEventListener(evt, unmuteOnTouch, { passive: true, capture: true });
+              });
             });
           } else {
-
             const tryPlay = () => {
               if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
               if (!singleAudio.paused && !singleAudio.muted) return;
               singleAudio.muted = false;
               singleAudio.play().catch(() => {
+                const retryKey = 'tgtype_ap_retry_' + pathSlug;
+                if (!sessionStorage.getItem(retryKey)) {
+                  sessionStorage.setItem(retryKey, '1');
+                  const navUrl = new URL(window.location.href);
+                  navUrl.searchParams.set('_ap', '1');
+                  window.location.replace(navUrl.toString());
+                  return;
+                }
+                sessionStorage.removeItem(retryKey);
                 singleAudio.muted = false;
                 const gestureEvents = ['pointerdown', 'keydown', 'touchstart'];
                 const unmuteOnInteract = () => {
@@ -8700,6 +8702,7 @@
           }
         }
       }
+
     }
     const VP_PLAY_BIG_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>';
     const VP_PAUSE_BIG_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>';
