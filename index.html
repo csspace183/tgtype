@@ -4766,17 +4766,19 @@
         actionBtn.disabled = false;
         return;
       }
-            if ((window.__activeImgbbUploads || 0) > 0) {
+                  if ((window.__activeImgbbUploads || 0) > 0) {
         actionBtn.disabled = true;
         actionBtn.classList.add('is-saving');
-        setActionBtnText('ЗАГРУЗКА ФОТО...');
+        setActionBtnText((window.__activeCloudUploads || 0) > 0 ? 'ЗАГРУЗКА МЕДИА...' : 'ЗАГРУЗКА ФОТО...');
         return;
       }
 
-      if (actionBtn.classList.contains('is-saving') && actionBtn.querySelector('.btn-label')?.textContent === 'ЗАГРУЗКА ФОТО...') {
+      const curSavingLbl = actionBtn.querySelector('.btn-label')?.textContent || '';
+      if (actionBtn.classList.contains('is-saving') && (curSavingLbl === 'ЗАГРУЗКА ФОТО...' || curSavingLbl === 'ЗАГРУЗКА МЕДИА...')) {
         actionBtn.classList.remove('is-saving');
         setActionBtnText('ОПУБЛИКОВАТЬ');
       }
+
       actionBtn.disabled = !hasUnsavedChanges();
     }
 
@@ -6957,37 +6959,37 @@
       for (const f of e.target.files || []) compressAndInsertImage(f);
       fileInput.value = '';
     });
-    const tgDropOverlay = document.getElementById('tgDropOverlay');
-    let dragFilesDepth = 0;
+       const tgDropOverlay = document.getElementById('tgDropOverlay');
+    const hasDraggedFiles = e => {
+      const types = e.dataTransfer ? Array.from(e.dataTransfer.types || []) : [];
+      return types.includes('Files') || (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0);
+    };
     const hideDropOverlay = () => {
-      dragFilesDepth = 0;
       if (tgDropOverlay) tgDropOverlay.classList.remove('is-visible');
     };
 
-    window.addEventListener('dragenter', e => {
+    document.addEventListener('dragenter', e => {
       if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
-      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
-        dragFilesDepth++;
+      if (hasDraggedFiles(e)) {
+        e.preventDefault();
         if (tgDropOverlay) tgDropOverlay.classList.add('is-visible');
       }
-    });
+    }, true);
 
-    window.addEventListener('dragleave', e => {
-      if (!dragFilesDepth) return;
-      dragFilesDepth = Math.max(0, dragFilesDepth - 1);
-      if (dragFilesDepth === 0 && tgDropOverlay) {
+    document.addEventListener('dragover', e => {
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
+      if (hasDraggedFiles(e)) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        if (tgDropOverlay) tgDropOverlay.classList.add('is-visible');
+      }
+    }, true);
+
+    document.addEventListener('dragleave', e => {
+      if (!e.relatedTarget && tgDropOverlay) {
         tgDropOverlay.classList.remove('is-visible');
       }
-    });
-
-    window.addEventListener('dragover', e => {
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
-      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'copy';
-        if (tgDropOverlay) tgDropOverlay.classList.add('is-visible');
-      }
-    });
+    }, true);
 
     window.addEventListener('drop', e => {
       hideDropOverlay();
@@ -8921,10 +8923,9 @@
         storyEl.appendChild(wrap);
         storyEl.appendChild(afterP);
       }
-
+      window.__activeCloudUploads = (window.__activeCloudUploads || 0) + 1;
       window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
       updatePublishState();
-
       try {
         const fd = new FormData();
         fd.append('file', file);
@@ -8972,7 +8973,8 @@
         wrap.remove();
         afterP.remove();
         showToast('Ошибка загрузки медиа: ' + err.message, true);
-      } finally {
+           } finally {
+        window.__activeCloudUploads = Math.max(0, (window.__activeCloudUploads || 0) - 1);
         window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
         updatePublishState();
         saveDraftToLocal();
