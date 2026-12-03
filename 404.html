@@ -7598,15 +7598,23 @@
           const mediaEl = node.querySelector('audio, video');
           const src = (mediaEl?.getAttribute('src') || '').trim();
           if (/^https:\/\/res\.cloudinary\.com\//i.test(src)) {
-            const isAudio = mediaEl.tagName.toUpperCase() === 'AUDIO';
-            const rawName = (node.querySelector('.tg-cloud-audio-title')?.textContent || 'media').trim().slice(0, 140);
+                        const isAudio = mediaEl.tagName.toUpperCase() === 'AUDIO';
+            const fallbackUrlName = decodeURIComponent((src.split('/').pop() || 'Аудиозапись').split('?')[0]);
+            const rawName = (
+              node.querySelector('.tg-cloud-audio-title')?.textContent ||
+              node.dataset?.title ||
+              mediaEl.getAttribute('title') ||
+              fallbackUrlName
+            ).trim().slice(0, 140);
             const wrap = document.createElement('div');
             wrap.className = 'tg-cloud-media ' + (isAudio ? 'is-audio' : 'is-video');
+            wrap.dataset.title = rawName;
             wrap.setAttribute('contenteditable', 'false');
             if (isAudio) {
               const titleDiv = document.createElement('div');
               titleDiv.className = 'tg-cloud-audio-title';
               titleDiv.textContent = rawName;
+
               const au = document.createElement('audio');
               au.controls = true;
               au.preload = 'metadata';
@@ -8308,18 +8316,20 @@
         const json = await res.json();
         const secureUrl = String(json?.secure_url || '').trim();
         if (!/^https:\/\//i.test(secureUrl)) throw new Error('Не получена ссылка');
-
         wrap.innerHTML = '';
+        const finalTitle = String(json?.original_filename ? `${json.original_filename}${json.format ? '.' + json.format : ''}` : cleanName).trim() || cleanName;
+        wrap.dataset.title = finalTitle;
         if (isAudio) {
           const titleDiv = document.createElement('div');
           titleDiv.className = 'tg-cloud-audio-title';
-          titleDiv.textContent = cleanName;
+          titleDiv.textContent = finalTitle;
           const au = document.createElement('audio');
           au.controls = true;
           au.preload = 'metadata';
           au.src = secureUrl;
           wrap.append(titleDiv, au);
         } else {
+
           const vd = document.createElement('video');
           vd.controls = true;
           vd.playsInline = true;
