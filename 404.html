@@ -8628,22 +8628,34 @@
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
           autoplayedAudioEl = singleAudio;
-          const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+                    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
           if (isMobileDevice) {
-            singleAudio.setAttribute('playsinline', '');
-            singleAudio.setAttribute('autoplay', '');
-            singleAudio.autoplay = true;
             singleAudio.preload = 'auto';
-            const playMobile = () => {
-              if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
-              if (!singleAudio.paused && !singleAudio.muted) return;
-              singleAudio.muted = false;
+            singleAudio.playsInline = true;
+            singleAudio.muted = false;
+            singleAudio.play().catch(() => {
+              singleAudio.muted = true;
               singleAudio.play().catch(() => {});
-            };
-            playMobile();
-            singleAudio.addEventListener('loadeddata', playMobile, { once: true });
-            singleAudio.addEventListener('canplay', playMobile, { once: true });
+              const unlockEvents = ['touchstart', 'touchend', 'touchmove', 'pointerdown', 'click', 'scroll'];
+              const unmuteOnTouch = () => {
+                if (!singleAudio.isConnected) {
+                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
+                  return;
+                }
+                if (isAudioAutoplayEnabled()) {
+                  singleAudio.muted = false;
+                  if (singleAudio.paused) singleAudio.play().catch(() => {});
+                }
+                if (!singleAudio.muted && !singleAudio.paused) {
+                  unlockEvents.forEach(ev => document.removeEventListener(ev, unmuteOnTouch, true));
+                }
+              };
+              unlockEvents.forEach(evt => {
+                document.addEventListener(evt, unmuteOnTouch, { passive: true, capture: true });
+              });
+            });
           } else {
+
             singleAudio.setAttribute('playsinline', '');
             const tryPlay = () => {
               if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
