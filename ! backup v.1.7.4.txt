@@ -3265,7 +3265,7 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-                                 <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.3</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">😴</span><span id="devDownloadWrap" class="dev-download-wrap"><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
+                                 <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.4</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">😴</span><span id="devDownloadWrap" class="dev-download-wrap"><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
     <button id="switchAccBtn" class="switch-acc-btn" type="button" title="Сейчас: lordman (нажмите, чтобы перейти в admin)">
 
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
@@ -10873,22 +10873,27 @@
             <h4 class="panel-section-title">Резервное копирование</h4>
             <span id="backupFreshnessBadge" style="font-size:11.5px; font-weight:600; color:var(--muted);">Бэкап ещё не создавался</span>
           </div>
-
           <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
             <div style="font-size:12.5px; color:var(--muted); line-height:1.4; flex:1; min-width:220px;">
-              Выгружает полную резервную копию всех данных сайта (включая ключи облаков, жалобы, баны, визиты и логи) в один JSON-файл.
+              Выгружает полную резервную копию базы данных (JSON) и полный архив файлов репозитория (ZIP).
             </div>
-            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0; flex-wrap:wrap;">
               <button type="button" id="exportSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Скачать бэкап (JSON)</button>
               <button type="button" id="importSiteBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Восстановить из файла</button>
               <input type="file" id="importSiteBackupInput" accept=".json,application/json" style="display:none;">
             </div>
           </div>
-          <div id="backupStatusMsg" style="font-size:12px; color:var(--muted); margin-top:8px; min-height:16px;"></div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:10px; padding-top:10px; border-top:1px solid var(--border-light);">
+            <div style="font-size:12px; color:var(--muted);">Репозиторий для полного ZIP-архива (хранится закрыто, только для админа):</div>
+            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+              <input type="password" id="githubRepoPathInput" placeholder="логин/репозиторий" title="Например: username/tgtype (видит только админ)" style="width:175px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:12px; outline:none;">
+              <button type="button" id="saveGithubRepoBtn" class="panel-online-btn">ОК</button>
+              <button type="button" id="clearGithubRepoBtn" class="panel-online-btn" title="Очистить привязку">Сброс</button>
+            </div>
+          </div>
+        <div id="backupStatusMsg" style="font-size:12px; color:var(--muted); margin-top:8px;"></div>
         </div>
-
       `;
-
             storyEl.after(wrap);
       wrap.querySelectorAll('.online-table-wrap, .users-dir-table-wrap').forEach(scrollBox => {
         let isDragging = false;
@@ -10897,14 +10902,12 @@
         let startScrollLeft = 0;
         let selectPauseUntil = 0;
         let pauseTimer = null;
-
         const restoreGrabCursor = () => {
           if (Date.now() >= selectPauseUntil) {
             scrollBox.style.cursor = 'grab';
           }
         };
         scrollBox.style.cursor = 'grab';
-
         scrollBox.addEventListener('mousedown', e => {
           if (e.button === 1) {
             e.preventDefault();
@@ -10924,7 +10927,7 @@
           scrollBox.style.cursor = 'grabbing';
           scrollBox.style.userSelect = 'none';
         });
-
+        
         window.addEventListener('mousemove', e => {
           if (!isDragging) return;
           const x = e.pageX - scrollBox.offsetLeft;
@@ -11674,12 +11677,72 @@
       const bansSectionTitle = wrap.querySelector('#bansSectionTitle');
       const exportSiteBackupBtn = wrap.querySelector('#exportSiteBackupBtn');
       const importSiteBackupBtn = wrap.querySelector('#importSiteBackupBtn');
-            const importSiteBackupInput = wrap.querySelector('#importSiteBackupInput');
+      const importSiteBackupInput = wrap.querySelector('#importSiteBackupInput');
       const backupStatusMsg = wrap.querySelector('#backupStatusMsg');
+      if (backupStatusMsg) backupStatusMsg.style.display = 'none';
       const backupFreshnessBadge = wrap.querySelector('#backupFreshnessBadge');
       const LAST_BACKUP_AT_KEY = 'tgtype_last_backup_at';
+      const githubRepoPathInput = wrap.querySelector('#githubRepoPathInput');
+      const saveGithubRepoBtn = wrap.querySelector('#saveGithubRepoBtn');
+      const clearGithubRepoBtn = wrap.querySelector('#clearGithubRepoBtn');
+      let adminGithubRepoPath = '';
+
+      db.collection('settings').doc('admin_secrets').get().then(doc => {
+        if (doc && doc.exists) {
+          adminGithubRepoPath = String(doc.data()?.githubRepoPath || '').trim();
+          if (githubRepoPathInput && document.activeElement !== githubRepoPathInput) {
+            githubRepoPathInput.value = adminGithubRepoPath;
+          }
+        }
+      }).catch(() => {});
+
+      const applyGithubRepoSave = async (rawVal) => {
+        const cleaned = String(rawVal || '')
+          .trim()
+          .replace(/^https?:\/\/github\.com\//i, '')
+          .replace(/^\/+|\/+$/g, '')
+          .split('/')
+          .slice(0, 2)
+          .join('/');
+        if (cleaned && !cleaned.includes('/')) {
+          showToast('Укажите в формате: логин/репозиторий', true);
+          githubRepoPathInput?.focus();
+          return;
+        }
+        saveGithubRepoBtn.disabled = true;
+        clearGithubRepoBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('admin_secrets').set({
+            githubRepoPath: cleaned
+          }, { merge: true });
+          adminGithubRepoPath = cleaned;
+          if (githubRepoPathInput) githubRepoPathInput.value = cleaned;
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: ${cleaned ? 'Привязан GitHub-репозиторий для ZIP-бэкапа' : 'Очищена привязка GitHub-репозитория'}`
+            : (cleaned ? 'Привязан GitHub-репозиторий для ZIP-бэкапа' : 'Очищена привязка GitHub-репозитория'));
+          showToast(cleaned ? 'Репозиторий сохранен в закрытом хранилище' : 'Привязка репозитория очищена');
+        } catch (err) {
+          alert('Ошибка сохранения (проверьте Firestore Rules): ' + err.message);
+        } finally {
+          saveGithubRepoBtn.disabled = false;
+          clearGithubRepoBtn.disabled = false;
+        }
+      };
+
+      if (saveGithubRepoBtn) saveGithubRepoBtn.addEventListener('click', () => applyGithubRepoSave(githubRepoPathInput.value));
+      if (clearGithubRepoBtn) clearGithubRepoBtn.addEventListener('click', () => applyGithubRepoSave(''));
+      if (githubRepoPathInput) {
+        githubRepoPathInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyGithubRepoSave(githubRepoPathInput.value);
+          }
+        });
+      }
 
       const refreshBackupFreshnessUI = () => {
+
         if (!backupFreshnessBadge) return;
         const ts = Number(localStorage.getItem(LAST_BACKUP_AT_KEY) || 0);
         if (!ts) {
@@ -11692,11 +11755,11 @@
         const todayStart = new Date();
         todayStart.setHours(0, 0, 0, 0);
         const hm = new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-        backupFreshnessBadge.style.color = 'var(--muted)';
+                backupFreshnessBadge.style.color = 'var(--muted)';
         if (ts >= todayStart.getTime()) {
-          backupFreshnessBadge.innerHTML = `Последний бэкап: <span style="color:#28a745;">сегодня в ${hm}</span>`;
+          backupFreshnessBadge.textContent = `Последний бэкап: сегодня в ${hm}`;
         } else if (diffDays <= 6) {
-          backupFreshnessBadge.innerHTML = `Последний бэкап: <span style="color:#28a745;">${formatRuDate(ts)}</span>`;
+          backupFreshnessBadge.textContent = `Последний бэкап: ${formatRuDate(ts)}`;
         } else {
           backupFreshnessBadge.innerHTML = `Последний бэкап: <span style="color:#f5b014;">${diffDays} дн. назад</span>`;
         }
@@ -11709,10 +11772,12 @@
           if (!db || !currentUser || !isAdmin(currentUser)) return;
           exportSiteBackupBtn.disabled = true;
           importSiteBackupBtn.disabled = true;
+          backupStatusMsg.style.display = 'block';
           backupStatusMsg.style.color = 'var(--muted)';
           backupStatusMsg.textContent = 'Сбор используемого контента (статьи, чанки, пользователи, настройки)...';
+
           try {
-                        const [articlesSnap, usersSnap, userPrivSnap, reportsSnap, banUsersSnap, banIpsSnap, banUasSnap, presenceSnap, logsSnap, globalSnap, secretsSnap] = await Promise.all([
+              const [articlesSnap, usersSnap, userPrivSnap, reportsSnap, banUsersSnap, banIpsSnap, banUasSnap, presenceSnap, logsSnap, globalSnap, secretsSnap] = await Promise.all([
               db.collection('articles').get(),
               db.collection('users').get(),
               db.collection('user_private').get().catch(() => ({ docs: [] })),
@@ -11823,21 +11888,61 @@
                 for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
                 return (c ^ 0xffffffff) >>> 0;
               };
-              const siteFiles = ['index.html', '404.html', 'CNAME', 'firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'];
-              const entries = [];
+                                          const entries = [];
               const enc = new TextEncoder();
               const nocache = Date.now();
-              await Promise.all(siteFiles.map(async fname => {
-                try {
-                  const r = await fetch(`/${fname}?_zip=${nocache}`, { cache: 'no-store' });
-                  if (!r.ok) return;
-                  const data = new Uint8Array(await r.arrayBuffer());
-                  if (!data.length) return;
-                  entries.push({ nameBytes: enc.encode(fname), data, crc: crc32(data) });
-                } catch (e) {}
-              }));
+                            let fetchedViaGitHub = false;
+              try {
+                let repoFull = adminGithubRepoPath;
+                if (!repoFull) {
+                  const secDoc = await db.collection('settings').doc('admin_secrets').get().catch(() => null);
+                  if (secDoc && secDoc.exists) repoFull = String(secDoc.data()?.githubRepoPath || '').trim();
+                }
+                if (repoFull && repoFull.includes('/')) {
+                  const [ghOwner, ghRepo] = repoFull.split('/');
+                  const apiHost = ['api', 'github', 'com'].join('.');
+                  const rawHost = ['raw', 'githubusercontent', 'com'].join('.');
+                  const treeRes = await fetch(`https://${apiHost}/repos/${encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/git/trees/main?recursive=1&_=${nocache}`);
+                  if (treeRes.ok) {
+                    const treeJson = await treeRes.json();
+                    const blobs = (treeJson.tree || []).filter(item => item.type === 'blob' && item.path);
+                    await Promise.all(blobs.map(async item => {
+                      try {
+                        const rawUrl = `https://${rawHost}/${encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/main/${item.path.split('/').map(encodeURIComponent).join('/')}?_=${nocache}`;
+                        const fr = await fetch(rawUrl, { cache: 'no-store' });
+                        if (!fr.ok) return;
+                        const data = new Uint8Array(await fr.arrayBuffer());
+                        entries.push({ nameBytes: enc.encode(item.path), data, crc: crc32(data) });
+                      } catch (e) {}
+                    }));
+                    if (entries.length > 0) fetchedViaGitHub = true;
+                  }
+                }
+              } catch (e) {}
+              if (!fetchedViaGitHub) {
+                const verNum = (document.getElementById('siteVerBadge')?.textContent || '').replace(/^beta\s*/i, '').trim();
+                const fallbackFiles = [
+                  'index.html',
+                  '404.html',
+                  'index.txt',
+                  ...(verNum ? [`! backup ${verNum}.txt`] : []),
+                  'firebase-app-compat.js',
+                  'firebase-auth-compat.js',
+                  'firebase-firestore-compat.js'
+                ];
+                await Promise.all(fallbackFiles.map(async fname => {
+                  try {
+                    const r = await fetch(`/${encodeURIComponent(fname)}?_zip=${nocache}`, { cache: 'no-store' });
+                    if (!r.ok) return;
+                    const data = new Uint8Array(await r.arrayBuffer());
+                    if (!data.length) return;
+                    entries.push({ nameBytes: enc.encode(fname), data, crc: crc32(data) });
+                  } catch (e) {}
+                }));
+                const cnameData = enc.encode(window.location.hostname || 'tgtype.click');
+                entries.push({ nameBytes: enc.encode('CNAME'), data: cnameData, crc: crc32(cnameData) });
+              }
               if (!entries.length) return null;
-
               const parts = [];
               const central = [];
               let offset = 0;
@@ -11930,11 +12035,11 @@
             const rawText = await file.text();
             const parsed = JSON.parse(rawText);
             if (!parsed || parsed.app !== 'tgtype' || typeof parsed.articles !== 'object') {
+              backupStatusMsg.style.display = 'block';
               backupStatusMsg.style.color = '#d9534f';
               backupStatusMsg.textContent = 'Неверный формат файла: выберите JSON-бэкап, созданный на tgtype.';
               return;
             }
-
             const artEntries = Object.entries(parsed.articles || {});
             const usrEntries = Object.entries(parsed.users || {});
             const privEntries = Object.entries(parsed.user_private || {});
@@ -11954,9 +12059,9 @@
             if (!ok) return;
                         exportSiteBackupBtn.disabled = true;
             importSiteBackupBtn.disabled = true;
+            backupStatusMsg.style.display = 'block';
             backupStatusMsg.style.color = 'var(--muted)';
             backupStatusMsg.textContent = 'Проверка существующих записей в базе...';
-
             const existingArtsSet = new Set(liveState.articleDocs.map(a => a.id));
             const existingUsersSet = new Set(liveState.userDocs.map(u => u.uid).filter(Boolean));
             const existingRepsSet = new Set(liveState.reports.map(r => r.docId));
