@@ -1764,14 +1764,105 @@
     @media (max-width: 520px) {
       .tg-ap-vol { width: 44px; }
     }
-
+    #story .tg-cloud-media.is-video {
+      background: #111317;
+      border-color: #252a34;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+    }
+    .tg-vp-stage {
+      position: relative;
+      background: #000;
+      border-radius: 9px 9px 0 0;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    #story[contenteditable="true"] .tg-vp-stage {
+      pointer-events: none;
+    }
     #story .tg-cloud-media video {
       display: block;
       width: 100%;
       max-height: 520px;
       background: #000;
       outline: none;
+      border-radius: 0;
     }
+    .tg-vp-center-btn {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.92);
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(59, 130, 246, 0.92);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      cursor: pointer;
+      box-shadow: 0 6px 22px rgba(59, 130, 246, 0.52);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.16s ease, background-color 0.15s ease;
+      z-index: 3;
+    }
+    #story[contenteditable="false"] .tg-vp-stage:hover .tg-vp-center-btn,
+    #story[contenteditable="false"] .tg-cloud-media.is-video.is-paused .tg-vp-center-btn {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    .tg-vp-center-btn:hover {
+      background: #2563eb;
+      transform: translate(-50%, -50%) scale(1.07) !important;
+    }
+    .tg-vp-controls {
+      padding: 10px 14px;
+      background: #111317;
+      border-top: 1px solid #252a34;
+      border-radius: 0 0 9px 9px;
+    }
+    .tg-vp-fs-btn {
+      background: none;
+      border: none;
+      color: #3b82f6;
+      cursor: pointer;
+      padding: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      flex-shrink: 0;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+    .tg-vp-fs-btn:hover {
+      color: #60a5fa;
+      background: rgba(59, 130, 246, 0.14);
+    }
+    .tg-cloud-media.is-video:fullscreen {
+      display: flex;
+      flex-direction: column;
+      background: #000;
+      border: none;
+      border-radius: 0;
+    }
+    .tg-cloud-media.is-video:fullscreen .tg-vp-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 0;
+    }
+    .tg-cloud-media.is-video:fullscreen video {
+      max-height: 100%;
+      height: 100%;
+    }
+    .tg-cloud-media.is-video:fullscreen .tg-vp-controls {
+      border-radius: 0;
+    }
+
     .tg-cloud-uploading {
       padding: 18px 14px;
       font-size: 13px;
@@ -8245,9 +8336,11 @@
           muteBtn.innerHTML = v === 0 ? AP_VOL_OFF_SVG : AP_VOL_ON_SVG;
           paintRangeFill(volEl, v * 100);
         });
-        audio.after(ui);
+                audio.after(ui);
       });
+      initCustomVideoPlayers();
       syncAllAudioAutoButtons();
+
       const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
       if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
         const firstCard = audioCards[0];
@@ -8287,10 +8380,173 @@
       }
 
     }
+    const VP_PLAY_BIG_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>';
+    const VP_PAUSE_BIG_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>';
+    const VP_FS_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+
+    function initCustomVideoPlayers() {
+      storyEl.querySelectorAll('.tg-cloud-media.is-video').forEach(card => {
+        const video = card.querySelector('video');
+        if (!video) return;
+        video.controls = false;
+        card.classList.toggle('is-paused', video.paused);
+
+        let stage = card.querySelector('.tg-vp-stage');
+        if (!stage) {
+          stage = document.createElement('div');
+          stage.className = 'tg-vp-stage';
+          video.replaceWith(stage);
+          stage.appendChild(video);
+        }
+        stage.querySelectorAll('.tg-vp-center-btn').forEach(old => old.remove());
+        card.querySelectorAll('.tg-vp-controls').forEach(old => old.remove());
+
+        const centerBtn = document.createElement('button');
+        centerBtn.type = 'button';
+        centerBtn.className = 'tg-vp-center-btn';
+        centerBtn.innerHTML = video.paused ? VP_PLAY_BIG_SVG : VP_PAUSE_BIG_SVG;
+        stage.appendChild(centerBtn);
+
+        const ui = document.createElement('div');
+        ui.className = 'tg-ap-controls tg-vp-controls';
+        ui.innerHTML = `
+          <button type="button" class="tg-ap-play-btn" title="Воспроизвести">${AP_PLAY_SVG}</button>
+          <span class="tg-ap-time">0:00 / 0:00</span>
+          <input type="range" class="tg-ap-range tg-ap-seek" min="0" max="1000" value="0">
+          <div class="tg-ap-vol-wrap">
+            <button type="button" class="tg-ap-mute-btn" title="Звук">${AP_VOL_ON_SVG}</button>
+            <input type="range" class="tg-ap-range tg-ap-vol" min="0" max="1" step="0.02" value="1">
+          </div>
+          <button type="button" class="tg-vp-fs-btn" title="На весь экран">${VP_FS_SVG}</button>
+        `;
+
+        const playBtn = ui.querySelector('.tg-ap-play-btn');
+        const timeEl = ui.querySelector('.tg-ap-time');
+        const seekEl = ui.querySelector('.tg-ap-seek');
+        const muteBtn = ui.querySelector('.tg-ap-mute-btn');
+        const volEl = ui.querySelector('.tg-ap-vol');
+        const fsBtn = ui.querySelector('.tg-vp-fs-btn');
+
+        const rawSavedVol = localStorage.getItem('tgtype_audio_vol');
+        const savedVol = rawSavedVol !== null ? Number(rawSavedVol) : 1;
+        if (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) {
+          video.volume = savedVol;
+          volEl.value = String(savedVol);
+        } else {
+          video.volume = 1;
+          volEl.value = '1';
+        }
+        paintRangeFill(seekEl, 0);
+        paintRangeFill(volEl, video.volume * 100);
+
+        const toggleVideoPlay = () => {
+          if (storyEl.isContentEditable) return;
+          if (video.paused) {
+            storyEl.querySelectorAll('audio, video').forEach(other => {
+              if (other !== video && !other.paused) other.pause();
+            });
+            video.muted = false;
+            video.play().catch(() => {});
+          } else {
+            video.pause();
+          }
+        };
+
+        const syncTimeUI = () => {
+          const cur = video.currentTime || 0;
+          const dur = video.duration || 0;
+          timeEl.textContent = `${formatAudioSec(cur)} / ${formatAudioSec(dur)}`;
+          const pct = dur > 0 ? (cur / dur) * 100 : 0;
+          seekEl.value = String(Math.round(pct * 10));
+          paintRangeFill(seekEl, pct);
+        };
+
+        stage.onclick = e => {
+          if (storyEl.isContentEditable) return;
+          e.preventDefault();
+          e.stopPropagation();
+          toggleVideoPlay();
+        };
+        stage.ondblclick = e => {
+          if (storyEl.isContentEditable) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          else card.requestFullscreen?.().catch(() => {});
+        };
+        playBtn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleVideoPlay();
+        });
+
+        video.addEventListener('play', () => {
+          card.classList.remove('is-paused');
+          playBtn.innerHTML = AP_PAUSE_SVG;
+          playBtn.title = 'Пауза';
+          centerBtn.innerHTML = VP_PAUSE_BIG_SVG;
+        });
+        video.addEventListener('pause', () => {
+          card.classList.add('is-paused');
+          playBtn.innerHTML = AP_PLAY_SVG;
+          playBtn.title = 'Воспроизвести';
+          centerBtn.innerHTML = VP_PLAY_BIG_SVG;
+        });
+        video.addEventListener('ended', () => {
+          card.classList.add('is-paused');
+          playBtn.innerHTML = AP_PLAY_SVG;
+          playBtn.title = 'Воспроизвести';
+          centerBtn.innerHTML = VP_PLAY_BIG_SVG;
+        });
+        video.addEventListener('loadedmetadata', syncTimeUI);
+        video.addEventListener('timeupdate', syncTimeUI);
+        if (video.readyState >= 1) syncTimeUI();
+
+        seekEl.addEventListener('input', e => {
+          e.stopPropagation();
+          const dur = video.duration || 0;
+          if (dur > 0) {
+            const pct = Number(seekEl.value) / 10;
+            video.currentTime = (pct / 100) * dur;
+            paintRangeFill(seekEl, pct);
+            timeEl.textContent = `${formatAudioSec(video.currentTime)} / ${formatAudioSec(dur)}`;
+          }
+        });
+
+        muteBtn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          video.muted = !video.muted;
+          const mutedNow = video.muted || video.volume === 0;
+          muteBtn.innerHTML = mutedNow ? AP_VOL_OFF_SVG : AP_VOL_ON_SVG;
+          paintRangeFill(volEl, mutedNow ? 0 : video.volume * 100);
+        });
+
+        volEl.addEventListener('input', e => {
+          e.stopPropagation();
+          const v = Number(volEl.value);
+          video.volume = v;
+          video.muted = v === 0;
+          localStorage.setItem('tgtype_audio_vol', String(v));
+          muteBtn.innerHTML = v === 0 ? AP_VOL_OFF_SVG : AP_VOL_ON_SVG;
+          paintRangeFill(volEl, v * 100);
+        });
+
+        fsBtn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          else card.requestFullscreen?.().catch(() => {});
+        });
+
+        stage.after(ui);
+      });
+    }
 
     const audioObserver = new MutationObserver(() => {
-      const hasUninit = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio')).some(c => c.querySelector('audio') && !c.querySelector('.tg-ap-controls'));
-      if (hasUninit) initCustomAudioPlayers();
+      const hasUninitAudio = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio')).some(c => c.querySelector('audio') && !c.querySelector('.tg-ap-controls'));
+      const hasUninitVideo = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-video')).some(c => c.querySelector('video') && !c.querySelector('.tg-vp-controls'));
+      if (hasUninitAudio || hasUninitVideo) initCustomAudioPlayers();
     });
     audioObserver.observe(storyEl, { childList: true, subtree: true });
 
@@ -8399,15 +8655,14 @@
           au.preload = 'metadata';
           au.src = secureUrl;
           wrap.append(titleDiv, au);
-        } else {
+                    } else {
+              const vd = document.createElement('video');
+              vd.playsInline = true;
+              vd.preload = 'metadata';
+              vd.src = src;
+              wrap.appendChild(vd);
+            }
 
-          const vd = document.createElement('video');
-          vd.controls = true;
-          vd.playsInline = true;
-          vd.preload = 'metadata';
-          vd.src = secureUrl;
-          wrap.appendChild(vd);
-        }
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'tg-ymusic-del';
