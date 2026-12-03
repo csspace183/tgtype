@@ -4341,11 +4341,22 @@
     let slideBackTimer = null;
     let logoutMsgTimer = null;
     let isManualLogout = false;
-    if (window.location.search.includes('_r=')) {
+        const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    const isManualReload = (navEntry && navEntry.type === 'reload') || (performance.navigation && performance.navigation.type === 1);
+    if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('_r');
+      cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    } else if (isManualReload && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
+      const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
+      if (slugCheck && slugCheck !== 'blog' && slugCheck !== 'panel' && slugCheck !== 'changelog') {
+        const navUrl = new URL(window.location.href);
+        navUrl.searchParams.set('_ap', '1');
+        window.location.replace(navUrl.toString());
+      }
     }
+
     const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
     let currentSlug = pathSlug;
 
