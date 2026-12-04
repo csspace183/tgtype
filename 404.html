@@ -1374,6 +1374,118 @@
       font-size: 12px;
       color: var(--muted);
     }
+    .social-profile-card {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--surface);
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .social-profile-cover {
+      height: 84px;
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.16), rgba(16, 185, 129, 0.12));
+      border-bottom: 1px solid var(--border-light);
+    }
+    .social-profile-body {
+      padding: 0 22px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .social-profile-avatar {
+      width: 82px;
+      height: 82px;
+      border-radius: 50%;
+      border: 3px solid var(--surface);
+      box-shadow: 0 0 0 1px var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: -41px;
+      user-select: none;
+    }
+    .social-profile-name-row {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .social-profile-login {
+      font-size: 21px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.2;
+    }
+    .user-role-tag {
+      font-size: 12px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      line-height: 1.3;
+    }
+    .user-role-tag.is-user {
+      color: var(--text);
+      font-weight: 400;
+    }
+    .user-role-tag.is-premium {
+      color: #2f80ed;
+      font-weight: 700;
+      border-color: rgba(47, 128, 237, 0.4);
+      background: rgba(47, 128, 237, 0.1);
+    }
+    .user-role-tag.is-admin {
+      color: #ff3b30;
+      font-weight: 700;
+      border-color: rgba(255, 59, 48, 0.4);
+      background: rgba(255, 59, 48, 0.1);
+    }
+    .social-profile-activity {
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .social-online-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #28a745;
+      display: inline-block;
+      box-shadow: 0 0 0 2px rgba(40, 167, 69, 0.22);
+    }
+    .social-profile-stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(120px, 1fr));
+      gap: 10px;
+      width: 100%;
+      max-width: 360px;
+      margin-top: 16px;
+    }
+    .social-stat-pill {
+      background: var(--bg);
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .social-stat-val {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .social-stat-lbl {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
     .settings-tabs-bar {
       display: flex;
       gap: 8px;
@@ -9930,10 +10042,11 @@
             visitStartedAt: getActiveVisitStartTs(),
             lastSeen: Date.now(),
             day: todayKey,
-
-            uid: uUid,
+                        uid: uUid,
             user: uLogin || 'Гость',
+            hideActivity: localStorage.getItem('tgtype_hide_activity') === '1',
             lastBannedAccount: rememberedPrev,
+
             lastKnownAccount: knownPrev,
             path: basePath + authModalSuffix,
             authFailed: hasAuthAttemptError,
@@ -10170,9 +10283,17 @@
           }
           updateMaintenanceScreen();
                     pingPresence();
-          if (user) {
+                   if (user) {
             if (!sessionStorage.getItem('tgtype_session_auth_at')) {
               sessionStorage.setItem('tgtype_session_auth_at', String(Date.now()));
+            }
+            if (db) {
+              db.collection('users').doc(user.uid).get().then(uDoc => {
+                if (uDoc.exists) {
+                  const showAct = uDoc.data()?.showLastActivity !== false;
+                  localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
+                }
+              }).catch(() => {});
             }
             isManualLogout = false;
 
@@ -10681,11 +10802,12 @@
       const diffDays = Math.floor(diffHours / 24);
       return `${diffDays} дн. назад`;
     }
-        async function loadUserProfilePage() {
+          async function loadUserProfilePage() {
       metaInfoEl.style.display = 'none';
       toolbarRow.style.display = 'none';
       storyEl.style.display = 'none';
       actionBtn.style.display = 'none';
+      titleEl.style.display = 'none';
       titleEl.contentEditable = false;
       editorHeader.classList.remove('is-editing');
       updateFixedHeader();
@@ -10702,13 +10824,13 @@
 
       if (!targetUid && !targetLoginParam) {
         hideLoader();
+        titleEl.style.display = '';
         titleEl.textContent = 'Пользователь не найден';
         document.title = 'Пользователь не найден — tgtype';
         setStatus('Не указан пользователь.', 'error');
         return;
       }
 
-      titleEl.textContent = 'Профиль пользователя';
       document.title = `${targetLoginParam || 'Профиль'} — tgtype`;
       setStatus('');
 
@@ -10727,37 +10849,98 @@
         }
 
         const displayLogin = uData.login || targetLoginParam || 'Пользователь';
+        const displayLoginLow = String(displayLogin).toLowerCase();
         const regTs = Number(uData.createdAt || 0);
         let publicCount = 0;
+        let lastSeenTs = Number(uData.lastLoginAt || regTs || 0);
+        let isOnlineNow = false;
+
         if (resolvedUid) {
-          const metaSnap = await db.collection('articles_meta').where('ownerUid', '==', resolvedUid).get();
+          const [metaSnap, presSnap] = await Promise.all([
+            db.collection('articles_meta').where('ownerUid', '==', resolvedUid).get(),
+            db.collection('presence').where('uid', '==', resolvedUid).get().catch(() => null)
+          ]);
           metaSnap.forEach(d => {
             if (!d.data()?.isPrivate) publicCount++;
           });
+          const now = Date.now();
+          if (presSnap && !presSnap.empty) {
+            presSnap.forEach(d => {
+              const p = d.data() || {};
+              const seen = Number(p.lastSeen || 0);
+              if (seen > lastSeenTs) lastSeenTs = seen;
+              if (!p.isOffline && seen && (now - seen) <= 65 * 1000) {
+                isOnlineNow = true;
+              }
+            });
+          }
+        }
+
+        const isSelf = Boolean(currentUser && resolvedUid && currentUser.uid === resolvedUid);
+        const isLordmanViewer = Boolean(currentUser && isAdmin(currentUser));
+        if (isSelf) isOnlineNow = true;
+
+        // Определение роли: Админ / Премиум / Пользователь
+        const premUntil = Number(uData.premiumUntil || 0);
+        const isTargetAdmin = displayLoginLow === ADMIN_LOGIN;
+        const isTargetPremium = !isTargetAdmin && premUntil > Date.now();
+        let roleHtml = '<span class="user-role-tag is-user">Пользователь</span>';
+        if (isTargetAdmin) {
+          roleHtml = '<span class="user-role-tag is-admin">Админ</span>';
+        } else if (isTargetPremium) {
+          roleHtml = '<span class="user-role-tag is-premium">Премиум</span>';
+        }
+
+        // Последняя активность
+        const showActivity = uData.showLastActivity !== false;
+        let activityHtml = '';
+        if (!showActivity && !isSelf && !isLordmanViewer) {
+          activityHtml = '<span>Скрыто</span>';
+        } else {
+          const hiddenTag = (!showActivity && isLordmanViewer && !isSelf) ? ' <span style="color:var(--muted); font-weight:400;">(скрыто)</span>' : '';
+          if (isOnlineNow) {
+            activityHtml = `<span class="social-online-dot"></span><span style="color:#28a745; font-weight:700;">Онлайн</span>${hiddenTag}`;
+          } else {
+            const seenStr = lastSeenTs ? `Был ${formatRuDate(lastSeenTs)}` : 'Не в сети';
+            activityHtml = `<span>${escapeHtml(seenStr)}</span>${hiddenTag}`;
+          }
         }
 
         const allowDm = uData.allowDirectMessages !== false;
-        const isSelf = Boolean(currentUser && resolvedUid && currentUser.uid === resolvedUid);
-        const isLordman = Boolean(currentUser && isAdmin(currentUser));
-        const canSendSms = Boolean(resolvedUid && !isSelf && (allowDm || isLordman));
+        const canSendSms = Boolean(resolvedUid && !isSelf && (allowDm || isLordmanViewer));
 
         const wrap = document.createElement('div');
         wrap.className = 'panel-wrap';
         wrap.innerHTML = `
-          <div class="settings-profile-hero">
-            <div class="settings-avatar-circle" aria-hidden="true">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            </div>
-            <div class="settings-profile-login">${escapeHtml(displayLogin)}</div>
-            <div class="settings-profile-reg">Дата регистрации: ${regTs ? formatRuDate(regTs) : 'неизвестно'}</div>
-            <div class="settings-profile-reg">Опубликовано статей: <b style="color:var(--text);">${publicCount}</b></div>
-            ${canSendSms ? `
-              <div style="margin-top:8px;">
-                <button type="button" id="userProfileSendSmsBtn" class="btn-primary" style="padding:9px 20px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer;">Отправить сообщение</button>
+          <div class="social-profile-card">
+            <div class="social-profile-cover"></div>
+            <div class="social-profile-body">
+              <div class="social-profile-avatar" aria-hidden="true">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
               </div>
-            ` : (!isSelf && !allowDm ? `
-              <div style="margin-top:6px; font-size:12px; color:var(--muted);">Пользователь запретил отправлять ему сообщения.</div>
-            ` : '')}
+              <div class="social-profile-name-row">
+                <span class="social-profile-login">${escapeHtml(displayLogin)}</span>
+                ${roleHtml}
+              </div>
+              <div class="social-profile-activity">${activityHtml}</div>
+              <div class="social-profile-stats">
+                <div class="social-stat-pill">
+                  <div class="social-stat-val">${regTs ? formatRuDate(regTs) : '—'}</div>
+                  <div class="social-stat-lbl">Дата регистрации</div>
+                </div>
+                <div class="social-stat-pill">
+                  <div class="social-stat-val">${publicCount}</div>
+                  <div class="social-stat-lbl">Опубликовано статей</div>
+                </div>
+              </div>
+              ${canSendSms ? `
+                <div style="margin-top:16px;">
+                  <button type="button" id="userProfileSendSmsBtn" class="btn-primary" style="padding:9px 22px; border-radius:20px; font-size:13px; font-weight:600; cursor:pointer;">Отправить сообщение</button>
+                </div>
+              ` : (!isSelf && !allowDm ? `
+                <div style="margin-top:12px; font-size:12px; color:var(--muted);">Пользователь запретил отправлять ему сообщения.</div>
+              ` : '')}
+            </div>
           </div>
         `;
         storyEl.after(wrap);
@@ -10843,9 +11026,10 @@
         });
       }
       userSessionsList.sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0));
-
       const allowDmInitial = userDocData.allowDirectMessages !== false;
+      const showActivityInitial = userDocData.showLastActivity !== false;
       const autoAudioInitial = isAudioAutoplayEnabled();
+
       const createdAtTs = Number(userDocData.createdAt || (currentUser.metadata?.creationTime ? Date.parse(currentUser.metadata.creationTime) : 0));
             const wrap = document.createElement('div');
       wrap.className = 'panel-wrap';
@@ -10861,13 +11045,13 @@
         <div class="panel-section">
           <h4 class="panel-section-title">Личные настройки</h4>
           <ul class="panel-toggle-list">
-            <li class="panel-toggle-item">
+                        <li class="panel-toggle-item">
               <div>
-                <div class="panel-toggle-title">Разрешить писать мне сообщения</div>
-                <div class="panel-toggle-desc">Другие пользователи смогут отправить вам личное сообщение со страницы вашей статьи</div>
+                <div class="panel-toggle-title">Показывать последнюю активность</div>
+                <div class="panel-toggle-desc">Отображает статус «Онлайн» или время последнего визита в вашем профиле</div>
               </div>
               <label class="tg-switch">
-                <input type="checkbox" id="settingsAllowDmToggle" ${allowDmInitial ? 'checked' : ''}>
+                <input type="checkbox" id="settingsShowActivityToggle" ${showActivityInitial ? 'checked' : ''}>
                 <span class="tg-switch-slider"></span>
               </label>
             </li>
@@ -10952,9 +11136,32 @@
           allowDmToggle.disabled = false;
         }
       });
+      // 1.5. Переключатель отображения последней активности
+      const showActivityToggle = wrap.querySelector('#settingsShowActivityToggle');
+      if (showActivityToggle) {
+        showActivityToggle.addEventListener('change', async () => {
+          const nextVal = showActivityToggle.checked;
+          showActivityToggle.disabled = true;
+          try {
+            await db.collection('users').doc(currentUser.uid).set({
+              showLastActivity: nextVal
+            }, { merge: true });
+            localStorage.setItem('tgtype_hide_activity', nextVal ? '0' : '1');
+            if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
+            writeSiteLog(`${login}: ${nextVal ? 'Включил' : 'Скрыл'} отображение последней активности`);
+            showToast(nextVal ? 'Последняя активность видна всем' : 'Последняя активность скрыта');
+          } catch (err) {
+            showActivityToggle.checked = !nextVal;
+            alert('Ошибка сохранения: ' + err.message);
+          } finally {
+            showActivityToggle.disabled = false;
+          }
+        });
+      }
 
       // 2. Переключатель автовоспроизведения аудио (синхронно с плеером)
       const autoAudioToggle = wrap.querySelector('#settingsAutoAudioToggle');
+
       autoAudioToggle.addEventListener('change', () => {
         const nextVal = autoAudioToggle.checked;
         localStorage.setItem(AUDIO_AUTOPLAY_KEY, nextVal ? '1' : '0');
@@ -11779,8 +11986,50 @@
           </div>
 
         </div>
+                <div class="panel-section">
+          <h4 class="panel-section-title">Управление премиум-статусом</h4>
+          <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
+            <input type="text" id="premSearchLoginInput" placeholder="Логин пользователя..." style="flex:1; min-width:160px; padding:7px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:13px; outline:none;">
+            <button type="button" id="premSearchBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Найти</button>
+          </div>
+          <div id="premResultBox" style="display:none; background:var(--bg); border:1px solid var(--border-light); border-radius:10px; padding:11px 13px; margin-bottom:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div>
+                <div style="font-size:13.5px; font-weight:700; color:var(--text);" id="premFoundLoginLabel">—</div>
+                <div style="font-size:12px; color:var(--muted); margin-top:2px;" id="premFoundStatusLabel">Статус: Пользователь</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <input type="number" id="premDaysInput" min="1" max="3650" value="30" placeholder="Дней" style="width:74px; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; font-weight:700; text-align:center; outline:none;">
+                <button type="button" id="premGrantBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px; border-color:#2f80ed; color:#2f80ed;">Выдать премиум</button>
+                <button type="button" id="premRevokeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#d9534f; color:#d9534f;">Забрать</button>
+              </div>
+            </div>
+          </div>
+          <div id="premStatusMsg" style="font-size:12px; color:var(--muted); min-height:16px; margin-bottom:8px;"></div>
+          <div class="online-box is-collapsed" id="premListBox" style="margin-top:4px;">
+            <div class="online-box-head" id="premListHead" style="cursor:pointer; user-select:none;">
+              <span id="premListTitle">Премиум-пользователи (0)</span>
+              <button type="button" id="togglePremListBtn" class="panel-online-btn">Развернуть ▾</button>
+            </div>
+            <div class="online-table-wrap">
+              <table class="online-table">
+                <thead>
+                  <tr>
+                    <th>Логин</th>
+                    <th>Действует до</th>
+                    <th>Осталось</th>
+                    <th>Действие</th>
+                  </tr>
+                </thead>
+                <tbody id="premListBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <div class="panel-section">
           <h4 class="panel-section-title">Смена владельца статьи</h4>
+
           <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
             <input type="text" id="transferSlugInput" placeholder="Ссылка на статью или slug (например, /my-post)" style="flex:1; min-width:0; padding:7px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:13px; outline:none;">
             <button type="button" id="transferSearchBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Поиск</button>
@@ -12314,7 +12563,149 @@
         window.removeEventListener('online', onNetStatusChange);
         window.removeEventListener('offline', onNetStatusChange);
       };
-                  const transferSlugInput = wrap.querySelector('#transferSlugInput');
+            const premSearchLoginInput = wrap.querySelector('#premSearchLoginInput');
+      const premSearchBtn = wrap.querySelector('#premSearchBtn');
+      const premResultBox = wrap.querySelector('#premResultBox');
+      const premFoundLoginLabel = wrap.querySelector('#premFoundLoginLabel');
+      const premFoundStatusLabel = wrap.querySelector('#premFoundStatusLabel');
+      const premDaysInput = wrap.querySelector('#premDaysInput');
+      const premGrantBtn = wrap.querySelector('#premGrantBtn');
+      const premRevokeBtn = wrap.querySelector('#premRevokeBtn');
+      const premStatusMsg = wrap.querySelector('#premStatusMsg');
+      const premListBox = wrap.querySelector('#premListBox');
+      const premListHead = wrap.querySelector('#premListHead');
+      const premListTitle = wrap.querySelector('#premListTitle');
+      const togglePremListBtn = wrap.querySelector('#togglePremListBtn');
+      const premListBody = wrap.querySelector('#premListBody');
+      let foundPremUser = null;
+
+      const togglePremListState = () => {
+        const collapsed = premListBox.classList.toggle('is-collapsed');
+        togglePremListBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
+      };
+      if (premListHead) {
+        premListHead.addEventListener('click', e => {
+          if (e.target.closest('#togglePremListBtn')) return;
+          togglePremListState();
+        });
+      }
+      if (togglePremListBtn) togglePremListBtn.addEventListener('click', togglePremListState);
+
+      const handlePremSearch = async () => {
+        const targetLogin = cleanLogin(premSearchLoginInput.value);
+        foundPremUser = null;
+        premResultBox.style.display = 'none';
+        if (!targetLogin) {
+          premStatusMsg.style.color = '#d9534f';
+          premStatusMsg.textContent = 'Введите логин пользователя.';
+          return;
+        }
+        if (targetLogin === ADMIN_LOGIN) {
+          premStatusMsg.style.color = '#d9534f';
+          premStatusMsg.textContent = 'У главного администратора роль Админ.';
+          return;
+        }
+        premSearchBtn.disabled = true;
+        premStatusMsg.style.color = 'var(--muted)';
+        premStatusMsg.textContent = 'Поиск пользователя...';
+        try {
+          const uSnap = await db.collection('users').where('login', '==', targetLogin).limit(1).get();
+          if (uSnap.empty) {
+            premStatusMsg.style.color = '#d9534f';
+            premStatusMsg.textContent = `Пользователь «${targetLogin}» не найден.`;
+            return;
+          }
+          const doc = uSnap.docs[0];
+          const data = doc.data() || {};
+          const uid = data.uid || doc.id;
+          const loginName = data.login || targetLogin;
+          const premUntil = Number(data.premiumUntil || 0);
+          const isPremActive = premUntil > Date.now();
+
+          foundPremUser = { uid, login: loginName, premiumUntil: premUntil };
+          premFoundLoginLabel.innerHTML = `<a href="/user?u=${encodeURIComponent(uid)}&login=${encodeURIComponent(loginName)}" target="_blank" style="color:var(--link); text-decoration:underline;">${escapeHtml(loginName)}</a>`;
+          premFoundStatusLabel.innerHTML = isPremActive
+            ? `Роль: <span style="color:#2f80ed; font-weight:700;">Премиум</span> (до ${formatRuDate(premUntil)})`
+            : 'Роль: <span>Пользователь</span>';
+          premRevokeBtn.style.display = isPremActive ? 'inline-block' : 'none';
+          premResultBox.style.display = 'block';
+          premStatusMsg.textContent = '';
+        } catch (err) {
+          premStatusMsg.style.color = '#d9534f';
+          premStatusMsg.textContent = 'Ошибка поиска: ' + err.message;
+        } finally {
+          premSearchBtn.disabled = false;
+        }
+      };
+
+      const handlePremGrant = async () => {
+        if (!foundPremUser) return;
+        const days = parseInt(premDaysInput.value, 10);
+        if (isNaN(days) || days < 1 || days > 3650) {
+          premStatusMsg.style.color = '#d9534f';
+          premStatusMsg.textContent = 'Укажите количество дней (от 1 до 3650).';
+          premDaysInput.focus();
+          return;
+        }
+        premGrantBtn.disabled = true;
+        try {
+          const baseTime = Math.max(Date.now(), Number(foundPremUser.premiumUntil || 0));
+          const nextUntil = baseTime + days * 86400000;
+          await db.collection('users').doc(foundPremUser.uid).set({
+            premiumUntil: nextUntil
+          }, { merge: true });
+          foundPremUser.premiumUntil = nextUntil;
+          premFoundStatusLabel.innerHTML = `Роль: <span style="color:#2f80ed; font-weight:700;">Премиум</span> (до ${formatRuDate(nextUntil)})`;
+          premRevokeBtn.style.display = 'inline-block';
+          premStatusMsg.style.color = '#28a745';
+          premStatusMsg.textContent = `Премиум выдан пользователю ${foundPremUser.login} на ${days} дн. (до ${formatRuDate(nextUntil)}).`;
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: Выдан Премиум пользователю ${foundPremUser.login} на ${days} дн.`
+            : `Выдан Премиум пользователю ${foundPremUser.login} на ${days} дн.`);
+          showToast(`Премиум выдан: ${foundPremUser.login}`);
+        } catch (err) {
+          premStatusMsg.style.color = '#d9534f';
+          premStatusMsg.textContent = 'Ошибка выдачи премиума: ' + err.message;
+        } finally {
+          premGrantBtn.disabled = false;
+        }
+      };
+
+      const handlePremRevoke = async () => {
+        if (!foundPremUser) return;
+        premRevokeBtn.disabled = true;
+        try {
+          await db.collection('users').doc(foundPremUser.uid).set({
+            premiumUntil: 0
+          }, { merge: true });
+          foundPremUser.premiumUntil = 0;
+          premFoundStatusLabel.innerHTML = 'Роль: <span>Пользователь</span>';
+          premRevokeBtn.style.display = 'none';
+          premStatusMsg.style.color = '#d9534f';
+          premStatusMsg.textContent = `Премиум снят с пользователя ${foundPremUser.login}.`;
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: Забран Премиум у пользователя ${foundPremUser.login}`
+            : `Забран Премиум у пользователя ${foundPremUser.login}`);
+          showToast(`Премиум забран у ${foundPremUser.login}`, true);
+        } catch (err) {
+          premStatusMsg.style.color = '#d9534f';
+          premStatusMsg.textContent = 'Ошибка снятия премиума: ' + err.message;
+        } finally {
+          premRevokeBtn.disabled = false;
+        }
+      };
+
+      premSearchBtn.addEventListener('click', handlePremSearch);
+      premSearchLoginInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); handlePremSearch(); }
+      });
+      premGrantBtn.addEventListener('click', handlePremGrant);
+      premRevokeBtn.addEventListener('click', handlePremRevoke);
+
+      const transferSlugInput = wrap.querySelector('#transferSlugInput');
+
       const transferSearchBtn = wrap.querySelector('#transferSearchBtn');
       const transferResultBox = wrap.querySelector('#transferResultBox');
       const transferArticleTitle = wrap.querySelector('#transferArticleTitle');
@@ -13831,9 +14222,50 @@
         statRegDayVal.textContent = String(regDay);
         statRegWeekVal.textContent = String(regWeek);
         statRegMonthVal.textContent = String(regMonth);
-        statRegAllVal.textContent = String(regAll);
+               statRegAllVal.textContent = String(regAll);
         usersDirTitle.textContent = `Все пользователи (${regAll})`;
 
+        // Список активных премиум-пользователей
+        const activePremUsers = liveState.userDocs
+          .filter(u => u && String(u.login || '').toLowerCase() !== ADMIN_LOGIN && Number(u.premiumUntil || 0) > now)
+          .sort((a, b) => (Number(b.premiumUntil) || 0) - (Number(a.premiumUntil) || 0));
+        if (premListTitle) premListTitle.textContent = `Премиум-пользователи (${activePremUsers.length})`;
+        if (premListBody) {
+          premListBody.innerHTML = '';
+          if (activePremUsers.length === 0) {
+            premListBody.innerHTML = '<tr><td colspan="4" style="color:var(--muted); padding:10px 7px;">Нет активных премиум-пользователей.</td></tr>';
+          } else {
+            activePremUsers.forEach(pu => {
+              const pLogin = pu.login || '—';
+              const pUid = pu.uid || '';
+              const untilTs = Number(pu.premiumUntil || 0);
+              const daysLeft = Math.max(1, Math.ceil((untilTs - now) / 86400000));
+              const tr = document.createElement('tr');
+              tr.innerHTML = `
+                <td><a href="/user?u=${encodeURIComponent(pUid)}&login=${encodeURIComponent(pLogin)}" target="_blank" style="color:#2f80ed; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a></td>
+                <td>${formatRuDate(untilTs)}</td>
+                <td>${daysLeft} дн.</td>
+                <td><button type="button" class="online-ban-btn revoke-prem-row-btn">Забрать</button></td>
+              `;
+              tr.querySelector('.revoke-prem-row-btn').addEventListener('click', async e => {
+                const btn = e.target;
+                btn.disabled = true;
+                try {
+                  await db.collection('users').doc(pUid).set({ premiumUntil: 0 }, { merge: true });
+                  const adminActor = getLoginName(currentUser);
+                  writeSiteLog(adminActor
+                    ? `${adminActor}: Забран Премиум у пользователя ${pLogin}`
+                    : `Забран Премиум у пользователя ${pLogin}`);
+                  showToast(`Премиум забран у ${pLogin}`, true);
+                } catch (err) {
+                  btn.disabled = false;
+                  alert('Ошибка: ' + err.message);
+                }
+              });
+              premListBody.appendChild(tr);
+            });
+          }
+        }
                 // 3. Онлайн сейчас и уникальные за сегодня (дедупликация по логину для авторизованных и по IP/ID для гостей)
         const onlineUsersList = [];
         const uniqueVisitorsSet = new Set();
