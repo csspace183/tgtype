@@ -10690,7 +10690,12 @@
                 } else {
                   localStorage.removeItem('tgtype_prem_until_' + user.uid);
                 }
-                if (uD || maxPremUntil > 0) {
+                               if (uD || maxPremUntil > 0) {
+                  const metaRegTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : 0;
+                  const savedRegTs = Number(uD?.createdAt || 0);
+                  if (!savedRegTs && metaRegTs > 0) {
+                    db.collection('users').doc(user.uid).set({ createdAt: metaRegTs }, { merge: true }).catch(() => {});
+                  }
                   const showAct = (uD?.showLastActivity) !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
                   const isPrem = !adminFlag && maxPremUntil > Date.now();
@@ -10700,7 +10705,6 @@
                     authProfileBtn.classList.toggle('is-role-premium', isPrem);
                   }
                 } else if (adminFlag) {
-
                   const createdTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : Date.now();
                   db.collection('users').doc(user.uid).set({
                     uid: user.uid,
@@ -17297,11 +17301,46 @@
           loadedFlags.presence = true;
           renderLivePanel();
         }, () => { loadedFlags.presence = true; onSnapErr(); renderLivePanel(); }),
-        db.collection('users').onSnapshot(snap => {
+                db.collection('users').onSnapshot(snap => {
+          const allRawUsers = snap.docs.map(d => ({ _docId: d.id, ...d.data() }));
+          // Склеиваем дубли одного логина: переносим createdAt и premiumUntil в актуальный документ
+          const byLoginMap = new Map();
+          allRawUsers.forEach(u => {
+            const lk = String(u.login || '').trim().toLowerCase();
+            if (!lk) return;
+            const list = byLoginMap.get(lk) || [];
+            list.push(u);
+            byLoginMap.set(lk, list);
+          });
+          byLoginMap.forEach((list, lk) => {
+            if (list.length <= 1) return;
+            list.sort((a, b) => (Number(b.lastLoginAt) || 0) - (Number(a.lastLoginAt) || 0));
+            const primary = list[0];
+            let bestPrem = 0;
+            let bestReg = 0;
+            list.forEach(item => {
+              bestPrem = Math.max(bestPrem, Number(item.premiumUntil || 0));
+              const r = Number(item.createdAt || 0);
+              if (r > 0 && (!bestReg || r < bestReg)) bestReg = r;
+            });
+            const mergePatch = {};
+            if (bestPrem > Number(primary.premiumUntil || 0)) mergePatch.premiumUntil = bestPrem;
+            if (bestReg > 0 && !Number(primary.createdAt || 0)) mergePatch.createdAt = bestReg;
+            if (Object.keys(mergePatch).length > 0) {
+              db.collection('users').doc(primary._docId).set(mergePatch, { merge: true }).catch(() => {});
+            }
+            list.slice(1).forEach(dup => {
+              if (dup._docId && dup._docId !== primary._docId) {
+                db.collection('users').doc(dup._docId).delete().catch(() => {});
+              }
+            });
+          });
+
           liveState.userDocs = snap.docs.map(d => d.data());
           loadedFlags.users = true;
           // Автоперенос старых приватных полей из users в закрытую коллекцию user_private
           snap.docs.forEach(d => {
+
             const u = d.data() || {};
             if (u.ip !== undefined || u.userAgent !== undefined || u.countryCode !== undefined || u.lastBannedAccount !== undefined) {
               const uidKey = u.uid || d.id;
