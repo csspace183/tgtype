@@ -1880,10 +1880,73 @@
     .sms-check-icon.is-blue {
       color: #38bdf8;
     }
+        .sms-msg-bubble {
+      position: relative;
+      cursor: context-menu;
+    }
+    .sms-edited-tag {
+      font-style: italic;
+      opacity: 0.8;
+    }
+    .sms-msg-ctx-menu {
+      position: fixed;
+      z-index: 265;
+      min-width: 195px;
+      background: var(--popover-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      box-shadow: 0 10px 28px var(--shadow);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .sms-msg-ctx-menu.open {
+      display: flex;
+    }
+    .sms-ctx-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 8px 11px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.12s ease;
+    }
+    .sms-ctx-item:hover {
+      background: var(--hover-bg);
+    }
+    .sms-ctx-item.is-danger {
+      color: #d9534f;
+    }
     .sms-composer-wrap {
       position: relative;
       margin-top: auto;
     }
+    .sms-edit-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      margin-bottom: 6px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-left: 3px solid #3390ec;
+      font-size: 12px;
+    }
+    .sms-edit-banner.is-visible {
+      display: flex;
+    }
+
     .sms-attach-preview {
       display: none;
       align-items: center;
@@ -13090,9 +13153,17 @@
           <div id="smsDropZoneOverlay" class="sms-drop-zone-overlay">Отпустите файл, чтобы прикрепить к сообщению</div>
           <div id="smsChatHeader" style="font-size:14px; font-weight:700; padding-bottom:8px; border-bottom:1px solid var(--border-light); margin-bottom:8px;">Выберите диалог</div>
           <div id="smsMessagesBox" class="sms-messages-box"></div>
-          <div id="smsComposerWrap" class="sms-composer-wrap" style="display:none;">
+                   <div id="smsComposerWrap" class="sms-composer-wrap" style="display:none;">
             <div id="smsEmojiPopover" class="sms-emoji-popover"></div>
+            <div id="smsEditBanner" class="sms-edit-banner">
+              <div style="min-width:0; flex:1;">
+                <div style="font-weight:700; color:#3390ec; font-size:11.5px;">Редактирование сообщения</div>
+                <div id="smsEditBannerText" style="color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+              </div>
+              <button type="button" id="smsCancelEditBtn" title="Отменить редактирование" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:0 4px;">✕</button>
+            </div>
             <div id="smsAttachPreview" class="sms-attach-preview">
+
               <span id="smsAttachPreviewText" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
               <button type="button" id="smsClearAttachBtn" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:0 4px;">✕</button>
             </div>
@@ -13376,6 +13447,92 @@
           lastLoginAt: cached?.lastLoginAt || 0
         };
       }
+            const editBannerEl = layout.querySelector('#smsEditBanner');
+      const editBannerTextEl = layout.querySelector('#smsEditBannerText');
+      const cancelEditMsgBtn = layout.querySelector('#smsCancelEditBtn');
+      let editingMsgObj = null;
+
+      document.querySelector('.sms-msg-ctx-menu')?.remove();
+      const smsCtxMenu = document.createElement('div');
+      smsCtxMenu.className = 'sms-msg-ctx-menu';
+      document.body.appendChild(smsCtxMenu);
+      const closeSmsCtxMenu = () => {
+        smsCtxMenu.classList.remove('open');
+        smsCtxMenu.innerHTML = '';
+      };
+      document.addEventListener('click', closeSmsCtxMenu);
+      messagesBoxEl.addEventListener('scroll', closeSmsCtxMenu, { passive: true });
+
+      const stopEditingSms = () => {
+        editingMsgObj = null;
+        if (editBannerEl) editBannerEl.classList.remove('is-visible');
+        if (editBannerTextEl) editBannerTextEl.textContent = '';
+        sendBtnEl.textContent = 'Отправить';
+      };
+      cancelEditMsgBtn?.addEventListener('click', () => {
+        stopEditingSms();
+        msgInputEl.value = '';
+      });
+
+      const openSmsContextMenu = (x, y, msgObj, isMine) => {
+        if (isAdminInspectMode || msgObj.isPending || !msgObj.docId) return;
+        closeSmsCtxMenu();
+        const canEdit = isMine && Boolean(msgObj.text);
+        smsCtxMenu.innerHTML = `
+          ${canEdit ? '<button type="button" class="sms-ctx-item ctx-edit">✏️ Редактировать</button>' : ''}
+          ${msgObj.text ? '<button type="button" class="sms-ctx-item ctx-copy">📋 Копировать текст</button>' : ''}
+          <button type="button" class="sms-ctx-item is-danger ctx-del-me">🗑️ Удалить у меня</button>
+          <button type="button" class="sms-ctx-item is-danger ctx-del-all">🔥 Удалить для всех</button>
+        `;
+        smsCtxMenu.classList.add('open');
+        const mw = smsCtxMenu.offsetWidth || 200;
+        const mh = smsCtxMenu.offsetHeight || 130;
+        smsCtxMenu.style.left = Math.max(10, Math.min(window.innerWidth - mw - 10, x)) + 'px';
+        smsCtxMenu.style.top = Math.max(10, Math.min(window.innerHeight - mh - 10, y)) + 'px';
+
+        smsCtxMenu.querySelector('.ctx-edit')?.addEventListener('click', () => {
+          closeSmsCtxMenu();
+          setPendingAttachment(null);
+          editingMsgObj = msgObj;
+          editBannerTextEl.textContent = msgObj.text || '';
+          editBannerEl.classList.add('is-visible');
+          msgInputEl.value = msgObj.text || '';
+          sendBtnEl.textContent = 'Сохранить';
+          msgInputEl.focus();
+          msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
+        });
+
+        smsCtxMenu.querySelector('.ctx-copy')?.addEventListener('click', () => {
+          closeSmsCtxMenu();
+          navigator.clipboard?.writeText(msgObj.text || '');
+          showToast('Скопировано');
+        });
+
+        smsCtxMenu.querySelector('.ctx-del-me')?.addEventListener('click', async () => {
+          closeSmsCtxMenu();
+          if (editingMsgObj && editingMsgObj.docId === msgObj.docId) stopEditingSms();
+          try {
+            await db.collection('messages').doc(msgObj.docId).update({
+              hiddenFor: firebase.firestore.FieldValue.arrayUnion(myUid)
+            });
+            showToast('Удалено у вас');
+          } catch (err) {
+            showToast('Ошибка удаления: ' + err.message, true);
+          }
+        });
+
+        smsCtxMenu.querySelector('.ctx-del-all')?.addEventListener('click', async () => {
+          closeSmsCtxMenu();
+          if (editingMsgObj && editingMsgObj.docId === msgObj.docId) stopEditingSms();
+          try {
+            await db.collection('messages').doc(msgObj.docId).delete();
+            showToast('Удалено для всех');
+          } catch (err) {
+            showToast('Ошибка удаления: ' + err.message, true);
+          }
+        });
+      };
+
       const threadsHeaderEl = layout.querySelector('#smsThreadsHeader');
 
       function renderChatAndThreads() {
@@ -13384,8 +13541,337 @@
           peersMap.set(activePeerUid, { uid: activePeerUid, login: activePeerLogin || 'Пользователь', lastAt: 0, lastPreview: '', lastMine: false, unread: 0 });
         }
 
-        const combinedMessages = [...allMessages, ...localPendingMsgs];
+        const combinedMessages = [...allMessages, ...localPendingMsgs].filter(m => !Array.isArray(m.hiddenFor) || !m.hiddenFor.includes(myUid));
         combinedMessages.forEach(m => {
+          const isIncoming = m.toUid === myUid;
+          const peerUid = isIncoming ? m.fromUid : m.toUid;
+          const peerLogin = isIncoming ? (m.fromLogin || 'Пользователь') : (m.toLogin || 'Пользователь');
+          if (!peerUid || peerUid === myUid) return;
+          const prev = peersMap.get(peerUid) || { uid: peerUid, login: peerLogin, lastAt: 0, lastPreview: '', lastMine: false, unread: 0 };
+          if (peerLogin && peerLogin !== 'Пользователь') prev.login = peerLogin;
+          if ((m.at || 0) >= prev.lastAt) {
+            prev.lastAt = m.at || 0;
+            prev.lastMine = !isIncoming;
+            const attLabels = { image: '📷 Фото', video: '🎬 Видео', audio: '🎵 Аудио', embed: '🎵 Виджет', file: '📎 Файл' };
+            const rawPreview = (m.text || '').trim() || (m.attachment ? (attLabels[m.attachment.kind] || '📎 Вложение') : '');
+            prev.lastPreview = rawPreview;
+          }
+          if (isIncoming && !m.read) prev.unread += 1;
+          peersMap.set(peerUid, prev);
+        });
+
+        const peers = Array.from(peersMap.values()).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+        if (!activePeerUid && peers.length > 0) {
+          activePeerUid = peers[0].uid;
+          activePeerLogin = peers[0].login;
+        }
+
+        const totalUnread = peers.reduce((sum, p) => sum + (p.unread || 0), 0);
+        if (threadsHeaderEl) {
+          threadsHeaderEl.textContent = totalUnread > 0 ? `Диалоги (${totalUnread})` : 'Диалоги';
+        }
+
+        threadsListEl.innerHTML = '';
+        if (peers.length === 0) {
+          threadsListEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Диалогов пока нет. Нажмите на логин автора в любой статье, чтобы написать ему.</div>';
+        } else {
+          const todayStartMs = new Date().setHours(0, 0, 0, 0);
+          peers.forEach(p => {
+            const item = document.createElement('div');
+            item.className = 'sms-thread-item' + (p.uid === activePeerUid ? ' is-active' : '');
+            const peerInfo = resolvePeerInfo(p.uid, p.login);
+            const nameStyle = peerInfo.color ? `color:${peerInfo.color}; font-weight:700;` : 'font-weight:600;';
+            const isOnline = Boolean(peerInfo.lastLoginAt && (Date.now() - peerInfo.lastLoginAt) <= 75 * 1000);
+
+            let timeLabel = '';
+            if (p.lastAt > 0) {
+              const d = new Date(p.lastAt);
+              timeLabel = p.lastAt >= todayStartMs
+                ? d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+                : d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+            }
+
+            const previewPrefix = p.lastPreview ? (p.lastMine ? 'Вы: ' : '') : '';
+            const previewStr = p.lastPreview ? `${previewPrefix}${p.lastPreview}` : 'Нет сообщений';
+
+            item.innerHTML = `
+              <div class="sms-thread-info">
+                <div class="sms-thread-top">
+                  <span class="sms-thread-name-wrap">
+                    <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}</span>
+                    ${isOnline ? '<span class="sms-thread-online-dot" title="В сети"></span>' : ''}
+                  </span>
+                  ${timeLabel ? `<span class="sms-thread-time">${timeLabel}</span>` : ''}
+                </div>
+                <div class="sms-thread-bottom">
+                  <span class="sms-thread-preview">${escapeHtml(previewStr)}</span>
+                  ${p.unread > 0 ? `<span class="sms-unread-badge">${p.unread}</span>` : ''}
+                </div>
+              </div>
+            `;
+            item.addEventListener('click', () => {
+              if (activePeerUid !== p.uid) stopEditingSms();
+              activePeerUid = p.uid;
+              activePeerLogin = p.login;
+              renderChatAndThreads();
+            });
+            threadsListEl.appendChild(item);
+          });
+        }
+
+        if (!activePeerUid) {
+          chatHeaderEl.textContent = 'Выберите диалог';
+          messagesBoxEl.innerHTML = '';
+          composerWrapEl.style.display = 'none';
+          return;
+        }
+        const resolvedPeer = peersMap.get(activePeerUid);
+        if (resolvedPeer && resolvedPeer.login) activePeerLogin = resolvedPeer.login;
+        const activePeerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
+        const headerColor = activePeerInfo.color || 'inherit';
+        const isPeerOnlineNow = Boolean(activePeerInfo.lastLoginAt && (Date.now() - activePeerInfo.lastLoginAt) <= 75 * 1000);
+        const subStatusHtml = isPeerOnlineNow
+          ? '<span style="font-size:11.5px; font-weight:500; color:#3390ec; margin-left:8px;">в сети</span>'
+          : (activePeerInfo.lastLoginAt ? `<span style="font-size:11.5px; font-weight:400; color:var(--muted); margin-left:8px;">был(а) ${formatRuDate(activePeerInfo.lastLoginAt)}</span>` : '');
+        chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:${headerColor}; text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>${subStatusHtml}`;
+        composerWrapEl.style.display = isAdminInspectMode ? 'none' : 'block';
+
+        const dialogMsgs = combinedMessages
+          .filter(m => (m.fromUid === myUid && m.toUid === activePeerUid) || (m.fromUid === activePeerUid && m.toUid === myUid))
+          .sort((a, b) => (a.at || 0) - (b.at || 0));
+        messagesBoxEl.innerHTML = '';
+        if (dialogMsgs.length === 0) {
+          messagesBoxEl.innerHTML = `<div style="font-size:12.5px; color:var(--muted); margin:auto;">${isAdminInspectMode ? 'В этом диалоге нет сообщений.' : 'Напишите первое сообщение...'}</div>`;
+        } else {
+          dialogMsgs.forEach(m => {
+            const mine = m.fromUid === myUid;
+            if (!isAdminInspectMode && !mine && (!m.read || !m.delivered) && m.docId && !m.isPending) {
+              db.collection('messages').doc(m.docId).update({ delivered: true, read: true }).catch(() => {});
+              m.delivered = true;
+              m.read = true;
+            }
+            if (!isAdminInspectMode && mine && !m.read && !m.delivered && isPeerOnlineNow && m.docId && !m.isPending) {
+              db.collection('messages').doc(m.docId).update({ delivered: true }).catch(() => {});
+              m.delivered = true;
+            }
+
+            let statusHtml = '';
+            if (mine) {
+              if (m.read) {
+                statusHtml = `<span class="sms-check-icon is-blue" title="Прочитано">${CHECK_DOUBLE_SVG}</span>`;
+              } else if (m.delivered || isPeerOnlineNow) {
+                statusHtml = `<span class="sms-check-icon is-gray" title="Доставлено">${CHECK_DOUBLE_SVG}</span>`;
+              } else {
+                statusHtml = `<span class="sms-check-icon is-gray" title="Отправлено">${CHECK_SINGLE_SVG}</span>`;
+              }
+            }
+
+            let mediaHtml = '';
+            const att = m.attachment;
+            if (att && att.url) {
+              if (att.kind === 'image') {
+                mediaHtml = `<div class="sms-msg-media"><img src="${escapeHtml(att.url)}" alt="Фото"></div>`;
+              } else if (att.kind === 'video') {
+                mediaHtml = `<div class="sms-msg-media"><video controls playsinline preload="metadata" src="${escapeHtml(att.url)}"></video></div>`;
+              } else if (att.kind === 'audio') {
+                mediaHtml = `<div class="sms-msg-media"><audio controls preload="metadata" src="${escapeHtml(att.url)}"></audio></div>`;
+              } else if (att.kind === 'embed') {
+                mediaHtml = `<div class="sms-msg-embed"><iframe src="${escapeHtml(att.url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
+              } else {
+                mediaHtml = `<div class="sms-msg-media"><a class="sms-msg-file-card" href="${escapeHtml(att.url)}" download="${escapeHtml(att.name || 'file')}" target="_blank">📎 ${escapeHtml(att.name || 'Файл')}</a></div>`;
+              }
+            }
+
+            const textPart = m.text
+              ? `<div class="sms-msg-body">${escapeHtml(m.text)}</div>`
+              : '';
+            const editedPart = m.editedAt ? '<span class="sms-edited-tag">изменено</span>' : '';
+
+            const div = document.createElement('div');
+            div.className = 'sms-msg-bubble' + (mine ? ' is-mine' : '');
+            div.innerHTML = `${mediaHtml}${textPart}<div class="sms-msg-meta">${editedPart}<span>${formatRuDate(m.at)}</span>${statusHtml}</div>`;
+            div.addEventListener('contextmenu', e => {
+              e.preventDefault();
+              e.stopPropagation();
+              openSmsContextMenu(e.clientX, e.clientY, m, mine);
+            });
+            let touchPressTimer = null;
+            div.addEventListener('touchstart', e => {
+              const t = e.touches && e.touches[0];
+              if (!t) return;
+              touchPressTimer = setTimeout(() => {
+                openSmsContextMenu(t.clientX, t.clientY, m, mine);
+              }, 480);
+            }, { passive: true });
+            div.addEventListener('touchend', () => clearTimeout(touchPressTimer));
+            div.addEventListener('touchmove', () => clearTimeout(touchPressTimer));
+
+            div.querySelectorAll('img').forEach(im => {
+              im.addEventListener('click', () => {
+                lightboxImg.src = im.src;
+                lightboxOverlay.classList.add('open');
+              });
+            });
+            messagesBoxEl.appendChild(div);
+          });
+          messagesBoxEl.scrollTop = messagesBoxEl.scrollHeight;
+        }
+      }
+
+      let incomingCache = [];
+      let outgoingCache = [];
+      let watchedPeerUid = '';
+      let peerPresenceUnsub = null;
+      const syncPeerPresenceWatch = (uid) => {
+        if (uid === watchedPeerUid) return;
+        watchedPeerUid = uid;
+        if (peerPresenceUnsub) { try { peerPresenceUnsub(); } catch (e) {} peerPresenceUnsub = null; }
+        if (!uid || !db) return;
+        peerPresenceUnsub = db.collection('presence').where('uid', '==', uid).onSnapshot(snap => {
+          let maxSeen = 0;
+          snap.forEach(d => {
+            const p = d.data() || {};
+            if (!p.isOffline && Number(p.lastSeen || 0) > maxSeen) {
+              maxSeen = Number(p.lastSeen || 0);
+            }
+          });
+          const cur = peerRoleCache.get(uid) || {};
+          if (maxSeen !== (cur.lastLoginAt || 0)) {
+            peerRoleCache.set(uid, { ...cur, lastLoginAt: maxSeen, fetchedAt: Date.now() });
+            renderChatAndThreads();
+          }
+        }, () => {});
+      };
+
+      const mergeAndRender = () => {
+        if (activePeerUid) syncPeerPresenceWatch(activePeerUid);
+        const map = new Map();
+        [...incomingCache, ...outgoingCache].forEach(m => map.set(m.docId, m));
+        allMessages = Array.from(map.values());
+        renderChatAndThreads();
+      };
+
+      db.collection('messages').where('toUid', '==', myUid).onSnapshot(snap => {
+        incomingCache = snap.docs.map(d => {
+          const data = d.data() || {};
+          if (!isAdminInspectMode && !data.delivered) {
+            db.collection('messages').doc(d.id).update({ delivered: true }).catch(() => {});
+            data.delivered = true;
+          }
+          return { docId: d.id, ...data };
+        });
+        mergeAndRender();
+        hideLoader();
+      }, () => hideLoader());
+
+      db.collection('messages').where('fromUid', '==', myUid).onSnapshot(snap => {
+        outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        mergeAndRender();
+      }, () => {});
+
+      sendFormEl.addEventListener('submit', async e => {
+        e.preventDefault();
+        emojiPopoverEl.classList.remove('open');
+        const txt = msgInputEl.value.trim();
+
+        if (editingMsgObj) {
+          if (!txt) {
+            showToast('Текст сообщения не может быть пустым', true);
+            return;
+          }
+          const targetId = editingMsgObj.docId;
+          const oldText = editingMsgObj.text || '';
+          stopEditingSms();
+          msgInputEl.value = '';
+          if (txt === oldText) return;
+          sendBtnEl.disabled = true;
+          try {
+            await db.collection('messages').doc(targetId).update({
+              text: txt,
+              editedAt: Date.now()
+            });
+            showToast('Сообщение изменено');
+          } catch (err) {
+            showToast('Ошибка редактирования: ' + err.message, true);
+          } finally {
+            sendBtnEl.disabled = false;
+            msgInputEl.focus();
+          }
+          return;
+        }
+
+        const att = pendingAttachment;
+        if ((!txt && !att) || !activePeerUid) return;
+
+        sendBtnEl.disabled = true;
+        const tempId = 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        const nowAt = Date.now();
+        const peerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
+        const isPeerOnline = Boolean(peerInfo.lastLoginAt && (Date.now() - peerInfo.lastLoginAt) <= 75 * 1000);
+
+        try {
+          if (!isAdmin(currentUser)) {
+            const mySnap = await db.collection('users').doc(myUid).get();
+            if (mySnap.exists && mySnap.data()?.dmBanned === true) {
+              showToast('Администратор запретил вам отправлять сообщения', true);
+              sendBtnEl.disabled = false;
+              return;
+            }
+            const targetSnap = await db.collection('users').doc(activePeerUid).get();
+            const targetData = targetSnap.exists ? (targetSnap.data() || {}) : {};
+            if (targetData.allowDirectMessages === false) {
+              showToast('Пользователь запретил отправлять ему сообщения', true);
+              sendBtnEl.disabled = false;
+              return;
+            }
+            if (Array.isArray(targetData.blockedUsers) && targetData.blockedUsers.includes(myUid)) {
+              showToast('Этот пользователь заблокировал вас', true);
+              sendBtnEl.disabled = false;
+              return;
+            }
+          }
+
+          localPendingMsgs.push({
+            docId: tempId,
+            fromUid: myUid,
+            fromLogin: myLogin,
+            toUid: activePeerUid,
+            toLogin: activePeerLogin || 'Пользователь',
+            text: txt,
+            attachment: att || null,
+            delivered: isPeerOnline,
+            read: false,
+            at: nowAt,
+            isPending: true
+          });
+          msgInputEl.value = '';
+          setPendingAttachment(null);
+          renderChatAndThreads();
+
+          const docPayload = {
+            fromUid: myUid,
+            fromLogin: myLogin,
+            toUid: activePeerUid,
+            toLogin: activePeerLogin || 'Пользователь',
+            text: txt,
+            delivered: isPeerOnline,
+            read: false,
+            at: nowAt
+          };
+          if (att) docPayload.attachment = att;
+
+          await db.collection('messages').add(docPayload);
+          msgInputEl.focus();
+        } catch (err) {
+          alert('Ошибка отправки: ' + err.message);
+        } finally {
+          localPendingMsgs = localPendingMsgs.filter(x => x.docId !== tempId);
+          sendBtnEl.disabled = false;
+        }
+      });
+    }
+
+
           const isIncoming = m.toUid === myUid;
           const peerUid = isIncoming ? m.fromUid : m.toUid;
           const peerLogin = isIncoming ? (m.fromLogin || 'Пользователь') : (m.toLogin || 'Пользователь');
