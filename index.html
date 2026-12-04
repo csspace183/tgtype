@@ -4020,8 +4020,17 @@
       </form>
     </div>
   </div>
+     <div id="userActivityModal" class="modal-bg">
+    <div class="modal-box" style="max-width:540px; max-height:84vh; display:flex; flex-direction:column;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+        <h3 id="userActivityTitle" style="margin:0;">Активность</h3>
+        <span id="userActivityTotalTime" style="font-size:12px; color:var(--muted);"></span>
+      </div>
+      <div id="userActivityBody" style="overflow-y:auto; flex:1; border-top:1px solid var(--border-light); border-bottom:1px solid var(--border-light); padding:8px 2px; min-height:180px;"></div>
+      <button type="button" id="closeUserActivityBtn" class="modal-close">Закрыть</button>
+    </div>
+  </div>
            <div id="switchPassModal" class="modal-bg">
-
     <div class="modal-box" style="max-width:320px;">
 
       <h3 id="switchPassTitle">Переключение аккаунта</h3>
@@ -10291,10 +10300,81 @@
           return startedAt;
         };
         window.triggerPresenceUpdate = () => { if (typeof pingPresence === 'function') pingPresence(); };
+        const PAGE_HIST_KEY = 'tgtype_page_hist_v1';
+        const PAGE_CUR_KEY = 'tgtype_page_cur_v1';
+
+        function formatStayDuration(ms) {
+          const totalSec = Math.max(1, Math.floor((Number(ms) || 0) / 1000));
+          if (totalSec < 60) return `${totalSec} сек.`;
+          const mins = Math.floor(totalSec / 60);
+          const remSec = totalSec % 60;
+          if (mins < 60) {
+            return remSec > 0 ? `${mins} мин. ${remSec} сек.` : `${mins} мин.`;
+          }
+          const hrs = Math.floor(mins / 60);
+          const remMin = mins % 60;
+          return remMin > 0 ? `${hrs} ч. ${remMin} мин.` : `${hrs} ч.`;
+        }
+
+        function readLocalPageHistory() {
+          try {
+            const raw = sessionStorage.getItem(PAGE_HIST_KEY);
+            const arr = raw ? JSON.parse(raw) : [];
+            return Array.isArray(arr) ? arr : [];
+          } catch (e) {
+            return [];
+          }
+        }
+
+        function writeLocalPageHistory(arr) {
+          try {
+            sessionStorage.setItem(PAGE_HIST_KEY, JSON.stringify(arr.slice(-60)));
+          } catch (e) {}
+        }
+
+        const initCurPath = window.location.pathname || '/';
+        const initNowTs = Date.now();
+        try {
+          const prevCurRaw = sessionStorage.getItem(PAGE_CUR_KEY);
+          if (prevCurRaw) {
+            const prevCur = JSON.parse(prevCurRaw);
+            if (prevCur && prevCur.path && prevCur.at) {
+              const spent = Math.max(1000, initNowTs - Number(prevCur.at));
+              const hist = readLocalPageHistory();
+              hist.push({
+                path: prevCur.path,
+                at: Number(prevCur.at),
+                ms: spent
+              });
+              writeLocalPageHistory(hist);
+            }
+          }
+          sessionStorage.setItem(PAGE_CUR_KEY, JSON.stringify({ path: initCurPath, at: initNowTs }));
+        } catch (e) {}
+
+        function buildFullPageHistorySnapshot(nowTs = Date.now()) {
+          const hist = readLocalPageHistory();
+          try {
+            const curRaw = sessionStorage.getItem(PAGE_CUR_KEY);
+            if (curRaw) {
+              const cur = JSON.parse(curRaw);
+              if (cur && cur.path && cur.at) {
+                hist.push({
+                  path: cur.path,
+                  at: Number(cur.at),
+                  ms: Math.max(1000, nowTs - Number(cur.at)),
+                  isCurrent: true
+                });
+              }
+            }
+          } catch (e) {}
+          return hist.slice(-50);
+        }
 
         const pingPresence = async () => {
 
           if (!db) return;
+
           const net = await getClientNetworkInfo();
                         const uLogin = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
           const uUid = auth && auth.currentUser ? auth.currentUser.uid : '';
@@ -10340,10 +10420,23 @@
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
           };
+                      path: basePath + authModalSuffix,
+            pageHistory: buildFullPageHistorySnapshot(Date.now()),
+            authFailed: hasAuthAttemptError,
+            authFailedLogin: activeAttemptLogin,
+            isOffline: false,
+            ip: net.ip,
+            countryCode: net.countryCode,
+            userAgent: navigator.userAgent || ''
+          };
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
           if (uUid) {
             db.collection('users').doc(uUid).set({
               lastLoginAt: Date.now()
+            }, { merge: true }).catch(() => {});
+            db.collection('user_private').doc(uUid).set({
+              pageHistory: presencePatch.pageHistory,
+              lastSeenAt: Date.now()
             }, { merge: true }).catch(() => {});
           }
 
@@ -10371,12 +10464,29 @@
         const saveLastExitTab = () => {
           if (exitSent || !db || !visitorId) return;
           exitSent = true;
-          const exitPath = window.location.pathname || '/';
-                    db.collection('presence').doc(visitorId).set({
+                    const exitPath = window.location.pathname || '/';
+          const exitNowTs = Date.now();
+          const finalHistory = buildFullPageHistorySnapshot(exitNowTs).map(item => {
+            const copy = { ...item };
+            delete copy.isCurrent;
+            return copy;
+          });
+          writeLocalPageHistory(finalHistory);
+          sessionStorage.removeItem(PAGE_CUR_KEY);
+
+          db.collection('presence').doc(visitorId).set({
             lastExitPath: exitPath,
+            pageHistory: finalHistory,
             isOffline: true,
-            lastSeen: Date.now()
+            lastSeen: exitNowTs
           }, { merge: true }).catch(() => {});
+          if (auth && auth.currentUser && auth.currentUser.uid) {
+            db.collection('user_private').doc(auth.currentUser.uid).set({
+              pageHistory: finalHistory,
+              lastSeenAt: exitNowTs
+            }, { merge: true }).catch(() => {});
+          }
+
           if (auth && auth.currentUser && auth.currentUser.uid) {
             db.collection('users').doc(auth.currentUser.uid).set({
               lastLoginAt: Date.now() - 120000
@@ -11160,7 +11270,101 @@
       const diffDays = Math.floor(diffHours / 24);
       return `${diffDays} дн. назад`;
     }
-          async function loadUserProfilePage() {
+          const userActivityModal = document.getElementById('userActivityModal');
+    const userActivityTitle = document.getElementById('userActivityTitle');
+    const userActivityTotalTime = document.getElementById('userActivityTotalTime');
+    const userActivityBody = document.getElementById('userActivityBody');
+    const closeUserActivityBtn = document.getElementById('closeUserActivityBtn');
+
+    if (closeUserActivityBtn) {
+      closeUserActivityBtn.addEventListener('click', () => {
+        if (userActivityModal) userActivityModal.style.display = 'none';
+      });
+    }
+    if (userActivityModal) {
+      userActivityModal.addEventListener('click', e => {
+        if (e.target === userActivityModal) userActivityModal.style.display = 'none';
+      });
+    }
+
+    async function openUserActivityModal(opts = {}) {
+      if (!userActivityModal || !userActivityBody) return;
+      const targetName = String(opts.login || 'Гость').trim();
+      const targetUid = String(opts.uid || '').trim();
+      const targetVid = String(opts.presenceId || '').trim();
+      let items = Array.isArray(opts.history) ? [...opts.history] : [];
+
+      userActivityTitle.textContent = `Активность: ${targetName}`;
+      userActivityTotalTime.textContent = '';
+      userActivityBody.innerHTML = '<div style="font-size:13px; color:var(--muted); padding:14px 4px;">Загрузка истории переходов...</div>';
+      userActivityModal.style.display = 'flex';
+
+      try {
+        if (!items.length && db) {
+          if (targetUid) {
+            const pSnap = await db.collection('user_private').doc(targetUid).get().catch(() => null);
+            if (pSnap && pSnap.exists && Array.isArray(pSnap.data()?.pageHistory)) {
+              items = pSnap.data().pageHistory;
+            }
+          }
+          if (!items.length && targetVid && targetVid !== 'self') {
+            const prSnap = await db.collection('presence').doc(targetVid).get().catch(() => null);
+            if (prSnap && prSnap.exists && Array.isArray(prSnap.data()?.pageHistory)) {
+              items = prSnap.data().pageHistory;
+            }
+          }
+        }
+
+        if (!items.length) {
+          userActivityBody.innerHTML = '<div style="font-size:13px; color:var(--muted); padding:14px 4px;">История переходов пока пуста.</div>';
+          return;
+        }
+
+        const nowTs = Date.now();
+        let totalMs = 0;
+        const normalized = items.map(it => {
+          const p = String(it.path || '/');
+          const atTs = Number(it.at || 0);
+          const durMs = it.isCurrent && atTs > 0
+            ? Math.max(Number(it.ms || 0), nowTs - atTs)
+            : Math.max(1000, Number(it.ms || 0));
+          totalMs += durMs;
+          return { path: p, at: atTs, ms: durMs, isCurrent: Boolean(it.isCurrent) };
+        });
+
+        userActivityTotalTime.textContent = `Всего: ${formatStayDuration(totalMs)}`;
+
+        const ul = document.createElement('ul');
+        ul.className = 'views-list';
+        ul.style.maxHeight = 'none';
+        ul.style.borderTop = 'none';
+
+        [...normalized].reverse().forEach(row => {
+          const li = document.createElement('li');
+          const timeStr = row.at ? new Date(row.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+          const durStr = formatStayDuration(row.ms);
+          const curBadge = row.isCurrent
+            ? ' <span style="color:#28a745; font-weight:700; font-size:11px;">(сейчас)</span>'
+            : '';
+          li.innerHTML = `
+            <div style="min-width:0; flex:1;">
+              <a href="${escapeHtml(row.path)}" target="_blank" style="color:var(--link); font-weight:600; text-decoration:none; word-break:break-all;">${escapeHtml(row.path)}</a>${curBadge}
+              <div style="font-size:11px; color:var(--muted); margin-top:2px;">Время на странице: <b style="color:var(--text);">${escapeHtml(durStr)}</b></div>
+            </div>
+            <span class="views-date" title="${row.at ? formatRuDate(row.at) : ''}">${timeStr}</span>
+          `;
+          ul.appendChild(li);
+        });
+
+        userActivityBody.innerHTML = '';
+        userActivityBody.appendChild(ul);
+      } catch (err) {
+        userActivityBody.innerHTML = `<div style="font-size:13px; color:#d9534f; padding:12px 4px;">Ошибка загрузки: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+      async function loadUserProfilePage() {
+
       metaInfoEl.style.display = 'none';
       toolbarRow.style.display = 'none';
       storyEl.style.display = 'none';
@@ -11330,9 +11534,11 @@
                       <button type="button" id="profileModBtn" class="mod-pill" style="padding:6px 14px; font-size:12px;">Бан <span class="chevron">▾</span></button>
                       <div class="access-dropdown" id="profileModDrop" style="left:50%; right:auto; transform:translateX(-50%); width:250px;"></div>
                     </div>
-                                       <a href="/sms?as=${encodeURIComponent(displayLogin.toLowerCase())}" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-radius:999px; text-decoration:none;">Сообщения пользователя</a>
+                                                           <button type="button" id="userProfileActivityBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-radius:999px;">Активность</button>
+                    <a href="/sms?as=${encodeURIComponent(displayLogin.toLowerCase())}" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-radius:999px; text-decoration:none;">Сообщения пользователя</a>
 
                   </div>
+
                 ` : ''}
                 ${(!isSelf && resolvedUid) ? `
                   <button type="button" id="userProfileBlockBtn" style="margin-top:4px; background:none; border:none; padding:4px 10px; font-size:12px; font-weight:500; color:var(--muted); cursor:pointer; transition:color 0.15s ease;">Заблокировать</button>
@@ -11343,7 +11549,7 @@
           </div>
         `;
         storyEl.after(wrap);
-        const sendBtn = wrap.querySelector('#userProfileSendSmsBtn');
+               const sendBtn = wrap.querySelector('#userProfileSendSmsBtn');
         if (sendBtn) {
           sendBtn.addEventListener('click', () => {
             if (!currentUser) {
@@ -11353,6 +11559,16 @@
               return;
             }
             window.location.href = `/sms/${encodeURIComponent(displayLogin.toLowerCase())}`;
+          });
+        }
+
+        const profActBtn = wrap.querySelector('#userProfileActivityBtn');
+        if (profActBtn) {
+          profActBtn.addEventListener('click', () => {
+            openUserActivityModal({
+              uid: resolvedUid,
+              login: displayLogin
+            });
           });
         }
 
@@ -15753,14 +15969,28 @@
               <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
               <td>${regStr}</td>
               <td>${lastActHtml}</td>
-              <td>${isSelfAdmin ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : '<button type="button" class="online-ban-btn">Бан ▾</button>'}</td>
+                            <td>${lastActHtml}</td>
+              <td>
+                <div style="display:inline-flex; align-items:center; gap:5px;">
+                  <button type="button" class="panel-online-btn tv-act-btn">Активность</button>
+                  ${isSelfAdmin ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : '<button type="button" class="online-ban-btn tv-ban-btn">Бан ▾</button>'}
+                </div>
+              </td>
             `;
             tr.querySelector('.path-copy-btn')?.addEventListener('click', () => {
               navigator.clipboard?.writeText(rawPathStr);
               showToast('Страница скопирована');
             });
             tr.querySelector('.ua-raw-input')?.addEventListener('click', e => e.target.select());
-                        const tvBanBtn = tr.querySelector('.online-ban-btn');
+            tr.querySelector('.tv-act-btn')?.addEventListener('click', () => {
+              openUserActivityModal({
+                uid: onlineTargetUid,
+                login: u.user || 'Гость',
+                presenceId: u.id || '',
+                history: Array.isArray(u.pageHistory) ? u.pageHistory : null
+              });
+            });
+            const tvBanBtn = tr.querySelector('.tv-ban-btn');
             if (tvBanBtn) {
               tvBanBtn.addEventListener('click', e => {
                 e.stopPropagation();
@@ -15879,9 +16109,14 @@
             <td>${ipHtml}</td>
             <td title="${rawUa}">${browserOsHtml}</td>
             <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
-            <td>${regStr}</td>
+                        <td>${regStr}</td>
             <td>${formatRuDate(u.lastSeen)}</td>
-            <td>${isSelfAdmin ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : '<button type="button" class="online-ban-btn">Бан ▾</button>'}</td>
+            <td>
+              <div style="display:inline-flex; align-items:center; gap:5px;">
+                <button type="button" class="panel-online-btn onl-act-btn">Активность</button>
+                ${isSelfAdmin ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : '<button type="button" class="online-ban-btn onl-ban-btn">Бан ▾</button>'}
+              </div>
+            </td>
           `;
           const pathCopyBtn = tr.querySelector('.path-copy-btn');
           if (pathCopyBtn) {
@@ -15894,7 +16129,15 @@
           if (uaInp) {
             uaInp.addEventListener('click', () => uaInp.select());
           }
-                    const onlineBanBtn = tr.querySelector('.online-ban-btn');
+          tr.querySelector('.onl-act-btn')?.addEventListener('click', () => {
+            openUserActivityModal({
+              uid: onlineTargetUid,
+              login: u.user || 'Гость',
+              presenceId: u.id || '',
+              history: Array.isArray(u.pageHistory) ? u.pageHistory : null
+            });
+          });
+          const onlineBanBtn = tr.querySelector('.onl-ban-btn');
           if (onlineBanBtn) {
             onlineBanBtn.addEventListener('click', e => {
               e.stopPropagation();
@@ -16034,13 +16277,26 @@
               <td title="${rawUa}">${renderBrowserOsHtml(rawUaStr)}</td>
               <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
               <td>${postsCnt}</td>
-              <td>${formatRuDate(u.createdAt)}</td>
+                            <td>${formatRuDate(u.createdAt)}</td>
               <td>${lastSeenHtml}</td>
-              <td>${uLoginLow === ADMIN_LOGIN ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : '<button type="button" class="online-ban-btn udir-ban-btn">Бан ▾</button>'}</td>
+              <td>
+                <div style="display:inline-flex; align-items:center; gap:5px;">
+                  <button type="button" class="panel-online-btn udir-act-btn">Активность</button>
+                  ${uLoginLow === ADMIN_LOGIN ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : '<button type="button" class="online-ban-btn udir-ban-btn">Бан ▾</button>'}
+                </div>
+              </td>
             `;
 
             const uaInp = tr.querySelector('.ua-raw-input');
             if (uaInp) uaInp.addEventListener('click', () => uaInp.select());
+            tr.querySelector('.udir-act-btn')?.addEventListener('click', () => {
+              openUserActivityModal({
+                uid: u.uid || '',
+                login: uLogin,
+                presenceId: matchedAnyPres?.id || '',
+                history: Array.isArray(u.pageHistory) ? u.pageHistory : (Array.isArray(matchedAnyPres?.pageHistory) ? matchedAnyPres.pageHistory : null)
+              });
+            });
             const banDirBtn = tr.querySelector('.udir-ban-btn');
             if (banDirBtn) {
               banDirBtn.addEventListener('click', e => {
