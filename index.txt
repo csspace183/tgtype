@@ -11366,9 +11366,19 @@
               uData.premiumUntil = selfD.premiumUntil;
             }
           }
-          if (!uData.createdAt && currentUser.metadata?.creationTime) {
-            uData.createdAt = Date.parse(currentUser.metadata.creationTime) || 0;
+                   if (!uData.createdAt && currentUser.metadata?.creationTime) {
+            const parsedMetaReg = Date.parse(currentUser.metadata.creationTime) || 0;
+            if (parsedMetaReg > 0) {
+              uData.createdAt = parsedMetaReg;
+              const targetDocId = resolvedUid || currentUser.uid;
+              db.collection('users').doc(targetDocId).set({
+                uid: currentUser.uid,
+                login: displayLoginLow,
+                createdAt: parsedMetaReg
+              }, { merge: true }).catch(() => {});
+            }
           }
+
           const cachedSelfPrem = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
           if (cachedSelfPrem > Number(uData.premiumUntil || 0)) {
             uData.premiumUntil = cachedSelfPrem;
