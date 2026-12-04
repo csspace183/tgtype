@@ -1576,22 +1576,48 @@
       line-height: 1.45;
       outline: none;
     }
-    .prem-feature-desc:empty::before {
+        .prem-feature-desc:empty::before {
       content: "Описание пункта...";
       color: var(--subtle);
       pointer-events: none;
     }
-       а
+    #story .prem-del-row-btn,
+    .prem-del-row-btn {
+      display: none !important;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      flex-shrink: 0;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+    .prem-del-row-btn:hover {
+      border-color: #d9534f;
+      color: #d9534f;
+    }
+    body.is-admin-user #story[contenteditable="true"] .prem-del-row-btn {
+      display: inline-flex !important;
+    }
+    #story .prem-add-row-wrap,
     .prem-add-row-wrap {
-      display: none;
+      display: none !important;
       justify-content: center;
       padding-top: 12px;
       margin-top: 8px;
       border-top: 1px dashed var(--border-light);
     }
-    #story[contenteditable="true"] .prem-add-row-wrap {
-      display: flex;
+    body.is-admin-user #story[contenteditable="true"] .prem-add-row-wrap {
+      display: flex !important;
     }
+
     .prem-add-row-btn {
       width: 30px;
       height: 30px;
@@ -10651,13 +10677,11 @@
                                let uD = uDoc.exists ? (uDoc.data() || {}) : null;
                 let maxPremUntil = Number(uD?.premiumUntil || 0);
                 if (!maxPremUntil && login && !adminFlag) {
-                  const qSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
+                  const qSnap = await db.collection('users').where('login', '==', login).limit(1).get().catch(() => null);
                   if (qSnap && !qSnap.empty) {
-                    qSnap.forEach(d => {
-                      const dt = d.data() || {};
-                      maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
-                      if (!uD) uD = dt;
-                    });
+                    const dt = qSnap.docs[0].data() || {};
+                    maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
+                    if (!uD) uD = dt;
                   }
                 }
                 if (uD || maxPremUntil > 0) {
@@ -11843,11 +11867,11 @@
           }
           const curLogin = getLoginName(currentUser);
           if (curLogin && !premUntil) {
-            const qSnap = await db.collection('users').where('login', '==', curLogin).get();
-            qSnap.forEach(d => {
-              const dt = d.data() || {};
+            const qSnap = await db.collection('users').where('login', '==', curLogin).limit(1).get();
+            if (!qSnap.empty) {
+              const dt = qSnap.docs[0].data() || {};
               premUntil = Math.max(premUntil, Number(dt.premiumUntil || 0));
-            });
+            }
           }
 
         } catch (e) {}
@@ -14146,11 +14170,14 @@
         }
         premGrantBtn.disabled = true;
         try {
-          const baseTime = Math.max(Date.now(), Number(foundPremUser.premiumUntil || 0));
+                    const baseTime = Math.max(Date.now(), Number(foundPremUser.premiumUntil || 0));
           const nextUntil = baseTime + days * 86400000;
-          await db.collection('users').doc(foundPremUser.uid).set({
-            premiumUntil: nextUntil
-          }, { merge: true });
+          const allSameLoginDocs = await db.collection('users').where('login', '==', foundPremUser.login.toLowerCase()).get();
+          await Promise.all([
+            db.collection('users').doc(foundPremUser.uid).set({ premiumUntil: nextUntil }, { merge: true }),
+            ...allSameLoginDocs.docs.map(d => d.ref.set({ premiumUntil: nextUntil }, { merge: true }))
+          ]);
+
           foundPremUser.premiumUntil = nextUntil;
           premFoundStatusLabel.innerHTML = `Роль: <span style="color:#58a6ff; font-weight:700;">Премиум</span> (до ${formatRuDate(nextUntil)})`;
           premRevokeBtn.style.display = 'inline-block';
