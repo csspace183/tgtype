@@ -13486,9 +13486,29 @@
       const attachPreviewEl = layout.querySelector('#smsAttachPreview');
       const attachPreviewTextEl = layout.querySelector('#smsAttachPreviewText');
       const clearAttachBtnEl = layout.querySelector('#smsClearAttachBtn');
-      const sendFormEl = layout.querySelector('#smsSendForm');
+           const sendFormEl = layout.querySelector('#smsSendForm');
       const msgInputEl = layout.querySelector('#smsMsgInput');
       const sendBtnEl = layout.querySelector('#smsSendBtn');
+
+      const SMS_DRAFT_PREFIX = 'tgtype_sms_draft_v1_';
+      const saveSmsDraft = () => {
+        if (!activePeerUid || editingMsgObj) return;
+        const val = msgInputEl.value;
+        if (val.trim()) {
+          localStorage.setItem(SMS_DRAFT_PREFIX + activePeerUid, val);
+        } else {
+          localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
+        }
+      };
+      const restoreSmsDraft = () => {
+        if (!activePeerUid || editingMsgObj) return;
+        msgInputEl.value = localStorage.getItem(SMS_DRAFT_PREFIX + activePeerUid) || '';
+      };
+      const clearSmsDraft = () => {
+        if (!activePeerUid) return;
+        localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
+      };
+      msgInputEl.addEventListener('input', saveSmsDraft);
 
       const SMS_EMOJIS = ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤔','🤨','😐','🙄','😢','😭','😡','🤯','👍','👎','👏','🙏','🔥','❤️','💔','💯','🎉','✨','⚡','👀','🤝','✅','❌','🎵'];
       SMS_EMOJIS.forEach(em => {
@@ -13691,8 +13711,10 @@
       const CHECK_DOUBLE_SVG = '<svg width="16" height="13" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="19 6 8 17 3 12"/><polyline points="26 6 15 17 12.5 14.5"/></svg>';
       let allMessages = [];
       let localPendingMsgs = [];
-      let activePeerUid = initialTargetUid || '';
+           let activePeerUid = initialTargetUid || '';
       let activePeerLogin = initialTargetLogin || '';
+      if (activePeerUid) restoreSmsDraft();
+
       const peerRoleCache = new Map();
 
       function resolvePeerInfo(uid, login) {
@@ -13889,10 +13911,12 @@
         });
 
         const peers = Array.from(peersMap.values()).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
-        if (!activePeerUid && peers.length > 0) {
+                if (!activePeerUid && peers.length > 0) {
           activePeerUid = peers[0].uid;
           activePeerLogin = peers[0].login;
+          restoreSmsDraft();
         }
+
 
         const totalUnread = peers.reduce((sum, p) => sum + (p.unread || 0), 0);
         if (threadsHeaderEl) {
@@ -13937,13 +13961,17 @@
                 </div>
               </div>
             `;
-                        item.addEventListener('click', () => {
+                           item.addEventListener('click', () => {
               if (activePeerUid !== p.uid) {
                 stopEditingSms();
                 stopReplyingSms();
+                activePeerUid = p.uid;
+                activePeerLogin = p.login;
+                restoreSmsDraft();
+              } else {
+                activePeerUid = p.uid;
+                activePeerLogin = p.login;
               }
-              activePeerUid = p.uid;
-              activePeerLogin = p.login;
               renderChatAndThreads();
             });
 
@@ -14195,7 +14223,8 @@
             at: nowAt,
             isPending: true
           });
-          msgInputEl.value = '';
+                    msgInputEl.value = '';
+          clearSmsDraft();
           setPendingAttachment(null);
           stopReplyingSms();
           renderChatAndThreads();
