@@ -1344,6 +1344,36 @@
       color: var(--link);
       border-bottom-color: var(--link);
     }
+        .settings-profile-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 6px 0 6px;
+      gap: 6px;
+    }
+    .settings-avatar-circle {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+    .settings-profile-login {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 2px;
+    }
+    .settings-profile-reg {
+      font-size: 12px;
+      color: var(--muted);
+    }
     .settings-tabs-bar {
       display: flex;
       gap: 8px;
@@ -1351,6 +1381,7 @@
       border-bottom: 1px solid var(--border-light);
       padding-bottom: 10px;
     }
+
     .settings-tab-btn {
       background: var(--bg);
       border: 1px solid var(--border);
@@ -10799,9 +10830,17 @@
       const allowDmInitial = userDocData.allowDirectMessages !== false;
       const autoAudioInitial = isAudioAutoplayEnabled();
       const createdAtTs = Number(userDocData.createdAt || (currentUser.metadata?.creationTime ? Date.parse(currentUser.metadata.creationTime) : 0));
-      const wrap = document.createElement('div');
+            const wrap = document.createElement('div');
       wrap.className = 'panel-wrap';
       wrap.innerHTML = `
+        <div class="settings-profile-hero">
+          <div class="settings-avatar-circle" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </div>
+          <div class="settings-profile-login">${escapeHtml(login)}</div>
+          <div class="settings-profile-reg">Дата регистрации: ${createdAtTs ? formatRuDate(createdAtTs) : '—'}</div>
+        </div>
+
         <div class="panel-section">
           <h4 class="panel-section-title">Личные настройки</h4>
           <ul class="panel-toggle-list">
@@ -10845,11 +10884,11 @@
         </div>
 
         <div class="panel-section">
-          <div class="panel-section-head">
-            <h4 class="panel-section-title">Активные и неактивные сессии</h4>
-            <span style="font-size:12px; color:var(--muted);">Аккаунт создан: <b style="color:var(--text);">${createdAtTs ? formatRuDate(createdAtTs) : '—'}</b></span>
+          <div class="panel-section-head" id="settingsSessionsHead" style="cursor:pointer; user-select:none; margin-bottom:0;">
+            <h4 class="panel-section-title">Активные и неактивные сессии (${userSessionsList.length})</h4>
+            <button type="button" id="toggleSettingsSessionsBtn" class="panel-online-btn">Развернуть ▾</button>
           </div>
-          <div class="online-table-wrap">
+          <div class="online-table-wrap" id="settingsSessionsTableWrap" style="display:none; margin-top:12px;">
             <table class="online-table">
               <thead>
                 <tr>
@@ -10866,6 +10905,17 @@
         </div>
       `;
       storyEl.after(wrap);
+
+      const sessionsHead = wrap.querySelector('#settingsSessionsHead');
+      const toggleSessionsBtn = wrap.querySelector('#toggleSettingsSessionsBtn');
+      const sessionsTableWrap = wrap.querySelector('#settingsSessionsTableWrap');
+      let sessionsExpanded = false;
+      const toggleSessionsCollapse = () => {
+        sessionsExpanded = !sessionsExpanded;
+        sessionsTableWrap.style.display = sessionsExpanded ? 'block' : 'none';
+        toggleSessionsBtn.textContent = sessionsExpanded ? 'Свернуть ▴' : 'Развернуть ▾';
+      };
+      sessionsHead.addEventListener('click', toggleSessionsCollapse);
 
       // 1. Переключатель личных сообщений
       const allowDmToggle = wrap.querySelector('#settingsAllowDmToggle');
