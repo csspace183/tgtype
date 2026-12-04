@@ -13400,15 +13400,22 @@
               initialTargetUid = String(artPeerSnap.docs[0].data()?.ownerUid || '').trim();
             }
           }
-          if (!initialTargetUid) {
+                    if (!initialTargetUid) {
             const fullArtSnap = await db.collection('articles').where('ownerLogin', '==', lowPeer).limit(1).get().catch(() => null);
             if (fullArtSnap && !fullArtSnap.empty) {
               initialTargetUid = String(fullArtSnap.docs[0].data()?.ownerUid || '').trim();
             }
           }
-
+          if (!initialTargetUid && lowPeer === ADMIN_LOGIN) {
+            const recentArtSnap = await db.collection('articles_meta').limit(25).get().catch(() => null);
+            if (recentArtSnap && !recentArtSnap.empty) {
+              const adminArt = recentArtSnap.docs.find(d => String(d.data()?.ownerLogin || '').toLowerCase() === ADMIN_LOGIN);
+              if (adminArt) initialTargetUid = String(adminArt.data()?.ownerUid || '').trim();
+            }
+          }
         } catch (e) {}
       }
+
       if (isAdminInspectMode) {
         titleEl.innerHTML = `Сообщения: <span style="color:var(--link);">${escapeHtml(myLogin)}</span>`;
         document.title = `Сообщения: ${myLogin} — tgtype`;
@@ -13803,7 +13810,7 @@
       if (activePeerUid) {
         restoreSmsDraft();
       }
-      if (prefillTextMap[prefillType]) {
+            if (prefillTextMap[prefillType]) {
         msgInputEl.value = prefillTextMap[prefillType];
         if (activePeerUid) saveSmsDraft();
         setTimeout(() => {
@@ -13811,6 +13818,9 @@
           msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
         }, 50);
       }
+      setTimeout(() => {
+        if (typeof renderChatAndThreads === 'function') renderChatAndThreads();
+      }, 0);
 
       const peerRoleCache = new Map();
 
