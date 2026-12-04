@@ -10690,12 +10690,17 @@
                 } else {
                   localStorage.removeItem('tgtype_prem_until_' + user.uid);
                 }
-                               if (uD || maxPremUntil > 0) {
+                                  if (uD || maxPremUntil > 0) {
                   const metaRegTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : 0;
                   const savedRegTs = Number(uD?.createdAt || 0);
                   if (!savedRegTs && metaRegTs > 0) {
-                    db.collection('users').doc(user.uid).set({ createdAt: metaRegTs }, { merge: true }).catch(() => {});
+                    if (adminFlag) {
+                      db.collection('users').doc(user.uid).set({ createdAt: metaRegTs }, { merge: true }).catch(() => {});
+                    } else {
+                      db.collection('user_private').doc(user.uid).set({ regCreatedAt: metaRegTs }, { merge: true }).catch(() => {});
+                    }
                   }
+
                   const showAct = (uD?.showLastActivity) !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
                   const isPrem = !adminFlag && maxPremUntil > Date.now();
@@ -17393,12 +17398,23 @@
           });
           renderLivePanel();
         }, () => { loadedFlags.users = true; renderLivePanel(); }),
-        db.collection('user_private').onSnapshot(snap => {
+                db.collection('user_private').onSnapshot(snap => {
           const map = {};
-          snap.docs.forEach(d => { map[d.id] = d.data() || {}; });
+          snap.docs.forEach(d => {
+            const pData = d.data() || {};
+            map[d.id] = pData;
+            const regFromPriv = Number(pData.regCreatedAt || 0);
+            if (regFromPriv > 0) {
+              const targetU = liveState.userDocs.find(u => u && u.uid === d.id);
+              if (targetU && !Number(targetU.createdAt || 0)) {
+                db.collection('users').doc(d.id).set({ createdAt: regFromPriv }, { merge: true }).catch(() => {});
+              }
+            }
+          });
           liveState.userPrivateMap = map;
           renderLivePanel();
         }, () => {}),
+
                 db.collection('articles_meta').onSnapshot(snap => {
           if (snap.empty) {
             db.collection('articles').get().then(fullSnap => {
