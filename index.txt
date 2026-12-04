@@ -3873,7 +3873,19 @@
     </div>
   </div>
 
+            <div id="adminUserSmsModal" class="modal-bg">
+    <div class="modal-box" style="max-width:640px; max-height:84vh; display:flex; flex-direction:column;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+        <h3 id="adminUserSmsTitle" style="margin:0;">Сообщения пользователя</h3>
+        <span style="font-size:11.5px; color:var(--muted);">Режим просмотра (admin)</span>
+      </div>
+      <div id="adminUserSmsBody" style="overflow-y:auto; flex:1; border-top:1px solid var(--border-light); border-bottom:1px solid var(--border-light); padding:10px 2px; min-height:220px;"></div>
+      <button type="button" id="closeAdminUserSmsBtn" class="modal-close">Закрыть</button>
+    </div>
+  </div>
+
            <div id="switchPassModal" class="modal-bg">
+
 
     <div class="modal-box" style="max-width:320px;">
 
@@ -10890,9 +10902,12 @@
       document.querySelector('.posts-list')?.remove();
       document.querySelector('.panel-wrap')?.remove();
       document.querySelector('.sms-layout')?.remove();
-      const params = new URLSearchParams(window.location.search);
-      const pathLoginRaw = pathSlug.startsWith('user/') ? decodeURIComponent(pathSlug.slice(5)).trim() : '';
+            const params = new URLSearchParams(window.location.search);
+      const pathLoginRaw = pathSlug.startsWith('users/')
+        ? decodeURIComponent(pathSlug.slice(6)).trim()
+        : (pathSlug.startsWith('user/') ? decodeURIComponent(pathSlug.slice(5)).trim() : '');
       const targetUid = (params.get('u') || '').trim();
+
       const targetLoginParam = pathLoginRaw || (params.get('login') || '').trim();
 
       if (!targetUid && !targetLoginParam) {
@@ -11012,15 +11027,24 @@
                 ` : (!isSelf && !allowDm ? `
                   <div style="font-size:12px; color:var(--muted);">Пользователь запретил отправлять ему сообщения.</div>
                 ` : '')}
-                                ${(!isSelf && resolvedUid) ? `
+                ${(isLordmanViewer && !isSelf && resolvedUid) ? `
+                  <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:2px;">
+                    <div class="access-wrap" id="profileModWrap" style="position:relative; display:inline-block;">
+                      <button type="button" id="profileModBtn" class="mod-pill" style="padding:6px 14px; font-size:12px;">Бан <span class="chevron">▾</span></button>
+                      <div class="access-dropdown" id="profileModDrop" style="left:50%; right:auto; transform:translateX(-50%); width:250px;"></div>
+                    </div>
+                    <button type="button" id="userProfileAdminSmsBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-radius:999px;">Сообщения пользователя</button>
+                  </div>
+                ` : ''}
+                ${(!isSelf && resolvedUid) ? `
                   <button type="button" id="userProfileBlockBtn" style="margin-top:4px; background:none; border:none; padding:4px 10px; font-size:12px; font-weight:500; color:var(--muted); cursor:pointer; transition:color 0.15s ease;">Заблокировать</button>
                 ` : ''}
               </div>
+
             </div>
           </div>
         `;
         storyEl.after(wrap);
-
         const sendBtn = wrap.querySelector('#userProfileSendSmsBtn');
         if (sendBtn) {
           sendBtn.addEventListener('click', () => {
@@ -11034,6 +11058,348 @@
           });
         }
 
+        // Админ-меню «Бан ▾» прямо на странице профиля /user/<логин>
+        const profileModWrap = wrap.querySelector('#profileModWrap');
+        const profileModBtn = wrap.querySelector('#profileModBtn');
+        const profileModDrop = wrap.querySelector('#profileModDrop');
+        if (profileModBtn && profileModDrop && isLordmanViewer && resolvedUid) {
+          document.addEventListener('click', () => profileModDrop.classList.remove('open'));
+          profileModDrop.addEventListener('click', e => e.stopPropagation());
+
+          profileModBtn.addEventListener('click', async e => {
+            e.stopPropagation();
+            if (profileModDrop.classList.contains('open')) {
+              profileModDrop.classList.remove('open');
+              return;
+            }
+            profileModDrop.innerHTML = '<div class="access-dropdown-header">Загрузка...</div>';
+            profileModDrop.classList.add('open');
+
+            try {
+              const [freshUSnap, privSnap, banUSnap, presSnap] = await Promise.all([
+                db.collection('users').doc(resolvedUid).get(),
+                db.collection('user_private').doc(resolvedUid).get().catch(() => null),
+                db.collection('banned_users').doc(resolvedUid).get().catch(() => null),
+                db.collection('presence').where('uid', '==', resolvedUid).get().catch(() => null)
+              ]);
+              const freshU = freshUSnap.exists ? (freshUSnap.data() || {}) : uData;
+              const privD = (privSnap && privSnap.exists) ? (privSnap.data() || {}) : {};
+              let latestPres = {};
+              if (presSnap && !presSnap.empty) {
+                presSnap.docs.forEach(d => {
+                  const p = d.data() || {};
+                  if ((Number(p.lastSeen) || 0) >= (Number(latestPres.lastSeen) || 0)) latestPres = p;
+                });
+              }
+
+              const targetIp = String(privD.ip || latestPres.ip || '').trim();
+              const targetCc = String(privD.countryCode || latestPres.countryCode || '').trim();
+              const targetUa = String(privD.userAgent || latestPres.userAgent || '').trim();
+              const hasIp = Boolean(targetIp && targetIp !== 'не определён' && targetIp !== '—');
+              const hasUa = Boolean(targetUa);
+              const ipKey = hasIp ? ipToDocKey(targetIp) : '';
+              const uaKey = hasUa ? uaToDocKey(targetUa) : '';
+
+              const [banIpSnap, banUaSnap] = await Promise.all([
+                hasIp ? db.collection('banned_ips').doc(ipKey).get().catch(() => null) : Promise.resolve(null),
+                hasUa ? db.collection('banned_uas').doc(uaKey).get().catch(() => null) : Promise.resolve(null)
+              ]);
+
+              const isAccBanned = Boolean(banUSnap && banUSnap.exists && isBanStillActive(banUSnap.data()));
+              const isIpBanned = Boolean(banIpSnap && banIpSnap.exists && isBanStillActive(banIpSnap.data()));
+              const isUaBanned = Boolean(banUaSnap && banUaSnap.exists && isBanStillActive(banUaSnap.data()));
+              const isDmBanned = Boolean(freshU.dmBanned);
+
+              profileModDrop.innerHTML = `
+                <div class="access-dropdown-header">Модерация</div>
+                <button type="button" class="access-option pm-ban-user">
+                  <span class="access-opt-text">
+                    <div class="access-opt-title">${isAccBanned ? 'Разбанить аккаунт' : 'Забанить аккаунт'}</div>
+                    <div class="access-opt-desc">${escapeHtml(displayLogin)}</div>
+                  </span>
+                </button>
+                ${hasIp ? `
+                <button type="button" class="access-option pm-ban-ip">
+                  <span class="access-opt-text">
+                    <div class="access-opt-title">${isIpBanned ? 'Разбанить IP' : 'Забанить IP'}</div>
+                    <div class="access-opt-desc">${renderIpWithFlagHtml(targetIp, targetCc)}</div>
+                  </span>
+                </button>` : ''}
+                ${hasUa ? `
+                <button type="button" class="access-option pm-ban-ua">
+                  <span class="access-opt-text">
+                    <div class="access-opt-title">${isUaBanned ? 'Разбанить User-Agent' : 'Забанить User-Agent'}</div>
+                    <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(targetUa))}</div>
+                  </span>
+                </button>` : ''}
+                <button type="button" class="access-option pm-toggle-dm" style="border-top:1px solid var(--border-light);">
+                  <span class="access-opt-text">
+                    <div class="access-opt-title">${isDmBanned ? 'Разрешить писать сообщения' : 'Запретить писать сообщения'}</div>
+                    <div class="access-opt-desc">${isDmBanned ? 'Снять запрет на ЛС всем пользователям' : 'Заблокировать отправку ЛС всем пользователям'}</div>
+                  </span>
+                </button>
+                <button type="button" class="access-option pm-kick-sessions">
+                  <span class="access-opt-text">
+                    <div class="access-opt-title">Завершить все сессии</div>
+                    <div class="access-opt-desc">Выйти со всех устройств и вкладок</div>
+                  </span>
+                </button>
+                <button type="button" class="access-option pm-del-posts" style="border-top:1px solid var(--border-light);">
+                  <span class="access-opt-text">
+                    <div class="access-opt-title" style="color:#d9534f;">Удалить все публикации автора</div>
+                    <div class="access-opt-desc">Удалить все статьи пользователя</div>
+                  </span>
+                </button>
+                <button type="button" class="access-option pm-del-user">
+                  <span class="access-opt-text">
+                    <div class="access-opt-title" style="color:#d9534f;">Удалить аккаунт</div>
+                    <div class="access-opt-desc">${escapeHtml(displayLogin)}</div>
+                  </span>
+                </button>
+              `;
+
+              const modActor = getLoginName(currentUser);
+
+              profileModDrop.querySelector('.pm-ban-user')?.addEventListener('click', async () => {
+                profileModDrop.classList.remove('open');
+                if (isAccBanned) {
+                  await db.collection('banned_users').doc(resolvedUid).delete();
+                  writeSiteLog(`${modActor}: Разбанен аккаунт [${displayLogin}]`);
+                  showToast(`Аккаунт ${displayLogin} разбанен`);
+                } else {
+                  const res = await openBanReasonModal('Забанить аккаунт', `Пользователь: <b>${escapeHtml(displayLogin)}</b>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_users').doc(resolvedUid).set({
+                    uid: resolvedUid,
+                    login: displayLogin,
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  const d = Number(res.days || 0);
+                  const w = (d % 100 >= 11 && d % 100 <= 14) ? 'дней' : (d % 10 === 1 ? 'день' : (d % 10 >= 2 && d % 10 <= 4 ? 'дня' : 'дней'));
+                  const banInfo = `${d > 0 ? ` (${d} ${w})` : ''}${res.reason ? ` Причина: ${res.reason}` : ''}`;
+                  writeSiteLog(`${modActor}: Забанен аккаунт ${displayLogin}${banInfo}`);
+                  showToast(`Аккаунт ${displayLogin} забанен`, true);
+                }
+              });
+
+              profileModDrop.querySelector('.pm-ban-ip')?.addEventListener('click', async () => {
+                profileModDrop.classList.remove('open');
+                if (isIpBanned) {
+                  await db.collection('banned_ips').doc(ipKey).delete();
+                  writeSiteLog(`${modActor}: Разбанен IP ${targetIp} [${displayLogin}]`);
+                  showToast(`IP ${targetIp} разбанен`);
+                } else {
+                  const res = await openBanReasonModal('Забанить IP-адрес', `IP: <b>${renderIpWithFlagHtml(targetIp, targetCc)}</b>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_ips').doc(ipKey).set({
+                    ip: targetIp,
+                    countryCode: targetCc,
+                    login: displayLogin,
+                    targetUid: resolvedUid,
+                    userAgent: targetUa,
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  writeSiteLog(`${modActor}: Забанен IP ${targetIp} [${displayLogin} (ip)]${res.reason ? ' — ' + res.reason : ''}`);
+                  showToast(`IP ${targetIp} забанен`, true);
+                }
+              });
+
+              profileModDrop.querySelector('.pm-ban-ua')?.addEventListener('click', async () => {
+                profileModDrop.classList.remove('open');
+                if (isUaBanned) {
+                  await db.collection('banned_uas').doc(uaKey).delete();
+                  writeSiteLog(`${modActor}: Разбанен User-Agent [${displayLogin}]`);
+                  showToast('User-Agent разбанен');
+                } else {
+                } else {
+                  const res = await openBanReasonModal('Забанить User-Agent', `User-Agent:<br><span style="font-family:monospace; font-size:11px;">${escapeHtml(targetUa)}</span>`);
+                  if (res === null) return;
+                  const nowTs = Date.now();
+                  await db.collection('banned_uas').doc(uaKey).set({
+                    userAgent: targetUa,
+                    login: displayLogin,
+                    targetUid: resolvedUid,
+                    ip: targetIp,
+                    reason: res.reason,
+                    bannedAt: nowTs,
+                    expiresAt: res.days > 0 ? nowTs + res.days * 86400000 : 0
+                  });
+                  writeSiteLog(`${modActor}: Забанен User-Agent [${displayLogin} (u.agent)]${res.reason ? ' — ' + res.reason : ''}`);
+                  showToast('User-Agent забанен', true);
+                }
+              });
+
+              profileModDrop.querySelector('.pm-toggle-dm')?.addEventListener('click', async () => {
+                profileModDrop.classList.remove('open');
+                const nextDmBanned = !isDmBanned;
+                await db.collection('users').doc(resolvedUid).set({ dmBanned: nextDmBanned }, { merge: true });
+                writeSiteLog(`${modActor}: ${nextDmBanned ? 'Запретил' : 'Разрешил'} отправку сообщений пользователю ${displayLogin}`);
+                showToast(nextDmBanned ? `Сообщения для ${displayLogin} запрещены` : `Сообщения для ${displayLogin} разрешены`, nextDmBanned);
+              });
+
+              profileModDrop.querySelector('.pm-kick-sessions')?.addEventListener('click', async () => {
+                profileModDrop.classList.remove('open');
+                await db.collection('user_private').doc(resolvedUid).set({
+                  forceLogoutAt: Date.now(),
+                  forceLogoutVid: ''
+                }, { merge: true });
+                if (presSnap && !presSnap.empty) {
+                  await Promise.all(presSnap.docs.map(d => d.ref.set({
+                    isOffline: true,
+                    uid: '',
+                    user: 'Гость'
+                  }, { merge: true }).catch(() => {})));
+                }
+                writeSiteLog(`${modActor}: Завершены все сессии пользователя ${displayLogin}`);
+                showToast(`Все сессии ${displayLogin} завершены`);
+              });
+
+              profileModDrop.querySelector('.pm-del-posts')?.addEventListener('click', async () => {
+                profileModDrop.classList.remove('open');
+                const artsSnap = await db.collection('articles').where('ownerUid', '==', resolvedUid).get();
+                if (artsSnap.empty) {
+                  showToast(`У пользователя ${displayLogin} нет публикаций`);
+                  return;
+                }
+                const ok = await openSiteConfirmModal(
+                  'Удалить все публикации',
+                  `Удалить <b>ВСЕ</b> публикации автора <b>${escapeHtml(displayLogin)}</b> (${artsSnap.size} шт.)? Это действие необратимо.`
+                );
+                if (!ok) return;
+                await Promise.all(artsSnap.docs.map(d => deleteArticleWithChunks(d.id).catch(() => {})));
+                writeSiteLog(`${modActor}: Удалены все публикации автора ${displayLogin} (${artsSnap.size} шт.)`);
+                showToast(`Все публикации автора ${displayLogin} удалены`);
+              });
+
+              profileModDrop.querySelector('.pm-del-user')?.addEventListener('click', async () => {
+                profileModDrop.classList.remove('open');
+                const artsSnap = await db.collection('articles').where('ownerUid', '==', resolvedUid).get();
+                const deleted = await openSiteConfirmModal(
+                  'Удалить аккаунт',
+                  `Точно удалить профиль пользователя <b>${escapeHtml(displayLogin)}</b> и <b>все его публикации (${artsSnap.size} шт.)</b>? Это действие необратимо.`,
+                  'Удалить',
+                  {
+                    countdown: 0,
+                    onConfirm: async () => {
+                      await db.collection('users').doc(resolvedUid).delete();
+                      await db.collection('user_private').doc(resolvedUid).delete().catch(() => {});
+                      await db.collection('banned_users').doc(resolvedUid).delete().catch(() => {});
+                      if (presSnap && !presSnap.empty) {
+                        await Promise.all(presSnap.docs.map(d => d.ref.set({
+                          user: 'Гость',
+                          uid: '',
+                          lastKnownAccount: '',
+                          lastBannedAccount: ''
+                        }, { merge: true }).catch(() => {})));
+                      }
+                      await Promise.all(artsSnap.docs.map(d => deleteArticleWithChunks(d.id).catch(() => {})));
+                      writeSiteLog(`${modActor}: Удалён аккаунт [${displayLogin}]`);
+                    }
+                  }
+                );
+                if (deleted) {
+                  showToast('Аккаунт удалён', true);
+                  setTimeout(() => { window.location.href = '/'; }, 500);
+                }
+              });
+            } catch (err) {
+              profileModDrop.innerHTML = `<div style="padding:10px 12px; font-size:12px; color:#d9534f;">Ошибка: ${escapeHtml(err.message)}</div>`;
+            }
+          });
+        }
+
+        // Просмотр переписок пользователя для lordman
+        const adminSmsBtn = wrap.querySelector('#userProfileAdminSmsBtn');
+        if (adminSmsBtn && isLordmanViewer) {
+          const smsModal = document.getElementById('adminUserSmsModal');
+          const smsTitle = document.getElementById('adminUserSmsTitle');
+          const smsBody = document.getElementById('adminUserSmsBody');
+          const closeSmsBtn = document.getElementById('closeAdminUserSmsBtn');
+          if (closeSmsBtn) closeSmsBtn.onclick = () => { smsModal.style.display = 'none'; };
+          if (smsModal) smsModal.onclick = e => { if (e.target === smsModal) smsModal.style.display = 'none'; };
+
+          adminSmsBtn.addEventListener('click', async () => {
+            smsTitle.textContent = `Сообщения: ${displayLogin}`;
+            smsBody.innerHTML = '<div style="font-size:13px; color:var(--muted); padding:16px 4px;">Загрузка переписок...</div>';
+            smsModal.style.display = 'flex';
+
+            try {
+              const [inSnap, outSnap] = await Promise.all([
+                db.collection('messages').where('toUid', '==', resolvedUid).get(),
+                db.collection('messages').where('fromUid', '==', resolvedUid).get()
+              ]);
+              const msgMap = new Map();
+              inSnap.docs.forEach(d => msgMap.set(d.id, { docId: d.id, ...d.data() }));
+              outSnap.docs.forEach(d => msgMap.set(d.id, { docId: d.id, ...d.data() }));
+              const allUserMsgs = Array.from(msgMap.values());
+
+              if (allUserMsgs.length === 0) {
+                smsBody.innerHTML = '<div style="font-size:13px; color:var(--muted); padding:16px 4px;">У этого пользователя пока нет ни одного сообщения.</div>';
+                return;
+              }
+
+              const dialogs = new Map();
+              allUserMsgs.forEach(m => {
+                const isSentByTarget = m.fromUid === resolvedUid;
+                const peerUid = isSentByTarget ? m.toUid : m.fromUid;
+                const peerLogin = isSentByTarget ? (m.toLogin || peerUid) : (m.fromLogin || peerUid);
+                if (!peerUid) return;
+                const entry = dialogs.get(peerUid) || { peerUid, peerLogin, msgs: [] };
+                if (peerLogin && peerLogin !== peerUid) entry.peerLogin = peerLogin;
+                entry.msgs.push(m);
+                dialogs.set(peerUid, entry);
+              });
+
+              const sortedDialogs = Array.from(dialogs.values()).map(d => {
+                d.msgs.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+                d.lastAt = Number(d.msgs[d.msgs.length - 1]?.at || 0);
+                return d;
+              }).sort((a, b) => b.lastAt - a.lastAt);
+
+              smsBody.innerHTML = '';
+              sortedDialogs.forEach(dlg => {
+                const section = document.createElement('div');
+                section.style.cssText = 'border:1px solid var(--border); border-radius:10px; background:var(--bg); padding:10px 12px; margin-bottom:10px;';
+                section.innerHTML = `
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--border-light); margin-bottom:8px; font-size:12.5px;">
+                    <span>Диалог с <a href="/user/${encodeURIComponent(String(dlg.peerLogin).toLowerCase())}" target="_blank" style="color:var(--link); font-weight:700; text-decoration:underline;">${escapeHtml(dlg.peerLogin)}</a></span>
+                    <span style="color:var(--muted); font-size:11px;">Сообщений: ${dlg.msgs.length}</span>
+                  </div>
+                  <div class="dlg-msgs-wrap" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
+                `;
+                const listBox = section.querySelector('.dlg-msgs-wrap');
+                dlg.msgs.forEach(m => {
+                  const sentByTarget = m.fromUid === resolvedUid;
+                  const row = document.createElement('div');
+                  row.style.cssText = `padding:6px 10px; border-radius:8px; font-size:12.5px; line-height:1.4; border:1px solid ${sentByTarget ? 'rgba(40,167,69,0.4)' : 'var(--border-light)'}; background:var(--surface);`;
+                  row.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; gap:8px; font-size:11px; color:var(--muted); margin-bottom:2px;">
+                    <div style="display:flex; justify-content:space-between; gap:8px; font-size:11px; color:var(--muted); margin-bottom:2px;">
+                      <b style="color:${sentByTarget ? '#28a745' : 'var(--text)'};">${escapeHtml(sentByTarget ? displayLogin : dlg.peerLogin)}</b>
+                      <span>${formatRuDate(m.at)}</span>
+                    </div>
+                    <div style="word-break:break-word; color:var(--text);">${escapeHtml(m.text || '')}</div>
+                  `;
+                  listBox.appendChild(row);
+                });
+                smsBody.appendChild(section);
+              });
+            } catch (err) {
+              smsBody.innerHTML = `<div style="font-size:13px; color:#d9534f; padding:12px 4px;">Ошибка загрузки сообщений: ${escapeHtml(err.message)}</div>`;
+            }
+          });
+        }
+
+
+
+
+                  
         const blockBtn = wrap.querySelector('#userProfileBlockBtn');
         if (blockBtn) {
           let myBlockedUids = [];
@@ -11922,10 +12288,17 @@
         if (!txt || !activePeerUid) return;
         sendBtnEl.disabled = true;
         try {
-                    if (!isAdmin(currentUser)) {
+                        if (!isAdmin(currentUser)) {
+            const mySnap = await db.collection('users').doc(myUid).get();
+            if (mySnap.exists && mySnap.data()?.dmBanned === true) {
+              showToast('Администратор запретил вам отправлять сообщения', true);
+              sendBtnEl.disabled = false;
+              return;
+            }
             const targetSnap = await db.collection('users').doc(activePeerUid).get();
             const targetData = targetSnap.exists ? (targetSnap.data() || {}) : {};
             if (targetData.allowDirectMessages === false) {
+
               showToast('Пользователь запретил отправлять ему сообщения', true);
               sendBtnEl.disabled = false;
               return;
@@ -12736,8 +13109,8 @@
         const hasAcc = Boolean(targetUid && !isGuest);
         const hasIp = Boolean(targetIp && targetIp !== 'не определён' && targetIp !== '—');
         const hasUa = Boolean(targetUa);
-
         const isAccBanned = hasAcc && liveState.bannedUsers.some(b => (b.docId === targetUid || String(b.login || '').toLowerCase() === loginLow) && isBanStillActive(b));
+        const isDmBanned = hasAcc && Boolean(matchedUser?.dmBanned);
         const ipKey = hasIp ? ipToDocKey(targetIp) : '';
         const isIpBanned = hasIp && liveState.bannedIps.some(b => (b.docId === ipKey || b.ip === targetIp) && isBanStillActive(b));
         const uaKey = hasUa ? uaToDocKey(targetUa) : '';
@@ -12782,7 +13155,19 @@
               <div class="access-opt-desc">${escapeHtml(formatShortUserAgent(targetUa))}</div>
             </span>
           </button>` : ''}
-          ${hasAcc ? `
+                    ${hasAcc ? `
+          <button type="button" class="access-option fm-uni-toggle-dm" style="border-top:1px solid var(--border-light);">
+            <span class="access-opt-text">
+              <div class="access-opt-title">${isDmBanned ? 'Разрешить писать сообщения' : 'Запретить писать сообщения'}</div>
+              <div class="access-opt-desc">${isDmBanned ? 'Снять запрет на ЛС всем пользователям' : 'Заблокировать отправку ЛС всем пользователям'}</div>
+            </span>
+          </button>
+          <button type="button" class="access-option fm-uni-kick-sessions">
+            <span class="access-opt-text">
+              <div class="access-opt-title">Завершить все сессии</div>
+              <div class="access-opt-desc">Выйти со всех устройств и вкладок</div>
+            </span>
+          </button>
           <button type="button" class="access-option fm-uni-del-posts" style="border-top:1px solid var(--border-light);">
             <span class="access-opt-text">
               <div class="access-opt-title" style="color:#d9534f;">Удалить все публикации автора</div>
@@ -12796,6 +13181,7 @@
             </span>
           </button>` : ''}
         `;
+
 
         floatingModMenu.style.display = 'block';
         const menuH = floatingModMenu.offsetHeight || 260;
@@ -12885,8 +13271,38 @@
             showToast('User-Agent забанен', true);
           }
         });
+        floatingModMenu.querySelector('.fm-uni-toggle-dm')?.addEventListener('click', async () => {
+          closeFloatingModMenu();
+          const modActor = getLoginName(currentUser);
+          const nextDmBanned = !isDmBanned;
+          await db.collection('users').doc(targetUid).set({ dmBanned: nextDmBanned }, { merge: true });
+          const msg = `${nextDmBanned ? 'Запретил' : 'Разрешил'} отправку сообщений пользователю ${rawLogin}`;
+          writeSiteLog(modActor ? `${modActor}: ${msg}` : msg);
+          showToast(nextDmBanned ? `Сообщения для ${rawLogin} запрещены` : `Сообщения для ${rawLogin} разрешены`, nextDmBanned);
+        });
+
+        floatingModMenu.querySelector('.fm-uni-kick-sessions')?.addEventListener('click', async () => {
+          closeFloatingModMenu();
+          const modActor = getLoginName(currentUser);
+          await db.collection('user_private').doc(targetUid).set({
+            forceLogoutAt: Date.now(),
+            forceLogoutVid: ''
+          }, { merge: true });
+          const activeSessDocs = liveState.presenceDocs.filter(p => p.uid === targetUid || String(p.user || '').toLowerCase() === loginLow);
+          if (activeSessDocs.length > 0) {
+            await Promise.all(activeSessDocs.map(s => db.collection('presence').doc(s.id).set({
+              isOffline: true,
+              uid: '',
+              user: 'Гость'
+            }, { merge: true }).catch(() => {})));
+          }
+          const msg = `Завершены все сессии пользователя ${rawLogin}`;
+          writeSiteLog(modActor ? `${modActor}: ${msg}` : msg);
+          showToast(`Все сессии ${rawLogin} завершены`);
+        });
 
         floatingModMenu.querySelector('.fm-uni-del-posts')?.addEventListener('click', async () => {
+
           closeFloatingModMenu();
           const userPosts = liveState.articleDocs.filter(a => a.ownerUid === targetUid || String(a.ownerLogin || '').toLowerCase() === loginLow);
           if (!userPosts.length) {
@@ -17180,7 +17596,8 @@
       for (const [pattern, replacement] of softReplacements) {
         slug = slug.replace(pattern, replacement);
       }
-                     const reservedSlugs = new Set(['blog', 'panel', 'settings', 'sms', 'user', 'changelog', 'dev', 'login', 'admin', 'api']);
+                     const reservedSlugs = new Set(['blog', 'panel', 'settings', 'sms', 'user', 'users', 'changelog', 'dev', 'login', 'admin', 'api']);
+
 
       if (reservedSlugs.has(slug)) slug = `${slug}-post`;
 
