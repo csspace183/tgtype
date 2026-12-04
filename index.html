@@ -13195,9 +13195,12 @@
         </div>
 
         <div class="panel-section" id="userActivitySection">
+                  <div class="panel-section" id="userActivitySection">
           <div class="panel-section-head">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <h4 class="panel-section-title"><span class="panel-live-dot" style="margin-right:7px; vertical-align:1px;"></span><span id="activitySectionTitle">Активность пользователей</span></h4>
+              <button type="button" id="downloadActivityBtn" class="panel-online-btn" style="display:none;">Скачать</button>
+              <button type="button" id="clearActivityBtn" class="panel-online-btn" style="display:none;">Очистить</button>
               <span id="activitySelectedUserChip" style="display:none; align-items:center; gap:6px; font-size:11.5px; background:var(--bg); border:1px solid var(--border); border-radius:999px; padding:2px 9px; color:var(--text);">
                 <span id="activitySelectedUserLabel"></span>
                 <button type="button" id="clearActivityUserFilterBtn" style="background:none; border:none; color:var(--muted); cursor:pointer; padding:0; font-size:12px;" title="Показать активность всех пользователей">✕</button>
@@ -14516,16 +14519,66 @@
           renderLivePanel();
         });
       });
-
       const userActivitySection = wrap.querySelector('#userActivitySection');
       const activitySectionTitle = wrap.querySelector('#activitySectionTitle');
+      const downloadActivityBtn = wrap.querySelector('#downloadActivityBtn');
+      const clearActivityBtn = wrap.querySelector('#clearActivityBtn');
       const activitySelectedUserChip = wrap.querySelector('#activitySelectedUserChip');
       const activitySelectedUserLabel = wrap.querySelector('#activitySelectedUserLabel');
       const clearActivityUserFilterBtn = wrap.querySelector('#clearActivityUserFilterBtn');
-      const activityTotalDurationText = wrap.querySelector('#activityTotalDurationText');
       const activitySearchInput = wrap.querySelector('#activitySearchInput');
       const activityFilterPills = wrap.querySelectorAll('[data-act-filter]');
       const activityContainer = wrap.querySelector('#activityContainer');
+      let latestRenderedActivityRows = [];
+
+      if (downloadActivityBtn) {
+        downloadActivityBtn.addEventListener('click', () => {
+          if (!latestRenderedActivityRows.length) return;
+          const lines = latestRenderedActivityRows.map(v => {
+            const visitsNote = v.visitsCount > 1 ? ` • ${v.visitsCount} виз.` : '';
+            const curNote = v.isCurrent ? ' • сейчас на странице' : '';
+            return `[${formatRuDate(v.at)}] ${v.login}: Открыл страницу ${v.path} (${formatStayDuration(v.ms)}${visitsNote}${curNote})`;
+          });
+          const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const dateTag = new Date().toISOString().slice(0, 10);
+          a.href = url;
+          a.download = `tgtype-activity-${dateTag}.txt`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast('Активность скачана');
+        });
+      }
+
+      if (clearActivityBtn) {
+        clearActivityBtn.addEventListener('click', async () => {
+          clearActivityBtn.disabled = true;
+          try {
+            sessionStorage.removeItem('tgtype_page_hist_v1');
+            sessionStorage.setItem('tgtype_page_cur_v1', JSON.stringify({ path: window.location.pathname || '/panel', at: Date.now() }));
+            const [presAll, privAll] = await Promise.all([
+              db.collection('presence').get().catch(() => ({ docs: [] })),
+              db.collection('user_private').get().catch(() => ({ docs: [] }))
+            ]);
+            await Promise.all([
+              ...presAll.docs.map(d => d.ref.set({ pageHistory: [] }, { merge: true }).catch(() => {})),
+              ...privAll.docs.map(d => d.ref.set({ pageHistory: [] }, { merge: true }).catch(() => {}))
+            ]);
+            liveState.presenceDocs.forEach(p => { p.pageHistory = []; });
+            Object.values(liveState.userPrivateMap || {}).forEach(obj => { obj.pageHistory = []; });
+            liveState.activityVisibleCount = 5;
+            renderLivePanel();
+            showToast('История активности очищена');
+          } catch (err) {
+            alert('Ошибка очистки активности: ' + err.message);
+          } finally {
+            clearActivityBtn.disabled = false;
+          }
+        });
+      }
 
       const initPanelParams = new URLSearchParams(window.location.search);
             if (initPanelParams.get('act_user') || initPanelParams.get('act_uid') || initPanelParams.get('act_vid')) {
@@ -16836,8 +16889,28 @@
               activitySelectedUserLabel.textContent = `Фильтр: ${liveState.activityTargetLogin || liveState.activityTargetUid || 'Гость'}`;
             }
           }
+          // Объединяем все визиты одного пользователя на одну страницу за день в одну запись с общим временем
+          const groupedVisitsMap = new Map();
+          allPageVisits.forEach(v => {
+            const vDate = v.at ? new Date(v.at) : new Date();
+            const dayTag = `${vDate.getFullYear()}-${vDate.getMonth()}-${vDate.getDate()}`;
+            const userKey = v.uid || (v.login.toLowerCase() !== 'гость' ? `u:${v.login.toLowerCase()}` : `v:${v.vid || v.ip}`);
+            const groupKey = `${dayTag}::${userKey}::${v.path}`;
+            const prev = groupedVisitsMap.get(groupKey);
+            if (!prev) {
+              groupedVisitsMap.set(groupKey, { ...v, visitsCount: 1 });
+            } else {
+              prev.ms += Number(v.ms) || 0;
+              prev.visitsCount += 1;
+              if ((Number(v.at) || 0) >= (Number(prev.at) || 0)) {
+                prev.at = v.at;
+              }
+              if (v.isCurrent) prev.isCurrent = true;
+            }
+          });
+          const mergedDayVisits = Array.from(groupedVisitsMap.values());
 
-          const filteredVisits = allPageVisits
+          const filteredVisits = mergedDayVisits
             .filter(v => {
               if (liveState.activityTargetUid && v.uid !== liveState.activityTargetUid) return false;
               if (!liveState.activityTargetUid && liveState.activityTargetVid && v.vid !== liveState.activityTargetVid) return false;
@@ -16863,6 +16936,10 @@
               return true;
             })
             .sort((a, b) => (b.at || 0) - (a.at || 0));
+
+          latestRenderedActivityRows = filteredVisits;
+          if (downloadActivityBtn) downloadActivityBtn.style.display = filteredVisits.length > 0 ? 'inline-block' : 'none';
+          if (clearActivityBtn) clearActivityBtn.style.display = mergedDayVisits.length > 0 ? 'inline-block' : 'none';
 
           if (activitySectionTitle) {
             activitySectionTitle.textContent = filteredVisits.length > 0
@@ -16902,13 +16979,14 @@
               const userHtml = loginLow !== 'гость'
                 ? `<a href="/user/${encodeURIComponent(loginLow)}" target="_blank" class="${isBannedActor ? 'banned-author-tag' : ''}" style="color:inherit; text-decoration:none; font-weight:700;">${escapeHtml(v.login)}</a>`
                 : `<b>${escapeHtml(v.login)}</b>`;
-
               const durStr = formatStayDuration(v.ms);
+              const visitsTag = (v.visitsCount > 1) ? ` • ${v.visitsCount} виз.` : '';
               const curTag = v.isCurrent
                 ? ' <span style="color:#28a745; font-weight:700;">• сейчас на странице</span>'
                 : '';
 
-              li.innerHTML = `<span class="log-msg"><span style="color:var(--subtle); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; margin-right:6px;" title="${formatRuDate(vTs)}">${prefixTime}</span>${userHtml}: Открыл страницу <a href="${escapeHtml(v.path)}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">${escapeHtml(v.path)}</a> <span style="color:var(--muted);">(${escapeHtml(durStr)}${curTag})</span></span>`;
+              li.innerHTML = `<span class="log-msg"><span style="color:var(--subtle); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; margin-right:6px;" title="${formatRuDate(vTs)}">${prefixTime}</span>${userHtml}: Открыл страницу <a href="${escapeHtml(v.path)}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">${escapeHtml(v.path)}</a> <span style="color:var(--muted);">(${escapeHtml(durStr)}${visitsTag}${curTag})</span></span>`;
+
               ulAct.appendChild(li);
             });
 
