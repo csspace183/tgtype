@@ -11224,12 +11224,15 @@
           }
           updateSwitchAccButtonVisibility();
           applyPersonalSnowState();
-
+          if (adminFlag && db && user?.uid) {
+            db.collection('settings').doc('global').set({ adminUid: user.uid }, { merge: true }).catch(() => {});
+          }
           const badgeEl = document.getElementById('siteVerBadge');
           if (badgeEl) {
             badgeEl.href = adminFlag ? '/panel' : '/changelog';
             badgeEl.title = adminFlag ? 'Открыть панель управления' : 'Список обновлений';
           }
+
           updateMaintenanceScreen();
                     pingPresence();
                    if (user) {
@@ -13406,6 +13409,12 @@
               initialTargetUid = String(fullArtSnap.docs[0].data()?.ownerUid || '').trim();
             }
           }
+                    if (!initialTargetUid && lowPeer === ADMIN_LOGIN) {
+            const globAdminSnap = await db.collection('settings').doc('global').get().catch(() => null);
+            if (globAdminSnap && globAdminSnap.exists && globAdminSnap.data()?.adminUid) {
+              initialTargetUid = String(globAdminSnap.data().adminUid).trim();
+            }
+          }
           if (!initialTargetUid && lowPeer === ADMIN_LOGIN) {
             const recentArtSnap = await db.collection('articles_meta').limit(25).get().catch(() => null);
             if (recentArtSnap && !recentArtSnap.empty) {
@@ -13413,7 +13422,16 @@
               if (adminArt) initialTargetUid = String(adminArt.data()?.ownerUid || '').trim();
             }
           }
-        } catch (e) {}
+          if (!initialTargetUid && lowPeer === ADMIN_LOGIN) {
+            initialTargetUid = 'admin_lordman';
+            initialTargetLogin = ADMIN_LOGIN;
+          }
+        } catch (e) {
+          if (!initialTargetUid && initialTargetLogin.toLowerCase() === ADMIN_LOGIN) {
+            initialTargetUid = 'admin_lordman';
+            initialTargetLogin = ADMIN_LOGIN;
+          }
+        }
       }
 
       if (isAdminInspectMode) {
@@ -14253,9 +14271,17 @@
         allMessages = Array.from(map.values());
         renderChatAndThreads();
       };
+      let incomingPrimary = [];
+      let incomingAdminFallback = [];
+      const syncAllIncoming = () => {
+        const m = new Map();
+        [...incomingPrimary, ...incomingAdminFallback].forEach(x => m.set(x.docId, x));
+        incomingCache = Array.from(m.values());
+        mergeAndRender();
+      };
 
       db.collection('messages').where('toUid', '==', myUid).onSnapshot(snap => {
-        incomingCache = snap.docs.map(d => {
+        incomingPrimary = snap.docs.map(d => {
           const data = d.data() || {};
           if (!isAdminInspectMode && !data.delivered) {
             db.collection('messages').doc(d.id).update({ delivered: true }).catch(() => {});
@@ -14263,9 +14289,23 @@
           }
           return { docId: d.id, ...data };
         });
-        mergeAndRender();
+        syncAllIncoming();
         hideLoader();
       }, () => hideLoader());
+
+      if (!isAdminInspectMode && myLogin === ADMIN_LOGIN && myUid !== 'admin_lordman') {
+        db.collection('messages').where('toUid', '==', 'admin_lordman').onSnapshot(snap => {
+          incomingAdminFallback = snap.docs.map(d => {
+            const data = d.data() || {};
+            if (!data.delivered) {
+              db.collection('messages').doc(d.id).update({ delivered: true, toUid: myUid }).catch(() => {});
+              data.delivered = true;
+            }
+            return { docId: d.id, ...data };
+          });
+          syncAllIncoming();
+        }, () => {});
+      }
 
       db.collection('messages').where('fromUid', '==', myUid).onSnapshot(snap => {
         outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
