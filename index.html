@@ -13397,31 +13397,11 @@
         buy: 'Привет! Я хочу приобрести подписку Premium на 30 дней.',
         extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.'
       };
-
       const SMS_DRAFT_PREFIX = 'tgtype_sms_draft_v1_';
       let activePeerUid = initialTargetUid || '';
       let activePeerLogin = initialTargetLogin || '';
       let editingMsgObj = null;
       let replyingMsgObj = null;
-
-      const saveSmsDraft = () => {
-        if (!activePeerUid || editingMsgObj) return;
-        const val = msgInputEl.value;
-        if (val.trim()) {
-          localStorage.setItem(SMS_DRAFT_PREFIX + activePeerUid, val);
-        } else {
-          localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
-        }
-      };
-      const restoreSmsDraft = () => {
-        if (!activePeerUid || editingMsgObj) return;
-        msgInputEl.value = localStorage.getItem(SMS_DRAFT_PREFIX + activePeerUid) || '';
-      };
-      const clearSmsDraft = () => {
-        if (!activePeerUid) return;
-        localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
-      };
-      msgInputEl.addEventListener('input', saveSmsDraft);
 
       // 1. Сначала получаем прошлые сообщения, чтобы найти существующий диалог с адресатом
       try {
@@ -13469,54 +13449,14 @@
           }
         }
       } catch (e) {}
-
-      if (activePeerUid) {
-        restoreSmsDraft();
-      }
-      if (prefillTextMap[prefillType] && activePeerUid) {
-        msgInputEl.value = prefillTextMap[prefillType];
-        saveSmsDraft();
-        setTimeout(() => {
-          msgInputEl.focus();
-          msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
-        }, 50);
-      }
-
       const CHECK_SINGLE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
       const CHECK_DOUBLE_SVG = '<svg width="16" height="13" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="19 6 8 17 3 12"/><polyline points="26 6 15 17 12.5 14.5"/></svg>';
       let allMessages = [];
       let localPendingMsgs = [];
       const peerRoleCache = new Map();
 
-        const lowPeer = initialTargetLogin.toLowerCase();
-        if (lowPeer === ADMIN_LOGIN) {
-          initialTargetLogin = ADMIN_LOGIN;
-          initialTargetUid = 'admin_lordman';
-          Promise.all([
-            db.collection('settings').doc('global').get().catch(() => null),
-            db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null)
-          ]).then(([gSnap, uSnap]) => {
-            const realAdminUid = (gSnap && gSnap.exists && gSnap.data()?.adminUid)
-              ? String(gSnap.data().adminUid).trim()
-              : ((uSnap && !uSnap.empty) ? uSnap.docs[0].id : '');
-            if (realAdminUid && activePeerUid === 'admin_lordman') {
-              activePeerUid = realAdminUid;
-              if (typeof renderChatAndThreads === 'function') renderChatAndThreads();
-            }
-          }).catch(() => {});
-        } else {
-          db.collection('users').where('login', '==', lowPeer).limit(1).get().then(qPeer => {
-            if (qPeer && !qPeer.empty && !activePeerUid) {
-              activePeerUid = qPeer.docs[0].id;
-              activePeerLogin = qPeer.docs[0].data()?.login || initialTargetLogin;
-              restoreSmsDraft();
-              if (typeof renderChatAndThreads === 'function') renderChatAndThreads();
-            }
-          }).catch(() => {});
-        }
-      }
-
       if (isAdminInspectMode) {
+
         titleEl.innerHTML = `Сообщения: <span style="color:var(--link);">${escapeHtml(myLogin)}</span>`;
         document.title = `Сообщения: ${myLogin} — tgtype`;
         statusEl.className = 'status';
@@ -13674,15 +13614,40 @@
       const attachPreviewEl = layout.querySelector('#smsAttachPreview');
       const attachPreviewTextEl = layout.querySelector('#smsAttachPreviewText');
       const clearAttachBtnEl = layout.querySelector('#smsClearAttachBtn');
-           const sendFormEl = layout.querySelector('#smsSendForm');
+                const sendFormEl = layout.querySelector('#smsSendForm');
       const msgInputEl = layout.querySelector('#smsMsgInput');
       const sendBtnEl = layout.querySelector('#smsSendBtn');
+
+      const saveSmsDraft = () => {
+        if (!activePeerUid || editingMsgObj) return;
+        const val = msgInputEl.value;
+        if (val.trim()) {
+          localStorage.setItem(SMS_DRAFT_PREFIX + activePeerUid, val);
+        } else {
+          localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
+        }
+      };
+      const restoreSmsDraft = () => {
+        if (!activePeerUid || editingMsgObj) return;
+        msgInputEl.value = localStorage.getItem(SMS_DRAFT_PREFIX + activePeerUid) || '';
       };
       const clearSmsDraft = () => {
         if (!activePeerUid) return;
         localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
       };
       msgInputEl.addEventListener('input', saveSmsDraft);
+
+      if (activePeerUid) {
+        restoreSmsDraft();
+      }
+      if (prefillTextMap[prefillType] && activePeerUid) {
+        msgInputEl.value = prefillTextMap[prefillType];
+        saveSmsDraft();
+        setTimeout(() => {
+          msgInputEl.focus();
+          msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
+        }, 50);
+      }
 
       const SMS_EMOJIS = ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤔','🤨','😐','🙄','😢','😭','😡','🤯','👍','👎','👏','🙏','🔥','❤️','💔','💯','🎉','✨','⚡','👀','🤝','✅','❌','🎵'];
       SMS_EMOJIS.forEach(em => {
@@ -13880,34 +13845,9 @@
           }
         }
       });
-
-      const CHECK_SINGLE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-      const CHECK_DOUBLE_SVG = '<svg width="16" height="13" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="19 6 8 17 3 12"/><polyline points="26 6 15 17 12.5 14.5"/></svg>';
-      let allMessages = [];
-      let localPendingMsgs = [];
-             let activePeerUid = initialTargetUid || '';
-      let activePeerLogin = initialTargetLogin || '';
-      const prefillType = (urlParams.get('prefill') || '').trim();
-      const prefillTextMap = {
-        buy: 'Привет! Я хочу приобрести подписку Premium на 30 дней.',
-        extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.'
-      };
-      if (activePeerUid) {
-        restoreSmsDraft();
-      }
-            if (prefillTextMap[prefillType]) {
-        msgInputEl.value = prefillTextMap[prefillType];
-        if (activePeerUid) saveSmsDraft();
-        setTimeout(() => {
-          msgInputEl.focus();
-          msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
-        }, 50);
-      }
-            requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
         if (typeof renderChatAndThreads === 'function') renderChatAndThreads();
       });
-
-      const peerRoleCache = new Map();
 
       function resolvePeerInfo(uid, login) {
         const low = String(login || '').trim().toLowerCase();
