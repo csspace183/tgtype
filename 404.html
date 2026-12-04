@@ -3737,21 +3737,7 @@
       </div>
     </div>
   </div>
-        <div id="authorProfileModal" class="modal-bg">
-    <div class="modal-box" style="max-width:340px;">
-      <h3 id="authorModalLogin" style="margin-bottom:6px;">—</h3>
-      <div id="authorModalReg" style="font-size:12.5px; color:var(--muted); margin-bottom:4px;">Дата регистрации: —</div>
-      <div id="authorModalPostsCount" style="font-size:12.5px; color:var(--muted); margin-bottom:14px;">Открытых статей: 0</div>
-      <div id="authorModalActionWrap" style="display:flex; flex-direction:column; gap:8px;">
-        <button type="button" id="authorModalSendMsgBtn" class="btn-primary" style="padding:9px 14px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer;">Отправить сообщение</button>
-        <div id="authorModalDisabledHint" style="display:none; font-size:12px; color:var(--muted); text-align:center;">Пользователь запретил отправлять ему сообщения.</div>
-      </div>
-      <button id="closeAuthorModalBtn" class="modal-close" type="button">Закрыть</button>
-    </div>
-  </div>
-
-      <div id="switchPassModal" class="modal-bg">
-
+           <div id="switchPassModal" class="modal-bg">
     <div class="modal-box" style="max-width:320px;">
 
       <h3 id="switchPassTitle">Переключение аккаунта</h3>
@@ -7307,8 +7293,8 @@
     const hideDropOverlay = () => {
       if (tgDropOverlay) tgDropOverlay.classList.remove('is-visible');
     };
-        document.addEventListener('dragenter', e => {
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms') return;
+         document.addEventListener('dragenter', e => {
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || pathSlug === 'user') return;
       if (hasDraggedFiles(e)) {
         e.preventDefault();
         showDropOverlay();
@@ -7316,7 +7302,7 @@
     }, true);
 
     document.addEventListener('dragover', e => {
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms') return;
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || pathSlug === 'user') return;
       if (hasDraggedFiles(e)) {
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -7332,7 +7318,7 @@
 
     window.addEventListener('drop', e => {
       hideDropOverlay();
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms') return;
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || pathSlug === 'user') return;
 
       if (!storyEl.contains(e.target)) {
         const files = Array.from(e.dataTransfer?.files || []);
@@ -8937,7 +8923,8 @@
       initCustomVideoPlayers();
       syncAllAudioAutoButtons();
       const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
-             if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms' && pathSlug !== 'changelog') {
+                          if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms' && pathSlug !== 'user' && pathSlug !== 'changelog') {
+
 
         try {
           const map = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {};
@@ -9679,10 +9666,9 @@
 
     let db = null;
     let auth = null;
-       if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms') {
+             if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms' && pathSlug !== 'user') {
       loadArticle(pathSlug);
     }
-
     function updateViewsBadge() {
       if (isViewMode && currentUser && isAdmin(currentUser)) {
         viewsCountEl.textContent = currentArticleViews;
@@ -10227,8 +10213,11 @@
             if (authProfileBtn) authProfileBtn.classList.add('is-active');
             loadSettingsPage();
             isManualLogout = false;
-          } else if (pathSlug === 'sms') {
+                    } else if (pathSlug === 'sms') {
             loadSmsPage();
+            isManualLogout = false;
+          } else if (pathSlug === 'user') {
+            loadUserProfilePage();
             isManualLogout = false;
           } else if (isViewMode && currentSlug) {
 
@@ -10692,75 +10681,103 @@
       const diffDays = Math.floor(diffHours / 24);
       return `${diffDays} дн. назад`;
     }
-        const authorProfileModal = document.getElementById('authorProfileModal');
-    const authorModalLogin = document.getElementById('authorModalLogin');
-    const authorModalReg = document.getElementById('authorModalReg');
-    const authorModalPostsCount = document.getElementById('authorModalPostsCount');
-    const authorModalSendMsgBtn = document.getElementById('authorModalSendMsgBtn');
-    const authorModalDisabledHint = document.getElementById('authorModalDisabledHint');
-    const closeAuthorModalBtn = document.getElementById('closeAuthorModalBtn');
+        async function loadUserProfilePage() {
+      metaInfoEl.style.display = 'none';
+      toolbarRow.style.display = 'none';
+      storyEl.style.display = 'none';
+      actionBtn.style.display = 'none';
+      titleEl.contentEditable = false;
+      editorHeader.classList.remove('is-editing');
+      updateFixedHeader();
+      updateTitleSideLabel();
 
-    if (closeAuthorModalBtn) {
-      closeAuthorModalBtn.addEventListener('click', () => {
-        if (authorProfileModal) authorProfileModal.style.display = 'none';
-      });
-    }
-    if (authorProfileModal) {
-      authorProfileModal.addEventListener('click', e => {
-        if (e.target === authorProfileModal) authorProfileModal.style.display = 'none';
-      });
-    }
+      document.querySelector('.blog-search')?.remove();
+      document.querySelector('.posts-list')?.remove();
+      document.querySelector('.panel-wrap')?.remove();
+      document.querySelector('.sms-layout')?.remove();
 
-    async function openAuthorProfileModal(targetUid, targetLogin) {
-      if (!db || !targetUid || !authorProfileModal) return;
-      authorModalLogin.textContent = targetLogin || 'Пользователь';
-      authorModalReg.textContent = 'Дата регистрации: загрузка...';
-      authorModalPostsCount.textContent = 'Открытых статей: ...';
-      authorModalSendMsgBtn.style.display = 'none';
-      authorModalDisabledHint.style.display = 'none';
-      authorProfileModal.style.display = 'flex';
+      const params = new URLSearchParams(window.location.search);
+      const targetUid = (params.get('u') || '').trim();
+      const targetLoginParam = (params.get('login') || '').trim();
+
+      if (!targetUid && !targetLoginParam) {
+        hideLoader();
+        titleEl.textContent = 'Пользователь не найден';
+        document.title = 'Пользователь не найден — tgtype';
+        setStatus('Не указан пользователь.', 'error');
+        return;
+      }
+
+      titleEl.textContent = 'Профиль пользователя';
+      document.title = `${targetLoginParam || 'Профиль'} — tgtype`;
+      setStatus('');
 
       try {
-        const [uSnap, metaSnap] = await Promise.all([
-          db.collection('users').doc(targetUid).get(),
-          db.collection('articles_meta').where('ownerUid', '==', targetUid).get()
-        ]);
-        const uData = uSnap.exists ? (uSnap.data() || {}) : {};
-        const regTs = Number(uData.createdAt || 0);
-        authorModalReg.textContent = `Дата регистрации: ${regTs ? formatRuDate(regTs) : 'неизвестно'}`;
+        let uData = {};
+        let resolvedUid = targetUid;
+        if (targetUid) {
+          const uSnap = await db.collection('users').doc(targetUid).get();
+          if (uSnap.exists) uData = uSnap.data() || {};
+        } else if (targetLoginParam) {
+          const qSnap = await db.collection('users').where('login', '==', targetLoginParam.toLowerCase()).limit(1).get();
+          if (!qSnap.empty) {
+            resolvedUid = qSnap.docs[0].id;
+            uData = qSnap.docs[0].data() || {};
+          }
+        }
 
+        const displayLogin = uData.login || targetLoginParam || 'Пользователь';
+        const regTs = Number(uData.createdAt || 0);
         let publicCount = 0;
-        metaSnap.forEach(d => {
-          if (!d.data()?.isPrivate) publicCount++;
-        });
-        authorModalPostsCount.textContent = `Открытых статей: ${publicCount}`;
+        if (resolvedUid) {
+          const metaSnap = await db.collection('articles_meta').where('ownerUid', '==', resolvedUid).get();
+          metaSnap.forEach(d => {
+            if (!d.data()?.isPrivate) publicCount++;
+          });
+        }
 
         const allowDm = uData.allowDirectMessages !== false;
-        const isSelf = currentUser && currentUser.uid === targetUid;
-        const isLordman = currentUser && isAdmin(currentUser);
+        const isSelf = Boolean(currentUser && resolvedUid && currentUser.uid === resolvedUid);
+        const isLordman = Boolean(currentUser && isAdmin(currentUser));
+        const canSendSms = Boolean(resolvedUid && !isSelf && (allowDm || isLordman));
 
-        if (isSelf) {
-          authorModalSendMsgBtn.style.display = 'none';
-          authorModalDisabledHint.style.display = 'none';
-        } else if (allowDm || isLordman) {
-          authorModalSendMsgBtn.style.display = 'inline-block';
-          authorModalDisabledHint.style.display = 'none';
-          authorModalSendMsgBtn.onclick = () => {
-            authorProfileModal.style.display = 'none';
+        const wrap = document.createElement('div');
+        wrap.className = 'panel-wrap';
+        wrap.innerHTML = `
+          <div class="settings-profile-hero">
+            <div class="settings-avatar-circle" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </div>
+            <div class="settings-profile-login">${escapeHtml(displayLogin)}</div>
+            <div class="settings-profile-reg">Дата регистрации: ${regTs ? formatRuDate(regTs) : 'неизвестно'}</div>
+            <div class="settings-profile-reg">Опубликовано статей: <b style="color:var(--text);">${publicCount}</b></div>
+            ${canSendSms ? `
+              <div style="margin-top:8px;">
+                <button type="button" id="userProfileSendSmsBtn" class="btn-primary" style="padding:9px 20px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer;">Отправить сообщение</button>
+              </div>
+            ` : (!isSelf && !allowDm ? `
+              <div style="margin-top:6px; font-size:12px; color:var(--muted);">Пользователь запретил отправлять ему сообщения.</div>
+            ` : '')}
+          </div>
+        `;
+        storyEl.after(wrap);
+
+        const sendBtn = wrap.querySelector('#userProfileSendSmsBtn');
+        if (sendBtn) {
+          sendBtn.addEventListener('click', () => {
             if (!currentUser) {
               setAuthMode(false);
               authModal.style.display = 'flex';
               loginInput.focus();
               return;
             }
-            window.location.href = `/sms?to=${encodeURIComponent(targetUid)}&login=${encodeURIComponent(targetLogin)}`;
-          };
-        } else {
-          authorModalSendMsgBtn.style.display = 'none';
-          authorModalDisabledHint.style.display = 'block';
+            window.location.href = `/sms?to=${encodeURIComponent(resolvedUid)}&login=${encodeURIComponent(displayLogin)}`;
+          });
         }
       } catch (err) {
-        authorModalReg.textContent = 'Ошибка загрузки профиля';
+        setStatus('Ошибка загрузки профиля: ' + err.message, 'error');
+      } finally {
+        hideLoader();
       }
     }
 
@@ -16021,14 +16038,10 @@
 
           if (data.customMeta !== undefined) {
             metaInfoEl.textContent = data.customMeta;
-          } else if (canClickAuthor) {
+                    } else if (canClickAuthor) {
             const datePart = data.updatedAt ? ` • ${formatRuDate(data.updatedAt)}` : '';
-            metaInfoEl.innerHTML = `<span class="author-profile-link" id="articleAuthorProfileBtn" title="Открыть профиль автора">${escapeHtml(authorDisplay)}</span>${escapeHtml(datePart)}`;
-            metaInfoEl.querySelector('#articleAuthorProfileBtn')?.addEventListener('click', e => {
-              e.preventDefault();
-              e.stopPropagation();
-              openAuthorProfileModal(data.ownerUid, authorDisplay);
-            });
+            const userHref = `/user?u=${encodeURIComponent(data.ownerUid)}&login=${encodeURIComponent(authorDisplay)}`;
+            metaInfoEl.innerHTML = `<a href="${userHref}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(authorDisplay)}</a>${escapeHtml(datePart)}`;
           } else {
             renderMeta(authorDisplay, data.updatedAt);
           }
@@ -16241,7 +16254,7 @@
       for (const [pattern, replacement] of softReplacements) {
         slug = slug.replace(pattern, replacement);
       }
-            const reservedSlugs = new Set(['blog', 'panel', 'settings', 'sms', 'changelog', 'dev', 'login', 'admin', 'api']);
+                     const reservedSlugs = new Set(['blog', 'panel', 'settings', 'sms', 'user', 'changelog', 'dev', 'login', 'admin', 'api']);
 
       if (reservedSlugs.has(slug)) slug = `${slug}-post`;
 
@@ -16684,7 +16697,7 @@ const titleText = titleEl.innerText.trim();
     // Бесшумная автосинхронизация между всеми открытыми вкладками одной статьи
 
     async function syncLatestArticleSilently() {
-            if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || lockedPrivateArticle) return;
+                       if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || pathSlug === 'user' || lockedPrivateArticle) return;
 
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
       try {
@@ -16859,7 +16872,7 @@ const titleText = titleEl.innerText.trim();
         const remoteBuildLabel = match ? match[1].trim() : initialBuildLabel;
         if (remoteSig !== baselineHtmlSignature) {
                   const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
-          const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
+                    const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms' && pathSlug !== 'user' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
           const isBackupBusy = Boolean(window.__isRestoringBackup);
 
           if (!isProtectedEditor && !isArticleEditor && !isBackupBusy) {
