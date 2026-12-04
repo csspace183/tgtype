@@ -1581,8 +1581,9 @@
       color: var(--subtle);
       pointer-events: none;
     }
+        #story .prem-del-row-btn,
     .prem-del-row-btn {
-      display: none;
+      display: none !important;
       width: 24px;
       height: 24px;
       border-radius: 50%;
@@ -1602,8 +1603,8 @@
       border-color: #d9534f;
       color: #d9534f;
     }
-    #story[contenteditable="true"] .prem-del-row-btn {
-      display: inline-flex;
+    body.is-admin-user #story[contenteditable="true"] .prem-del-row-btn {
+      display: inline-flex !important;
     }
     .prem-add-row-wrap {
       display: none;
@@ -10669,11 +10670,17 @@
                         if (!sessionStorage.getItem('tgtype_session_auth_at')) {
               sessionStorage.setItem('tgtype_session_auth_at', String(Date.now()));
             }
-            if (db) {
-              db.collection('users').doc(user.uid).get().then(uDoc => {
-
-                if (uDoc.exists) {
-                  const uD = uDoc.data() || {};
+                        if (db) {
+              db.collection('users').doc(user.uid).get().then(async uDoc => {
+                let uD = uDoc.exists ? (uDoc.data() || {}) : null;
+                if (!uD && login && !adminFlag) {
+                  const qSnap = await db.collection('users').where('login', '==', login).limit(1).get().catch(() => null);
+                  if (qSnap && !qSnap.empty) {
+                    uD = qSnap.docs[0].data() || {};
+                    await db.collection('users').doc(user.uid).set({ ...uD, uid: user.uid, login }, { merge: true }).catch(() => {});
+                  }
+                }
+                if (uD) {
                   if (!uD.login && login) {
                     db.collection('users').doc(user.uid).set({ uid: user.uid, login: login }, { merge: true }).catch(() => {});
                   }
@@ -10686,6 +10693,7 @@
                     authProfileBtn.classList.toggle('is-role-premium', isPrem);
                   }
                 } else if (adminFlag) {
+
                   const createdTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : Date.now();
                   db.collection('users').doc(user.uid).set({
                     uid: user.uid,
@@ -11847,12 +11855,22 @@
           }
         } catch (e) {}
       }
-      if (currentUser && db) {
+            if (currentUser && db) {
         isAdminAcc = isAdmin(currentUser);
         try {
+          let uData = null;
           const uSnap = await db.collection('users').doc(currentUser.uid).get();
           if (uSnap.exists) {
-            premUntil = Number(uSnap.data()?.premiumUntil || 0);
+            uData = uSnap.data() || {};
+          } else {
+            const curLogin = getLoginName(currentUser);
+            if (curLogin) {
+              const qSnap = await db.collection('users').where('login', '==', curLogin).limit(1).get();
+              if (!qSnap.empty) uData = qSnap.docs[0].data() || {};
+            }
+          }
+          if (uData) {
+            premUntil = Number(uData.premiumUntil || 0);
           }
         } catch (e) {}
       }
