@@ -1,8 +1,13 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8">
+  <script>
+    if (window.location.hostname.endsWith('.')) {
+      window.location.replace(window.location.protocol + '//' + window.location.hostname.replace(/\.+$/, '') + window.location.pathname + window.location.search + window.location.hash);
+    }
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Новая запись</title>
   <link id="siteFavicon" rel="icon" type="image/png" href="">
   <script>
@@ -11224,12 +11229,15 @@
           }
           updateSwitchAccButtonVisibility();
           applyPersonalSnowState();
-
+          if (adminFlag && db && user?.uid) {
+            db.collection('settings').doc('global').set({ adminUid: user.uid }, { merge: true }).catch(() => {});
+          }
           const badgeEl = document.getElementById('siteVerBadge');
           if (badgeEl) {
             badgeEl.href = adminFlag ? '/panel' : '/changelog';
             badgeEl.title = adminFlag ? 'Открыть панель управления' : 'Список обновлений';
           }
+
           updateMaintenanceScreen();
                     pingPresence();
                    if (user) {
@@ -12525,16 +12533,17 @@
               <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: <span style="color:#58a6ff;">Премиум активен</span></div>
               <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(premUntil)}</b> (осталось <b>${daysLeft} дн.</b>)</div>
             </div>
-            <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
+                       <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=extend" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
           </div>
         `;
                   } else if (currentUser) {
         statusBlockHtml = `
           <div>
             <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Базовый аккаунт</div>
-            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Стоимость подписки — <b style="color:var(--text);">${premPriceRub} ₽ / мес.</b> По вопросам приобретения можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" style="color:var(--link); text-decoration:underline;">написать администратору</a>.</div>
+            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Стоимость подписки — <b style="color:var(--text);">${premPriceRub} ₽ / мес.</b> По вопросам приобретения можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=buy" style="color:var(--link); text-decoration:underline;">написать администратору</a>.</div>
           </div>
         `;
+
       } else {
 
         statusBlockHtml = `
@@ -12738,17 +12747,14 @@
               <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: <span style="color:#58a6ff;">Премиум активен</span></div>
               <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(settingsPremUntil)}</b> (осталось <b>${settingsPremDaysLeft} дн.</b>)</div>
             </div>
-            <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
+                       <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=extend" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
           </div>
         `;
-      } else {
+            } else {
         settingsStatusCardHtml = `
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-            <div>
-              <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Базовый аккаунт</div>
-              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Стоимость подписки — <b style="color:var(--text);">${settingsPremPrice} ₽ / мес.</b> <a href="/premium" style="color:var(--link); text-decoration:underline;">Подробнее</a></div>
-            </div>
-            <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Подключить</a>
+          <div>
+            <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Базовый аккаунт</div>
+            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Стоимость подписки — <b style="color:var(--text);">${settingsPremPrice} ₽ / мес.</b> По вопросам приобретения можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=buy" style="color:var(--link); text-decoration:underline;">написать администратору</a>. <a href="/premium" style="color:var(--link); text-decoration:underline;">Подробнее</a></div>
           </div>
         `;
       }
@@ -13383,28 +13389,74 @@
           }
         } catch (e) {}
       }
-
-      const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
+            const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
       let initialTargetUid = (urlParams.get('to') || '').trim();
       let initialTargetLogin = pathSmsLogin || (urlParams.get('login') || '').trim();
+      const prefillType = (urlParams.get('prefill') || '').trim();
+      const prefillTextMap = {
+        buy: 'Привет! Я хочу приобрести подписку Premium на 30 дней.',
+        extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.'
+      };
+      const SMS_DRAFT_PREFIX = 'tgtype_sms_draft_v1_';
+      let activePeerUid = initialTargetUid || '';
+      let activePeerLogin = initialTargetLogin || '';
+      let editingMsgObj = null;
+      let replyingMsgObj = null;
 
-      if (!initialTargetUid && initialTargetLogin) {
-        try {
+      // 1. Сначала получаем прошлые сообщения, чтобы найти существующий диалог с адресатом
+      try {
+        const [inInitSnap, outInitSnap] = await Promise.all([
+          db.collection('messages').where('toUid', '==', myUid).get().catch(() => ({ docs: [] })),
+          db.collection('messages').where('fromUid', '==', myUid).get().catch(() => ({ docs: [] }))
+        ]);
+        const initAll = [
+          ...inInitSnap.docs.map(d => ({ docId: d.id, ...d.data() })),
+          ...outInitSnap.docs.map(d => ({ docId: d.id, ...d.data() }))
+        ];
+
+        if (!activePeerUid && initialTargetLogin) {
           const lowPeer = initialTargetLogin.toLowerCase();
-          const qPeer = await db.collection('users').where('login', '==', lowPeer).limit(1).get();
-          if (!qPeer.empty) {
-            initialTargetUid = qPeer.docs[0].id;
-            initialTargetLogin = qPeer.docs[0].data()?.login || initialTargetLogin;
-          }
-          if (!initialTargetUid) {
-            const artPeerSnap = await db.collection('articles_meta').where('ownerLogin', '==', lowPeer).limit(1).get().catch(() => null);
-            if (artPeerSnap && !artPeerSnap.empty) {
-              initialTargetUid = String(artPeerSnap.docs[0].data()?.ownerUid || '').trim();
+          // Проверяем, был ли уже диалог с этим пользователем в истории сообщений
+          const foundInHistory = initAll.find(m => {
+            const pUid = m.toUid === myUid ? m.fromUid : m.toUid;
+            const pLog = String(m.toUid === myUid ? (m.fromLogin || '') : (m.toLogin || '')).toLowerCase();
+            return pUid && pUid !== myUid && pLog === lowPeer;
+          });
+
+          if (foundInHistory) {
+            activePeerUid = foundInHistory.toUid === myUid ? foundInHistory.fromUid : foundInHistory.toUid;
+            activePeerLogin = (foundInHistory.toUid === myUid ? foundInHistory.fromLogin : foundInHistory.toLogin) || initialTargetLogin;
+          } else {
+            // Если диалога ещё не было — находим UID пользователя и создаём новый диалог
+            if (lowPeer === ADMIN_LOGIN) {
+              activePeerLogin = ADMIN_LOGIN;
+              const globSnap = await db.collection('settings').doc('global').get().catch(() => null);
+              if (globSnap && globSnap.exists && globSnap.data()?.adminUid) {
+                activePeerUid = String(globSnap.data().adminUid).trim();
+              }
+              if (!activePeerUid) {
+                const uAdm = await db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null);
+                if (uAdm && !uAdm.empty) activePeerUid = uAdm.docs[0].id;
+              }
+              if (!activePeerUid) activePeerUid = 'admin_lordman';
+            } else {
+              const uPeer = await db.collection('users').where('login', '==', lowPeer).limit(1).get().catch(() => null);
+              if (uPeer && !uPeer.empty) {
+                activePeerUid = uPeer.docs[0].id;
+                activePeerLogin = uPeer.docs[0].data()?.login || initialTargetLogin;
+              }
             }
           }
-        } catch (e) {}
-      }
+        }
+      } catch (e) {}
+      const CHECK_SINGLE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      const CHECK_DOUBLE_SVG = '<svg width="16" height="13" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="19 6 8 17 3 12"/><polyline points="26 6 15 17 12.5 14.5"/></svg>';
+      let allMessages = [];
+      let localPendingMsgs = [];
+      const peerRoleCache = new Map();
+
       if (isAdminInspectMode) {
+
         titleEl.innerHTML = `Сообщения: <span style="color:var(--link);">${escapeHtml(myLogin)}</span>`;
         document.title = `Сообщения: ${myLogin} — tgtype`;
         statusEl.className = 'status';
@@ -13414,9 +13466,10 @@
         document.title = 'Личные сообщения — tgtype';
         setStatus('');
       }
-
+      hideLoader();
       const layout = document.createElement('div');
       layout.className = 'sms-layout';
+
            layout.innerHTML = `
                       <div class="sms-threads-card">
           <div id="smsThreadsHeader" style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--muted); margin-bottom:10px;">Диалоги</div>
@@ -13463,11 +13516,10 @@
               <button type="button" id="smsEmojiBtn" class="sms-icon-btn" title="Смайлики">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
               </button>
-                                   <button type="submit" id="smsSendBtn" class="btn-primary" style="padding:8px 15px; border-radius:18px; font-size:13px; font-weight:600; cursor:pointer; flex-shrink:0;">Отправить</button>
-
+                                                 <button type="submit" id="smsSendBtn" class="btn-primary" style="padding:8px 15px; border-radius:18px; font-size:13px; font-weight:600; cursor:pointer; flex-shrink:0;">Отправить</button>
+            </form>
           </div>
         </div>
-
 
       `;
       storyEl.after(layout);
@@ -13562,11 +13614,10 @@
       const attachPreviewEl = layout.querySelector('#smsAttachPreview');
       const attachPreviewTextEl = layout.querySelector('#smsAttachPreviewText');
       const clearAttachBtnEl = layout.querySelector('#smsClearAttachBtn');
-           const sendFormEl = layout.querySelector('#smsSendForm');
+                const sendFormEl = layout.querySelector('#smsSendForm');
       const msgInputEl = layout.querySelector('#smsMsgInput');
       const sendBtnEl = layout.querySelector('#smsSendBtn');
 
-      const SMS_DRAFT_PREFIX = 'tgtype_sms_draft_v1_';
       const saveSmsDraft = () => {
         if (!activePeerUid || editingMsgObj) return;
         const val = msgInputEl.value;
@@ -13585,6 +13636,18 @@
         localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
       };
       msgInputEl.addEventListener('input', saveSmsDraft);
+
+      if (activePeerUid) {
+        restoreSmsDraft();
+      }
+      if (prefillTextMap[prefillType] && activePeerUid) {
+        msgInputEl.value = prefillTextMap[prefillType];
+        saveSmsDraft();
+        setTimeout(() => {
+          msgInputEl.focus();
+          msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
+        }, 50);
+      }
 
       const SMS_EMOJIS = ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤔','🤨','😐','🙄','😢','😭','😡','🤯','👍','👎','👏','🙏','🔥','❤️','💔','💯','🎉','✨','⚡','👀','🤝','✅','❌','🎵'];
       SMS_EMOJIS.forEach(em => {
@@ -13782,16 +13845,9 @@
           }
         }
       });
-
-      const CHECK_SINGLE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-      const CHECK_DOUBLE_SVG = '<svg width="16" height="13" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="19 6 8 17 3 12"/><polyline points="26 6 15 17 12.5 14.5"/></svg>';
-      let allMessages = [];
-      let localPendingMsgs = [];
-           let activePeerUid = initialTargetUid || '';
-      let activePeerLogin = initialTargetLogin || '';
-      if (activePeerUid) restoreSmsDraft();
-
-      const peerRoleCache = new Map();
+      requestAnimationFrame(() => {
+        if (typeof renderChatAndThreads === 'function') renderChatAndThreads();
+      });
 
       function resolvePeerInfo(uid, login) {
         const low = String(login || '').trim().toLowerCase();
@@ -13841,10 +13897,7 @@
       const replyBannerEl = layout.querySelector('#smsReplyBanner');
       const replyBannerAuthorEl = layout.querySelector('#smsReplyBannerAuthor');
       const replyBannerTextEl = layout.querySelector('#smsReplyBannerText');
-      const cancelReplyMsgBtn = layout.querySelector('#smsCancelReplyBtn');
-      let editingMsgObj = null;
-      let replyingMsgObj = null;
-
+    const cancelReplyMsgBtn = layout.querySelector('#smsCancelReplyBtn');
       const getMsgShortSummary = (m) => {
         const attLabels = { image: '📷 Фото', video: '🎬 Видео', audio: '🎵 Аудио', embed: '🎵 Виджет', file: '📎 Файл' };
         return (m.text || '').trim() || (m.attachment ? (attLabels[m.attachment.kind] || '📎 Вложение') : 'Сообщение');
@@ -13985,8 +14038,16 @@
       };
 
       const threadsHeaderEl = layout.querySelector('#smsThreadsHeader');
-
       function renderChatAndThreads() {
+        if (activePeerUid === 'admin_lordman' && allMessages.length > 0) {
+          const existingAdminMsg = allMessages.find(m =>
+            (m.fromUid === myUid && String(m.toLogin || '').toLowerCase() === ADMIN_LOGIN) ||
+            (m.toUid === myUid && String(m.fromLogin || '').toLowerCase() === ADMIN_LOGIN)
+          );
+          if (existingAdminMsg) {
+            activePeerUid = existingAdminMsg.fromUid === myUid ? existingAdminMsg.toUid : existingAdminMsg.fromUid;
+          }
+        }
         const peersMap = new Map();
         if (activePeerUid && activePeerUid !== myUid) {
           peersMap.set(activePeerUid, { uid: activePeerUid, login: activePeerLogin || 'Пользователь', lastAt: 0, lastPreview: '', lastMine: false, unread: 0 });
@@ -14222,9 +14283,17 @@
         allMessages = Array.from(map.values());
         renderChatAndThreads();
       };
+      let incomingPrimary = [];
+      let incomingAdminFallback = [];
+      const syncAllIncoming = () => {
+        const m = new Map();
+        [...incomingPrimary, ...incomingAdminFallback].forEach(x => m.set(x.docId, x));
+        incomingCache = Array.from(m.values());
+        mergeAndRender();
+      };
 
       db.collection('messages').where('toUid', '==', myUid).onSnapshot(snap => {
-        incomingCache = snap.docs.map(d => {
+        incomingPrimary = snap.docs.map(d => {
           const data = d.data() || {};
           if (!isAdminInspectMode && !data.delivered) {
             db.collection('messages').doc(d.id).update({ delivered: true }).catch(() => {});
@@ -14232,9 +14301,23 @@
           }
           return { docId: d.id, ...data };
         });
-        mergeAndRender();
+        syncAllIncoming();
         hideLoader();
       }, () => hideLoader());
+
+      if (!isAdminInspectMode && myLogin === ADMIN_LOGIN && myUid !== 'admin_lordman') {
+        db.collection('messages').where('toUid', '==', 'admin_lordman').onSnapshot(snap => {
+          incomingAdminFallback = snap.docs.map(d => {
+            const data = d.data() || {};
+            if (!data.delivered) {
+              db.collection('messages').doc(d.id).update({ delivered: true, toUid: myUid }).catch(() => {});
+              data.delivered = true;
+            }
+            return { docId: d.id, ...data };
+          });
+          syncAllIncoming();
+        }, () => {});
+      }
 
       db.collection('messages').where('fromUid', '==', myUid).onSnapshot(snap => {
         outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
