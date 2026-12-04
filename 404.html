@@ -4199,13 +4199,14 @@
       const raw = sessionStorage.getItem(SWITCH_SESSION_KEY) || '';
       return raw ? decodeSwitchVault(raw) : {};
     }
-    function saveSwitchCred(login, pass) {
+        async function saveSwitchCred(login, pass, adminUidOverride = '') {
       const all = getSavedSwitchCreds();
       all[login] = pass;
       sessionStorage.setItem(SWITCH_SESSION_KEY, encodeSwitchVault(all));
-      if (db && auth && auth.currentUser && isAdmin(auth.currentUser)) {
-        db.collection('user_private').doc(auth.currentUser.uid).set({
-          linkedSwitchVault: encodeSwitchVault(all)
+      const targetAdminUid = adminUidOverride || ((auth && auth.currentUser && isAdmin(auth.currentUser)) ? auth.currentUser.uid : '');
+      if (db && targetAdminUid && all.admin) {
+        await db.collection('user_private').doc(targetAdminUid).set({
+          linkedSwitchVault: encodeSwitchVault({ admin: all.admin })
         }, { merge: true }).catch(() => {});
       }
     }
@@ -4217,7 +4218,8 @@
           const snap = await db.collection('user_private').doc(auth.currentUser.uid).get();
           const vaultStr = snap.exists ? String(snap.data()?.linkedSwitchVault || '') : '';
           if (vaultStr) {
-            const merged = { ...decodeSwitchVault(vaultStr), ...local };
+            const cloudData = decodeSwitchVault(vaultStr);
+            const merged = { ...(cloudData.admin ? { admin: cloudData.admin } : {}), ...local };
             sessionStorage.setItem(SWITCH_SESSION_KEY, encodeSwitchVault(merged));
             return merged;
           }
@@ -4258,14 +4260,14 @@
     switchPassModal.addEventListener('click', e => {
       if (e.target === switchPassModal) closeSwitchPassModal();
     });
-
     async function performAccountSwitch(targetLogin, password) {
       if (!auth || isQuickSwitching) return false;
       isQuickSwitching = true;
       switchAccBtn.disabled = true;
+      const prevAdminUid = (auth.currentUser && isAdmin(auth.currentUser)) ? auth.currentUser.uid : '';
       try {
         await auth.signInWithEmailAndPassword(`${targetLogin}@tgtype.local`, password);
-        saveSwitchCred(targetLogin, password);
+        await saveSwitchCred(targetLogin, password, prevAdminUid);
         localStorage.setItem(SWITCH_LINKED_KEY, '1');
         showToast(`Аккаунт переключён: ${targetLogin}`);
         if (targetLogin !== ADMIN_LOGIN && pathSlug === 'panel') {
