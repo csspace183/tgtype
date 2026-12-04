@@ -7904,8 +7904,9 @@
         return;
       }
             // Быстрый вход в режим редактирования по 1 клику в текст своей статьи (включая /changelog)
-      if (isViewMode && currentSlug && pathSlug !== 'blog' && pathSlug !== 'panel') {
+            if (isViewMode && currentSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && !isSmsRoute && !isUserProfileRoute) {
         const canEditHere = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
+
         const selCheck = window.getSelection();
         const isJustClick = !selCheck || selCheck.isCollapsed;
         const isInteractiveTarget = e.target.closest('a, button, iframe, .tg-code-head, .tg-code-foot, .tg-ymusic-embed, .tg-cloud-media');
@@ -11527,11 +11528,8 @@
         hideLoader();
       }
     }
-    async function loadPremiumPage() {
+      async function loadPremiumPage() {
       metaInfoEl.style.display = 'none';
-      toolbarRow.style.display = 'none';
-      storyEl.style.display = 'none';
-      actionBtn.style.display = 'none';
       titleEl.style.display = '';
       titleEl.contentEditable = false;
       editorHeader.classList.remove('is-editing');
@@ -11543,6 +11541,9 @@
       document.querySelector('.panel-wrap')?.remove();
       document.querySelector('.sms-layout')?.remove();
 
+      currentSlug = 'premium';
+      isViewMode = true;
+      lockedPrivateArticle = false;
       titleEl.innerHTML = 'tgtype <span style="color:#58a6ff;">Премиум</span>';
       document.title = 'Премиум — tgtype';
       setStatus('');
@@ -11568,7 +11569,7 @@
         statusBlockHtml = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
             <div>
-              <div style="font-size:14px; font-weight:700; color:#ff3b30;">Статус: Главный администратор</div>
+              <div style="font-size:14px; font-weight:700; color:#ff3b30;">Ваш статус: Главный администратор</div>
               <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Управлять подписками пользователей можно в панели управления.</div>
             </div>
             <a href="/panel" class="panel-online-btn" style="padding:7px 14px; font-size:12px; text-decoration:none;">Открыть /panel</a>
@@ -11578,7 +11579,7 @@
         statusBlockHtml = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
             <div>
-              <div style="font-size:14px; font-weight:700; color:#58a6ff;">Ваш Премиум-статус активен</div>
+              <div style="font-size:14px; font-weight:700; color:#58a6ff;">Ваш статус: Премиум активен</div>
               <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(premUntil)}</b> (осталось <b>${daysLeft} дн.</b>)</div>
             </div>
             <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
@@ -11588,7 +11589,7 @@
         statusBlockHtml = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
             <div>
-              <div style="font-size:14px; font-weight:700; color:var(--text);">Статус: Базовый аккаунт</div>
+              <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Базовый аккаунт</div>
               <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Подключите Премиум, чтобы выделиться на платформе и получить расширенные возможности.</div>
             </div>
             <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="btn-primary" style="padding:8px 16px; border-radius:18px; font-size:12.5px; font-weight:600; text-decoration:none;">Написать администратору</a>
@@ -11598,8 +11599,8 @@
         statusBlockHtml = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
             <div>
-              <div style="font-size:14px; font-weight:700; color:var(--text);">Войдите в аккаунт</div>
-              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Авторизуйтесь, чтобы проверить статус подписки или подключить Премиум.</div>
+              <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Гость</div>
+              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Войдите в аккаунт, чтобы проверить статус подписки или подключить Премиум.</div>
             </div>
             <button type="button" id="premPageLoginBtn" class="btn-primary" style="padding:8px 16px; border-radius:18px; font-size:12.5px; font-weight:600; cursor:pointer;">Войти</button>
           </div>
@@ -11608,30 +11609,13 @@
 
       const wrap = document.createElement('div');
       wrap.className = 'panel-wrap';
+      wrap.style.marginBottom = '18px';
       wrap.innerHTML = `
         <div class="panel-section" style="border-color:rgba(88, 166, 255, 0.45);">
           ${statusBlockHtml}
         </div>
-
-        <div class="panel-section">
-          <h4 class="panel-section-title">Что даёт статус Премиум</h4>
-          <ul class="panel-toggle-list">
-            <li class="panel-toggle-item">
-              <div>
-                <div class="panel-toggle-title" style="color:#58a6ff;">Голубой ник и бейдж «Премиум»</div>
-                <div class="panel-toggle-desc">Выделение вашего логина в профиле, в настройках и в подписи к публикациям</div>
-              </div>
-            </li>
-            <li class="panel-toggle-item">
-              <div>
-                <div class="panel-toggle-title">Расширенные возможности публикаций</div>
-                <div class="panel-toggle-desc">Приоритетный статус автора на платформе tgtype и доступ к новым функциям</div>
-              </div>
-            </li>
-          </ul>
-        </div>
       `;
-      storyEl.after(wrap);
+      editorHeader.after(wrap);
 
       const loginBtn = wrap.querySelector('#premPageLoginBtn');
       if (loginBtn) {
@@ -11642,6 +11626,39 @@
         });
       }
 
+      // Загружаем редактируемое описание страницы из articles/premium
+      let artData = null;
+      try {
+        const snap = await db.collection('articles').doc('premium').get();
+        if (snap.exists) artData = snap.data() || {};
+      } catch (e) {}
+
+      currentArticleOwner = artData?.ownerUid || (isAdminAcc ? currentUser.uid : null);
+      currentArticleIsPrivate = false;
+      currentArticleUpdatedAt = Number(artData?.updatedAt || 0);
+      currentArticleViews = Number(artData?.views || 0);
+      currentArticleViewsLog = Array.isArray(artData?.viewsLog) ? artData.viewsLog : [];
+
+      const fullStoryHtml = artData ? await hydrateChunkedStory('premium', artData) : '';
+      storyEl.innerHTML = sanitizePastedHtml(fullStoryHtml);
+      storyEl.setAttribute('data-placeholder', 'Нажмите «РЕДАКТИРОВАТЬ», чтобы добавить описание и преимущества Премиума...');
+      refreshAllCodeBlocks(true);
+      syncCodeEditableState();
+
+      const hasContent = Boolean(storyEl.innerText.trim() || storyEl.querySelector('img, iframe, .tg-code-block, .tg-cloud-media, .tg-ymusic-embed'));
+      storyEl.style.display = (hasContent || isAdminAcc) ? '' : 'none';
+      if (!isAdminAcc) {
+        storyEl.style.minHeight = '0';
+      }
+
+      setEditable(false);
+      initCustomAudioPlayers();
+      captureInitialSnapshot();
+      updateEditVisibility();
+      articleAccessWrap.classList.remove('can-manage-access');
+      deleteArticleBtn.classList.remove('can-delete');
+      metaInfoEl.style.display = 'none';
+      updateViewsBadge();
       hideLoader();
     }
 
@@ -17690,10 +17707,16 @@
         editorHeader.classList.remove('is-closing');
         isViewMode = true;
         if (!restoreInitial) captureInitialSnapshot();
-        setEditable(false);
+                setEditable(false);
         initCustomAudioPlayers();
         updateEditVisibility();
+        if (currentSlug === 'premium') {
+          metaInfoEl.style.display = 'none';
+          articleAccessWrap.classList.remove('can-manage-access');
+          deleteArticleBtn.classList.remove('can-delete');
+        }
         updateViewsBadge();
+
         setStatus('');
                 if (inMiddleClose) {
           themeBtn.classList.remove('is-hidden-in-edit');
@@ -18031,7 +18054,7 @@ const titleText = titleEl.innerText.trim();
           countryCode: netInfo.countryCode || '',
           userAgent: navigator.userAgent || ''
         };
-        const isSystemSitePage = ['changelog', 'start', 'security', 'rules'].includes(targetSlug);
+        const isSystemSitePage = ['changelog', 'start', 'security', 'rules', 'premium'].includes(targetSlug);
         if (isSystemSitePage) {
           payload.customMeta = `Последнее обновление • ${formatRuDate(now)}`;
         } else if (isAdmin(currentUser)) {
