@@ -4260,14 +4260,19 @@
     switchPassModal.addEventListener('click', e => {
       if (e.target === switchPassModal) closeSwitchPassModal();
     });
-    async function performAccountSwitch(targetLogin, password) {
+        async function performAccountSwitch(targetLogin, password) {
       if (!auth || isQuickSwitching) return false;
       isQuickSwitching = true;
       switchAccBtn.disabled = true;
       const prevAdminUid = (auth.currentUser && isAdmin(auth.currentUser)) ? auth.currentUser.uid : '';
+      if (prevAdminUid && targetLogin === ALT_ACCOUNT_LOGIN) {
+        await saveSwitchCred(targetLogin, password, prevAdminUid);
+      }
       try {
         await auth.signInWithEmailAndPassword(`${targetLogin}@tgtype.local`, password);
-        await saveSwitchCred(targetLogin, password, prevAdminUid);
+        if (!prevAdminUid) {
+          await saveSwitchCred(targetLogin, password);
+        }
         localStorage.setItem(SWITCH_LINKED_KEY, '1');
         showToast(`Аккаунт переключён: ${targetLogin}`);
         if (targetLogin !== ADMIN_LOGIN && pathSlug === 'panel') {
