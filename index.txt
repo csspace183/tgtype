@@ -16467,13 +16467,20 @@
           const rawAuthor = Array.isArray(data.ownerLogin) ? data.ownerLogin.at(0) : (data.ownerLogin || '');
           const authorDisplay = rawAuthor || (data.author ? data.author.replace(/<[^>]*>/g, '').trim() : '');
           const canClickAuthor = Boolean(data.ownerUid && authorDisplay && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
-
-          if (data.customMeta !== undefined) {
-            metaInfoEl.textContent = data.customMeta;
-                    } else if (canClickAuthor) {
-            const datePart = data.updatedAt ? ` • ${formatRuDate(data.updatedAt)}` : '';
+          if (canClickAuthor) {
             const userHref = `/user?u=${encodeURIComponent(data.ownerUid)}&login=${encodeURIComponent(authorDisplay)}`;
-            metaInfoEl.innerHTML = `<a href="${userHref}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(authorDisplay)}</a>${escapeHtml(datePart)}`;
+            const linkHtml = `<a href="${userHref}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(authorDisplay)}</a>`;
+            if (data.customMeta !== undefined && String(data.customMeta).startsWith(authorDisplay)) {
+              const tail = String(data.customMeta).slice(authorDisplay.length);
+              metaInfoEl.innerHTML = linkHtml + escapeHtml(tail);
+            } else if (data.customMeta !== undefined && String(data.customMeta).trim() !== '') {
+              metaInfoEl.textContent = data.customMeta;
+            } else {
+              const datePart = data.updatedAt ? ` • ${formatRuDate(data.updatedAt)}` : '';
+              metaInfoEl.innerHTML = linkHtml + escapeHtml(datePart);
+            }
+          } else if (data.customMeta !== undefined) {
+            metaInfoEl.textContent = data.customMeta;
           } else {
             renderMeta(authorDisplay, data.updatedAt);
           }
@@ -17066,13 +17073,23 @@ const titleText = titleEl.innerText.trim();
         }
 
         clearDraftFromLocal();
-
-        if (isAdmin(currentUser)) {
+        const savedAuthorDisplay = payload.ownerLogin || getLoginName(currentUser);
+        const savedOwnerUid = payload.ownerUid || currentArticleOwner || '';
+        const canClickAfterSave = Boolean(savedOwnerUid && savedAuthorDisplay && (clickableAuthorsEnabled || isAdmin(currentUser)));
+        if (canClickAfterSave) {
+          const userHref = `/user?u=${encodeURIComponent(savedOwnerUid)}&login=${encodeURIComponent(savedAuthorDisplay)}`;
+          const linkHtml = `<a href="${userHref}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(savedAuthorDisplay)}</a>`;
+          const metaStr = isAdmin(currentUser) ? String(payload.customMeta || '') : `${savedAuthorDisplay} • ${formatRuDate(now)}`;
+          if (metaStr.startsWith(savedAuthorDisplay)) {
+            metaInfoEl.innerHTML = linkHtml + escapeHtml(metaStr.slice(savedAuthorDisplay.length));
+          } else {
+            metaInfoEl.textContent = metaStr;
+          }
+        } else if (isAdmin(currentUser)) {
           metaInfoEl.textContent = payload.customMeta;
         } else {
-          renderMeta(payload.ownerLogin || getLoginName(currentUser), now);
+          renderMeta(savedAuthorDisplay, now);
         }
-
         currentArticleUpdatedAt = now;
         currentSlug = targetSlug;
                 window.history.pushState({}, '', '/' + targetSlug);
