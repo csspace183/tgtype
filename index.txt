@@ -12095,14 +12095,52 @@
             const allowDmInitial = userDocData.allowDirectMessages !== false;
       const showActivityInitial = userDocData.showLastActivity !== false;
       const autoAudioInitial = isAudioAutoplayEnabled();
-      const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
-      const isSettingsPremium = !isSettingsAdmin && Number(userDocData.premiumUntil || 0) > Date.now();
+           const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
+      const cachedSettingsPrem = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
+      const settingsPremUntil = Math.max(Number(userDocData.premiumUntil || 0), cachedSettingsPrem > Date.now() ? cachedSettingsPrem : 0);
+      const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
+      const settingsPremDaysLeft = isSettingsPremium ? Math.max(1, Math.ceil((settingsPremUntil - Date.now()) / 86400000)) : 0;
+      const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
+
       const settingsLoginColor = isSettingsAdmin ? 'color:#ff3b30;' : (isSettingsPremium ? 'color:#58a6ff;' : '');
-            const settingsRoleBadge = isSettingsAdmin
+      const settingsRoleBadge = isSettingsAdmin
         ? '<span class="user-role-tag is-admin">Админ</span>'
         : (isSettingsPremium
           ? '<a href="/premium" class="user-role-tag is-premium" title="Подробнее о Премиум-статусе">Премиум</a>'
           : '<span class="user-role-tag is-user">Пользователь</span>');
+
+      let settingsStatusCardHtml = '';
+      if (isSettingsAdmin) {
+        settingsStatusCardHtml = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+            <div>
+              <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: <span style="color:#ff3b30;">Админ</span></div>
+              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Управлять подписками пользователей можно в панели управления.</div>
+            </div>
+            <a href="/panel" class="panel-online-btn" style="padding:7px 14px; font-size:12px; text-decoration:none;">Открыть /panel</a>
+          </div>
+        `;
+      } else if (isSettingsPremium) {
+        settingsStatusCardHtml = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+            <div>
+              <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: <span style="color:#58a6ff;">Премиум активен</span></div>
+              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(settingsPremUntil)}</b> (осталось <b>${settingsPremDaysLeft} дн.</b>)</div>
+            </div>
+            <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
+          </div>
+        `;
+      } else {
+        settingsStatusCardHtml = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+            <div>
+              <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Базовый аккаунт</div>
+              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Стоимость подписки — <b style="color:var(--text);">${settingsPremPrice} ₽ / мес.</b> <a href="/premium" style="color:var(--link); text-decoration:underline;">Подробнее</a></div>
+            </div>
+            <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Подключить</a>
+          </div>
+        `;
+      }
 
       const createdAtTs = Number(userDocData.createdAt || (currentUser.metadata?.creationTime ? Date.parse(currentUser.metadata.creationTime) : 0));
       const wrap = document.createElement('div');
@@ -12119,9 +12157,13 @@
           <div class="settings-profile-reg">Дата регистрации: ${createdAtTs ? formatRuDate(createdAtTs) : '—'}</div>
         </div>
 
+        <div class="panel-section">
+          ${settingsStatusCardHtml}
+        </div>
 
-               <div class="panel-section">
+        <div class="panel-section">
           <h4 class="panel-section-title">Личные настройки</h4>
+
           <ul class="panel-toggle-list">
             <li class="panel-toggle-item">
               <div>
