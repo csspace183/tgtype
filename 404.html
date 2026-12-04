@@ -4019,20 +4019,7 @@
       </form>
     </div>
   </div>
-
-            <div id="adminUserSmsModal" class="modal-bg">
-    <div class="modal-box" style="max-width:640px; max-height:84vh; display:flex; flex-direction:column;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
-        <h3 id="adminUserSmsTitle" style="margin:0;">Сообщения пользователя</h3>
-        <span style="font-size:11.5px; color:var(--muted);">Режим просмотра (admin)</span>
-      </div>
-      <div id="adminUserSmsBody" style="overflow-y:auto; flex:1; border-top:1px solid var(--border-light); border-bottom:1px solid var(--border-light); padding:10px 2px; min-height:220px;"></div>
-      <button type="button" id="closeAdminUserSmsBtn" class="modal-close">Закрыть</button>
-    </div>
-  </div>
-
            <div id="switchPassModal" class="modal-bg">
-
 
     <div class="modal-box" style="max-width:320px;">
 
@@ -11318,7 +11305,8 @@
                       <button type="button" id="profileModBtn" class="mod-pill" style="padding:6px 14px; font-size:12px;">Бан <span class="chevron">▾</span></button>
                       <div class="access-dropdown" id="profileModDrop" style="left:50%; right:auto; transform:translateX(-50%); width:250px;"></div>
                     </div>
-                    <button type="button" id="userProfileAdminSmsBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-radius:999px;">Сообщения пользователя</button>
+                                       <a href="/sms?as=${encodeURIComponent(displayLogin.toLowerCase())}" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-radius:999px; text-decoration:none;">Сообщения пользователя</a>
+
                   </div>
                 ` : ''}
                 ${(!isSelf && resolvedUid) ? `
@@ -11599,93 +11587,6 @@
           });
         }
 
-        // Просмотр переписок пользователя для lordman
-        const adminSmsBtn = wrap.querySelector('#userProfileAdminSmsBtn');
-        if (adminSmsBtn && isLordmanViewer) {
-          const smsModal = document.getElementById('adminUserSmsModal');
-          const smsTitle = document.getElementById('adminUserSmsTitle');
-          const smsBody = document.getElementById('adminUserSmsBody');
-          const closeSmsBtn = document.getElementById('closeAdminUserSmsBtn');
-          if (closeSmsBtn) closeSmsBtn.onclick = () => { smsModal.style.display = 'none'; };
-          if (smsModal) smsModal.onclick = e => { if (e.target === smsModal) smsModal.style.display = 'none'; };
-
-          adminSmsBtn.addEventListener('click', async () => {
-            smsTitle.textContent = `Сообщения: ${displayLogin}`;
-            smsBody.innerHTML = '<div style="font-size:13px; color:var(--muted); padding:16px 4px;">Загрузка переписок...</div>';
-            smsModal.style.display = 'flex';
-
-            try {
-              const [inSnap, outSnap] = await Promise.all([
-                db.collection('messages').where('toUid', '==', resolvedUid).get(),
-                db.collection('messages').where('fromUid', '==', resolvedUid).get()
-              ]);
-              const msgMap = new Map();
-              inSnap.docs.forEach(d => msgMap.set(d.id, { docId: d.id, ...d.data() }));
-              outSnap.docs.forEach(d => msgMap.set(d.id, { docId: d.id, ...d.data() }));
-              const allUserMsgs = Array.from(msgMap.values());
-
-              if (allUserMsgs.length === 0) {
-                smsBody.innerHTML = '<div style="font-size:13px; color:var(--muted); padding:16px 4px;">У этого пользователя пока нет ни одного сообщения.</div>';
-                return;
-              }
-
-              const dialogs = new Map();
-              allUserMsgs.forEach(m => {
-                const isSentByTarget = m.fromUid === resolvedUid;
-                const peerUid = isSentByTarget ? m.toUid : m.fromUid;
-                const peerLogin = isSentByTarget ? (m.toLogin || peerUid) : (m.fromLogin || peerUid);
-                if (!peerUid) return;
-                const entry = dialogs.get(peerUid) || { peerUid, peerLogin, msgs: [] };
-                if (peerLogin && peerLogin !== peerUid) entry.peerLogin = peerLogin;
-                entry.msgs.push(m);
-                dialogs.set(peerUid, entry);
-              });
-
-              const sortedDialogs = Array.from(dialogs.values()).map(d => {
-                d.msgs.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
-                d.lastAt = Number(d.msgs[d.msgs.length - 1]?.at || 0);
-                return d;
-              }).sort((a, b) => b.lastAt - a.lastAt);
-
-              smsBody.innerHTML = '';
-              sortedDialogs.forEach(dlg => {
-                const section = document.createElement('div');
-                section.style.cssText = 'border:1px solid var(--border); border-radius:10px; background:var(--bg); padding:10px 12px; margin-bottom:10px;';
-                section.innerHTML = `
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--border-light); margin-bottom:8px; font-size:12.5px;">
-                    <span>Диалог с <a href="/user/${encodeURIComponent(String(dlg.peerLogin).toLowerCase())}" target="_blank" style="color:var(--link); font-weight:700; text-decoration:underline;">${escapeHtml(dlg.peerLogin)}</a></span>
-                    <span style="color:var(--muted); font-size:11px;">Сообщений: ${dlg.msgs.length}</span>
-                  </div>
-                  <div class="dlg-msgs-wrap" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
-                `;
-                const listBox = section.querySelector('.dlg-msgs-wrap');
-                dlg.msgs.forEach(m => {
-                  const sentByTarget = m.fromUid === resolvedUid;
-                  const row = document.createElement('div');
-                  row.style.cssText = `padding:6px 10px; border-radius:8px; font-size:12.5px; line-height:1.4; border:1px solid ${sentByTarget ? 'rgba(40,167,69,0.4)' : 'var(--border-light)'}; background:var(--surface);`;
-                                    row.innerHTML = `
-                    <div style="display:flex; justify-content:space-between; gap:8px; font-size:11px; color:var(--muted); margin-bottom:2px;">
-                      <b style="color:${sentByTarget ? '#28a745' : 'var(--text)'};">${escapeHtml(sentByTarget ? displayLogin : dlg.peerLogin)}</b>
-
-                      <b style="color:${sentByTarget ? '#28a745' : 'var(--text)'};">${escapeHtml(sentByTarget ? displayLogin : dlg.peerLogin)}</b>
-                      <span>${formatRuDate(m.at)}</span>
-                    </div>
-                    <div style="word-break:break-word; color:var(--text);">${escapeHtml(m.text || '')}</div>
-                  `;
-                  listBox.appendChild(row);
-                });
-                smsBody.appendChild(section);
-              });
-            } catch (err) {
-              smsBody.innerHTML = `<div style="font-size:13px; color:#d9534f; padding:12px 4px;">Ошибка загрузки сообщений: ${escapeHtml(err.message)}</div>`;
-            }
-          });
-        }
-
-
-
-
-                  
         const blockBtn = wrap.querySelector('#userProfileBlockBtn');
         if (blockBtn) {
           let myBlockedUids = [];
@@ -12597,12 +12498,34 @@
         authModal.style.display = 'flex';
         return;
       }
-      const myUid = currentUser.uid;
-      const myLogin = getLoginName(currentUser);
-      const urlParams = new URLSearchParams(window.location.search);
+            const urlParams = new URLSearchParams(window.location.search);
+      const inspectAsLogin = isAdmin(currentUser) ? cleanLogin(urlParams.get('as') || '') : '';
+      let isAdminInspectMode = false;
+      let myUid = currentUser.uid;
+      let myLogin = getLoginName(currentUser);
+
+      if (inspectAsLogin && inspectAsLogin !== ADMIN_LOGIN) {
+        try {
+          const asSnap = await db.collection('users').where('login', '==', inspectAsLogin).limit(1).get();
+          if (!asSnap.empty) {
+            myUid = asSnap.docs[0].id;
+            myLogin = asSnap.docs[0].data()?.login || inspectAsLogin;
+            isAdminInspectMode = true;
+          } else {
+            const artAsSnap = await db.collection('articles_meta').where('ownerLogin', '==', inspectAsLogin).limit(1).get().catch(() => null);
+            if (artAsSnap && !artAsSnap.empty) {
+              myUid = String(artAsSnap.docs[0].data()?.ownerUid || '').trim();
+              myLogin = inspectAsLogin;
+              if (myUid) isAdminInspectMode = true;
+            }
+          }
+        } catch (e) {}
+      }
+
       const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
       let initialTargetUid = (urlParams.get('to') || '').trim();
       let initialTargetLogin = pathSmsLogin || (urlParams.get('login') || '').trim();
+
       if (!initialTargetUid && initialTargetLogin) {
         try {
           const lowPeer = initialTargetLogin.toLowerCase();
@@ -12619,10 +12542,16 @@
           }
         } catch (e) {}
       }
-
-      titleEl.textContent = 'Личные сообщения';
-      document.title = 'Личные сообщения — tgtype';
-      setStatus('');
+      if (isAdminInspectMode) {
+        titleEl.innerHTML = `Сообщения: <span style="color:var(--link);">${escapeHtml(myLogin)}</span>`;
+        document.title = `Сообщения: ${myLogin} — tgtype`;
+        statusEl.className = 'status';
+        statusEl.innerHTML = `Режим просмотра от имени <b>${escapeHtml(myLogin)}</b> • <a href="/sms" style="color:var(--link); text-decoration:underline;">Мои сообщения</a>`;
+      } else {
+        titleEl.textContent = 'Личные сообщения';
+        document.title = 'Личные сообщения — tgtype';
+        setStatus('');
+      }
 
       const layout = document.createElement('div');
       layout.className = 'sms-layout';
@@ -12703,26 +12632,25 @@
           sendFormEl.style.display = 'none';
           return;
         }
-
         const resolvedPeer = peersMap.get(activePeerUid);
         if (resolvedPeer && resolvedPeer.login) activePeerLogin = resolvedPeer.login;
-        chatHeaderEl.innerHTML = `Чат с <span style="color:var(--link);">${escapeHtml(activePeerLogin || 'Пользователем')}</span>`;
-        sendFormEl.style.display = 'flex';
+        chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:var(--link); text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>`;
+        sendFormEl.style.display = isAdminInspectMode ? 'none' : 'flex';
 
         const dialogMsgs = allMessages
           .filter(m => (m.fromUid === myUid && m.toUid === activePeerUid) || (m.fromUid === activePeerUid && m.toUid === myUid))
           .sort((a, b) => (a.at || 0) - (b.at || 0));
         messagesBoxEl.innerHTML = '';
         if (dialogMsgs.length === 0) {
-          messagesBoxEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted); margin:auto;">Напишите первое сообщение...</div>';
-
+          messagesBoxEl.innerHTML = `<div style="font-size:12.5px; color:var(--muted); margin:auto;">${isAdminInspectMode ? 'В этом диалоге нет сообщений.' : 'Напишите первое сообщение...'}</div>`;
         } else {
           dialogMsgs.forEach(m => {
             const mine = m.fromUid === myUid;
-            if (!mine && !m.read && m.docId) {
+            if (!isAdminInspectMode && !mine && !m.read && m.docId) {
               db.collection('messages').doc(m.docId).update({ read: true }).catch(() => {});
               m.read = true;
             }
+
             const div = document.createElement('div');
             div.className = 'sms-msg-bubble' + (mine ? ' is-mine' : '');
             div.innerHTML = `<div>${escapeHtml(m.text || '')}</div><div class="sms-msg-meta">${formatRuDate(m.at)}</div>`;
