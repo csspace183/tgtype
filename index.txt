@@ -716,13 +716,21 @@
         left: auto;
         right: 66px;
       }
+           .sms-nav-btn {
+        left: auto;
+        right: 66px;
+      }
       .switch-acc-btn {
         left: auto;
         right: 66px;
       }
+      body.has-unread-sms .switch-acc-btn {
+        right: 108px;
+      }
       body.has-snow-btn .switch-acc-btn {
         right: 108px;
       }
+
       .toolbar-row.view-mode .publish-btn.is-scrolled {
         left: auto;
         right: 24px;
@@ -759,6 +767,19 @@
         width: 20px;
         height: 20px;
       }
+           .sms-nav-btn {
+        position: fixed;
+        top: 16px;
+        left: auto;
+        right: 66px;
+        z-index: 95;
+        width: 42px;
+        height: 42px;
+      }
+      .sms-nav-btn svg {
+        width: 19px;
+        height: 19px;
+      }
       .switch-acc-btn {
         position: fixed;
         top: 16px;
@@ -772,12 +793,16 @@
         width: 20px;
         height: 20px;
       }
+      body.has-unread-sms .switch-acc-btn {
+        right: 116px;
+      }
       body.has-snow-btn .switch-acc-btn {
         right: 116px;
       }
       body.has-edit-scrolled .switch-acc-btn {
         right: 116px;
       }
+
       body.has-snow-btn.has-edit-scrolled .switch-acc-btn {
         right: 166px;
       }
@@ -1302,36 +1327,58 @@
       box-shadow: 0 0 0 1.5px var(--bg);
       pointer-events: none;
     }
-    .sms-nav-btn {
-      position: relative;
+       .sms-nav-btn {
+      position: fixed;
+      top: 32px;
+      left: calc(50% + 353px);
+      z-index: 95;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      box-shadow: 0 2px 10px var(--shadow);
+      text-decoration: none;
+      cursor: pointer;
       display: none;
       align-items: center;
       justify-content: center;
-      color: var(--muted);
-      text-decoration: none;
-      cursor: pointer;
-      padding: 2px 3px;
-      border-radius: 6px;
-      transition: color 0.15s ease;
+      padding: 0;
+      transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.2s ease, color 0.15s ease, opacity 0.25s ease, left 0.25s ease, right 0.25s ease;
     }
     .sms-nav-btn.is-visible {
       display: inline-flex;
     }
     .sms-nav-btn:hover {
+      border-color: var(--text);
       color: var(--text);
+      transform: scale(1.06);
     }
     .sms-nav-btn::after {
       content: "";
       position: absolute;
-      top: -1px;
-      right: -2px;
-      width: 6px;
-      height: 6px;
+      top: 1px;
+      right: 1px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: #ff4d4f;
-      box-shadow: 0 0 0 1.5px var(--bg);
+      box-shadow: 0 0 0 1.5px var(--surface);
       pointer-events: none;
     }
+    .sms-nav-btn.is-hidden-in-edit {
+      opacity: 0 !important;
+      pointer-events: none;
+      transition: opacity 0.18s ease !important;
+    }
+    .sms-nav-btn.is-fading-in {
+      animation: smoothFadeIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+    }
+    body.has-unread-sms .switch-acc-btn {
+      left: calc(50% + 311px);
+    }
+
     .author-profile-link {
       color: inherit;
       text-decoration: none;
@@ -5847,9 +5894,11 @@
         return;
       }
            const triggerY = 95;
-      if (window.scrollY > triggerY) {
-               themeBtn.classList.toggle('is-hidden-in-edit', !isViewMode);
+           if (window.scrollY > triggerY) {
+        themeBtn.classList.toggle('is-hidden-in-edit', !isViewMode);
         switchAccBtn.classList.toggle('is-hidden-in-edit', !isViewMode);
+        smsNavBtn?.classList.toggle('is-hidden-in-edit', !isViewMode);
+
         if (!editorHeader.classList.contains('is-fixed')) {
           const fullH = editorHeader.offsetHeight;
           headerSpacer.style.height = fullH + 'px';
@@ -5865,13 +5914,13 @@
             editorHeader.classList.add('is-fixed');
           }
         }
-            } else {
+                     } else {
         themeBtn.classList.remove('is-hidden-in-edit');
         switchAccBtn.classList.remove('is-hidden-in-edit');
+        smsNavBtn?.classList.remove('is-hidden-in-edit');
         editorHeader.classList.remove('is-fixed', 'is-opening');
         headerSpacer.style.display = 'none';
       }
-
     }
     window.addEventListener('scroll', updateFixedHeader, { passive: true });
 
@@ -10905,7 +10954,9 @@
           if (userDocExistsUnsub) { try { userDocExistsUnsub(); } catch (e) {} userDocExistsUnsub = null; }
           if (userForceLogoutUnsub) { try { userForceLogoutUnsub(); } catch (e) {} userForceLogoutUnsub = null; }
           if (unreadSmsUnsub) { try { unreadSmsUnsub(); } catch (e) {} unreadSmsUnsub = null; }
-          if (smsNavBtn) smsNavBtn.classList.remove('is-visible');
+                   if (smsNavBtn) smsNavBtn.classList.remove('is-visible');
+          document.body.classList.remove('has-unread-sms');
+
           activeBanState.user = null;
 
           if (u) {
@@ -10921,15 +10972,17 @@
                 showToast('Сеанс завершён в настройках безопасности', true);
               }
             }, () => {});
-
             unreadSmsUnsub = db.collection('messages')
               .where('toUid', '==', u.uid)
               .where('read', '==', false)
               .onSnapshot(snap => {
+                const hasUnread = !snap.empty;
                 if (smsNavBtn) {
-                  smsNavBtn.classList.toggle('is-visible', !snap.empty);
+                  smsNavBtn.classList.toggle('is-visible', hasUnread);
                 }
+                document.body.classList.toggle('has-unread-sms', hasUnread);
               }, () => {});
+
           }
 
           if (u && !isAdmin(u)) {
