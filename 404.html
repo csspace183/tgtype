@@ -5064,21 +5064,13 @@
     let isManualLogout = false;
         const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
     const isManualReload = (navEntry && navEntry.type === 'reload') || (performance.navigation && performance.navigation.type === 1);
-        if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
+            if (window.location.search.includes('_r=') || window.location.search.includes('_ap=')) {
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('_r');
       cleanUrl.searchParams.delete('_ap');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
-    } else if (isManualReload && localStorage.getItem('tgtype_audio_autoplay') !== '0') {
-      const slugCheck = window.location.pathname.replace(/^\/+|\/+$/g, '');
-      let audioSlugs = {};
-      try { audioSlugs = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {}; } catch (e) {}
-      if (slugCheck && audioSlugs[slugCheck]) {
-        const navUrl = new URL(window.location.href);
-        navUrl.searchParams.set('_ap', '1');
-        window.location.replace(navUrl.toString());
-      }
     }
+
         const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
     const isUserProfileRoute = pathSlug === 'user' || pathSlug.startsWith('user/') || pathSlug === 'users' || pathSlug.startsWith('users/');
     const isSmsRoute = pathSlug === 'sms' || pathSlug.startsWith('sms/');
@@ -18229,12 +18221,17 @@ const titleText = titleEl.innerText.trim();
                   const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
                     const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && !isSmsRoute && !isUserProfileRoute && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
           const isBackupBusy = Boolean(window.__isRestoringBackup);
-
           if (!isProtectedEditor && !isArticleEditor && !isBackupBusy) {
-            const nextUrl = new URL(window.location.href);
-            nextUrl.searchParams.set('_r', Date.now().toString(36));
-            window.location.replace(nextUrl.toString());
+            try {
+              if ('caches' in window) {
+                const keys = await caches.keys();
+                await Promise.all(keys.map(k => caches.delete(k)));
+              }
+              await fetch(window.location.pathname || '/', { cache: 'reload' });
+            } catch (e) {}
+            window.location.reload();
           } else {
+
             pendingReloadAfterSave = true;
             if (!updateNotified) {
               updateNotified = true;
