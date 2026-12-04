@@ -5067,8 +5067,9 @@
         window.location.replace(navUrl.toString());
       }
     }
-
     const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
+    const isUserProfileRoute = pathSlug === 'user' || pathSlug.startsWith('user/');
+    const isSmsRoute = pathSlug === 'sms' || pathSlug.startsWith('sms/');
     let currentSlug = pathSlug;
 
     let isViewMode = false;
@@ -7478,7 +7479,7 @@
       if (tgDropOverlay) tgDropOverlay.classList.remove('is-visible');
     };
          document.addEventListener('dragenter', e => {
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || pathSlug === 'user') return;
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || isSmsRoute || isUserProfileRoute) return;
       if (hasDraggedFiles(e)) {
         e.preventDefault();
         showDropOverlay();
@@ -7486,7 +7487,7 @@
     }, true);
 
     document.addEventListener('dragover', e => {
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || pathSlug === 'user') return;
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || isSmsRoute || isUserProfileRoute) return;
       if (hasDraggedFiles(e)) {
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -7502,7 +7503,7 @@
 
     window.addEventListener('drop', e => {
       hideDropOverlay();
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || pathSlug === 'user') return;
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || isSmsRoute || isUserProfileRoute) return;
 
       if (!storyEl.contains(e.target)) {
         const files = Array.from(e.dataTransfer?.files || []);
@@ -9107,7 +9108,7 @@
       initCustomVideoPlayers();
       syncAllAudioAutoButtons();
       const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
-                          if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms' && pathSlug !== 'user' && pathSlug !== 'changelog') {
+                          if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && !isSmsRoute && !isUserProfileRoute && pathSlug !== 'changelog') {
 
 
         try {
@@ -9850,9 +9851,10 @@
 
     let db = null;
     let auth = null;
-             if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms' && pathSlug !== 'user') {
+        if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && !isSmsRoute && !isUserProfileRoute) {
       loadArticle(pathSlug);
     }
+
     function updateViewsBadge() {
       if (isViewMode && currentUser && isAdmin(currentUser)) {
         viewsCountEl.textContent = currentArticleViews;
@@ -10406,10 +10408,10 @@
             if (authProfileBtn) authProfileBtn.classList.add('is-active');
             loadSettingsPage();
             isManualLogout = false;
-                    } else if (pathSlug === 'sms') {
+                       } else if (isSmsRoute) {
             loadSmsPage();
             isManualLogout = false;
-          } else if (pathSlug === 'user') {
+          } else if (isUserProfileRoute) {
             loadUserProfilePage();
             isManualLogout = false;
           } else if (isViewMode && currentSlug) {
@@ -10889,10 +10891,10 @@
       document.querySelector('.posts-list')?.remove();
       document.querySelector('.panel-wrap')?.remove();
       document.querySelector('.sms-layout')?.remove();
-
       const params = new URLSearchParams(window.location.search);
+      const pathLoginRaw = pathSlug.startsWith('user/') ? decodeURIComponent(pathSlug.slice(5)).trim() : '';
       const targetUid = (params.get('u') || '').trim();
-      const targetLoginParam = (params.get('login') || '').trim();
+      const targetLoginParam = pathLoginRaw || (params.get('login') || '').trim();
 
       if (!targetUid && !targetLoginParam) {
         hideLoader();
@@ -11029,7 +11031,7 @@
               loginInput.focus();
               return;
             }
-            window.location.href = `/sms?to=${encodeURIComponent(resolvedUid)}&login=${encodeURIComponent(displayLogin)}`;
+            window.location.href = `/sms/${encodeURIComponent(displayLogin.toLowerCase())}`;
           });
         }
 
@@ -11465,12 +11467,22 @@
         authModal.style.display = 'flex';
         return;
       }
-
       const myUid = currentUser.uid;
       const myLogin = getLoginName(currentUser);
       const urlParams = new URLSearchParams(window.location.search);
-      const initialTargetUid = (urlParams.get('to') || '').trim();
-      const initialTargetLogin = (urlParams.get('login') || '').trim();
+      const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
+      let initialTargetUid = (urlParams.get('to') || '').trim();
+      let initialTargetLogin = pathSmsLogin || (urlParams.get('login') || '').trim();
+
+      if (!initialTargetUid && initialTargetLogin) {
+        try {
+          const qPeer = await db.collection('users').where('login', '==', initialTargetLogin.toLowerCase()).limit(1).get();
+          if (!qPeer.empty) {
+            initialTargetUid = qPeer.docs[0].id;
+            initialTargetLogin = qPeer.docs[0].data()?.login || initialTargetLogin;
+          }
+        } catch (e) {}
+      }
 
       titleEl.textContent = 'Личные сообщения';
       document.title = 'Личные сообщения — tgtype';
@@ -12771,7 +12783,8 @@
           const isPremActive = premUntil > Date.now();
 
           foundPremUser = { uid, login: loginName, premiumUntil: premUntil };
-          premFoundLoginLabel.innerHTML = `<a href="/user?u=${encodeURIComponent(uid)}&login=${encodeURIComponent(loginName)}" target="_blank" style="color:var(--link); text-decoration:underline;">${escapeHtml(loginName)}</a>`;
+          premFoundLoginLabel.innerHTML = `<a href="/user/${encodeURIComponent(loginName.toLowerCase())}" target="_blank" style="color:var(--link); text-decoration:underline;">${escapeHtml(loginName)}</a>`;
+
           premFoundStatusLabel.innerHTML = isPremActive
             ? `Роль: <span style="color:#2f80ed; font-weight:700;">Премиум</span> (до ${formatRuDate(premUntil)})`
             : 'Роль: <span>Пользователь</span>';
@@ -14390,7 +14403,7 @@
               const daysLeft = Math.max(1, Math.ceil((untilTs - now) / 86400000));
                             const tr = document.createElement('tr');
               tr.innerHTML = `
-                <td><a href="/user?u=${encodeURIComponent(pUid)}&login=${encodeURIComponent(pLogin)}" target="_blank" style="color:#2f80ed; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a></td>
+                <td><a href="/user/${encodeURIComponent(pLogin.toLowerCase())}" target="_blank" style="color:#2f80ed; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a></td>
                 <td>${formatRuDate(untilTs)}</td>
                 <td>${daysLeft} дн.</td>
                 <td>
@@ -16640,9 +16653,10 @@
           const rawAuthor = Array.isArray(data.ownerLogin) ? data.ownerLogin.at(0) : (data.ownerLogin || '');
           const authorDisplay = rawAuthor || (data.author ? data.author.replace(/<[^>]*>/g, '').trim() : '');
           const canClickAuthor = Boolean(data.ownerUid && authorDisplay && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
-          if (canClickAuthor) {
-            const userHref = `/user?u=${encodeURIComponent(data.ownerUid)}&login=${encodeURIComponent(authorDisplay)}`;
+                    if (canClickAuthor) {
+            const userHref = `/user/${encodeURIComponent(authorDisplay.toLowerCase())}`;
             const linkHtml = `<a href="${userHref}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(authorDisplay)}</a>`;
+
             if (data.customMeta !== undefined && String(data.customMeta).startsWith(authorDisplay)) {
               const tail = String(data.customMeta).slice(authorDisplay.length);
               metaInfoEl.innerHTML = linkHtml + escapeHtml(tail);
@@ -17249,9 +17263,10 @@ const titleText = titleEl.innerText.trim();
         const savedAuthorDisplay = payload.ownerLogin || getLoginName(currentUser);
         const savedOwnerUid = payload.ownerUid || currentArticleOwner || '';
         const canClickAfterSave = Boolean(savedOwnerUid && savedAuthorDisplay && (clickableAuthorsEnabled || isAdmin(currentUser)));
-        if (canClickAfterSave) {
-          const userHref = `/user?u=${encodeURIComponent(savedOwnerUid)}&login=${encodeURIComponent(savedAuthorDisplay)}`;
+                if (canClickAfterSave) {
+          const userHref = `/user/${encodeURIComponent(savedAuthorDisplay.toLowerCase())}`;
           const linkHtml = `<a href="${userHref}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(savedAuthorDisplay)}</a>`;
+
           const metaStr = isAdmin(currentUser) ? String(payload.customMeta || '') : `${savedAuthorDisplay} • ${formatRuDate(now)}`;
           if (metaStr.startsWith(savedAuthorDisplay)) {
             metaInfoEl.innerHTML = linkHtml + escapeHtml(metaStr.slice(savedAuthorDisplay.length));
@@ -17319,7 +17334,7 @@ const titleText = titleEl.innerText.trim();
     // Бесшумная автосинхронизация между всеми открытыми вкладками одной статьи
 
     async function syncLatestArticleSilently() {
-                       if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'sms' || pathSlug === 'user' || lockedPrivateArticle) return;
+                       if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || isSmsRoute || isUserProfileRoute || lockedPrivateArticle) return;
 
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
       try {
@@ -17494,7 +17509,7 @@ const titleText = titleEl.innerText.trim();
         const remoteBuildLabel = match ? match[1].trim() : initialBuildLabel;
         if (remoteSig !== baselineHtmlSignature) {
                   const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
-                    const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'sms' && pathSlug !== 'user' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
+                    const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && !isSmsRoute && !isUserProfileRoute && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
           const isBackupBusy = Boolean(window.__isRestoringBackup);
 
           if (!isProtectedEditor && !isArticleEditor && !isBackupBusy) {
