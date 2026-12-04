@@ -11212,9 +11212,13 @@
         const displayLogin = uData.login || targetLoginParam || 'Пользователь';
         const displayLoginLow = String(displayLogin).toLowerCase();
         const regTs = Number(uData.createdAt || 0);
-        let publicCount = 0;
+                let publicCount = 0;
+        let todayPublicCount = 0;
         let lastSeenTs = Number(uData.lastLoginAt || regTs || 0);
         let isOnlineNow = false;
+        const profDayStart = new Date();
+        profDayStart.setHours(0, 0, 0, 0);
+        const profDayStartTs = profDayStart.getTime();
 
         if (resolvedUid) {
           const [metaSnap, presSnap] = await Promise.all([
@@ -11222,8 +11226,14 @@
             db.collection('presence').where('uid', '==', resolvedUid).get().catch(() => null)
           ]);
           metaSnap.forEach(d => {
-            if (!d.data()?.isPrivate) publicCount++;
+            const m = d.data() || {};
+            if (!m.isPrivate) {
+              publicCount++;
+              const cTs = Number(m.createdAt || m.updatedAt || 0);
+              if (cTs >= profDayStartTs) todayPublicCount++;
+            }
           });
+
           const now = Date.now();
           if (presSnap && !presSnap.empty) {
             presSnap.forEach(d => {
@@ -11289,10 +11299,13 @@
                   <div class="social-stat-val">${regTs ? formatRuDate(regTs) : '—'}</div>
                   <div class="social-stat-lbl">Дата регистрации</div>
                 </div>
-                <div class="social-stat-pill">
-                  <div class="social-stat-val">${publicCount}</div>
+                               <div class="social-stat-pill">
+                  <div class="social-stat-val">${isLordmanViewer
+                    ? `<a href="/blog?author=${encodeURIComponent(displayLoginLow)}" style="color:inherit; text-decoration:none;" title="Показать все публикации автора">${publicCount}</a>${todayPublicCount > 0 ? ` <a href="/blog?author=${encodeURIComponent(displayLoginLow)}&today=1" class="panel-today-articles-link" style="font-size:13px;" title="Статьи автора за сегодня">(+${todayPublicCount})</a>` : ''}`
+                    : `${publicCount}`}</div>
                   <div class="social-stat-lbl">Опубликовано статей</div>
                 </div>
+
               </div>
                             <div style="margin-top:16px; display:flex; flex-direction:column; align-items:center; gap:8px;">
                 ${canSendSms ? `
@@ -17030,9 +17043,12 @@
 
         return;
       }
-                 const adminMode = isAdmin(currentUser);
-      let onlyTodayFilter = new URLSearchParams(window.location.search).get('today') === '1';
+            const adminMode = isAdmin(currentUser);
+      const blogParams = new URLSearchParams(window.location.search);
+      let onlyTodayFilter = blogParams.get('today') === '1';
+      const initialAuthorFilter = adminMode ? cleanLogin(blogParams.get('author') || '') : '';
       let adminOnlyMine = false;
+
       const searchInput = document.createElement('input');
       searchInput.type = 'text';
       searchInput.className = 'blog-search';
@@ -17658,11 +17674,14 @@
             setStatus(`Показано статей: ${shownCount} из ${count}`);
           }
         }
-
+        if (initialAuthorFilter) {
+          searchInput.value = initialAuthorFilter;
+        }
         searchInput.addEventListener('input', () => renderList(searchInput.value));
         storyEl.after(searchInput, ul, loadMoreWrap);
 
-        renderList();
+        renderList(searchInput.value);
+
       } catch (e) {
         setStatus('Ошибка загрузки списка: ' + e.message, 'error');
       } finally {
