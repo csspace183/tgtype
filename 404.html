@@ -2295,13 +2295,21 @@
     .auth-bar-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
     .auth-bar button, .auth-bar a { background: none; border: 0; padding: 0; font: inherit; color: var(--subtle); cursor: pointer; text-decoration: none; }
     .auth-bar button:hover, .auth-bar a:hover { color: var(--text); text-decoration: underline; }
-    .auth-bar a.is-active {
+        .auth-bar a.is-active {
       color: var(--text);
       font-weight: 600;
       text-decoration: none;
       cursor: default;
     }
     .auth-bar a.is-active:hover { color: var(--text); text-decoration: none; }
+    .auth-bar a.is-role-admin {
+      color: #ff3b30 !important;
+      font-weight: 700;
+    }
+    .auth-bar a.is-role-premium {
+      color: #2f80ed !important;
+      font-weight: 700;
+    }
 
     .auth-bar button.is-logged-out { color: #d9534f; text-decoration: none; cursor: default; }
     .auth-bar button.is-logged-out:hover { color: #d9534f; text-decoration: none; }
@@ -10364,21 +10372,36 @@
             if (!sessionStorage.getItem('tgtype_session_auth_at')) {
               sessionStorage.setItem('tgtype_session_auth_at', String(Date.now()));
             }
-            if (db) {
+                        if (db) {
               db.collection('users').doc(user.uid).get().then(uDoc => {
                 if (uDoc.exists) {
-                  const showAct = uDoc.data()?.showLastActivity !== false;
+                  const uD = uDoc.data() || {};
+                  const showAct = uD.showLastActivity !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
+                  const isPrem = !adminFlag && Number(uD.premiumUntil || 0) > Date.now();
+                  localStorage.setItem('tgtype_is_premium', isPrem ? '1' : '0');
+                  if (authProfileBtn) {
+                    authProfileBtn.classList.toggle('is-role-admin', adminFlag);
+                    authProfileBtn.classList.toggle('is-role-premium', isPrem);
+                  }
                 }
               }).catch(() => {});
             }
+
             isManualLogout = false;
 
             if (!logoutMsgTimer) {
+                          if (!logoutMsgTimer) {
               authBtn.classList.remove('is-logged-out', 'is-logged-in');
               authBtn.textContent = 'Выйти';
               if (authUserWrap && authProfileBtn) {
                 authProfileBtn.textContent = login;
+                authProfileBtn.classList.remove('is-role-admin', 'is-role-premium');
+                if (adminFlag) {
+                  authProfileBtn.classList.add('is-role-admin');
+                } else if (localStorage.getItem('tgtype_is_premium') === '1') {
+                  authProfileBtn.classList.add('is-role-premium');
+                }
                 authUserWrap.style.display = 'inline';
               }
             }
@@ -10386,7 +10409,9 @@
             authBtn.classList.remove('is-logged-out', 'is-logged-in');
             authBtn.textContent = 'Войти';
             if (authUserWrap) authUserWrap.style.display = 'none';
+            if (authProfileBtn) authProfileBtn.classList.remove('is-role-admin', 'is-role-premium');
           }
+
           if (lockedPrivateArticle && currentSlug) {
 
             loadArticle(currentSlug);
@@ -11523,21 +11548,33 @@
         });
       }
       userSessionsList.sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0));
-      const allowDmInitial = userDocData.allowDirectMessages !== false;
+            const allowDmInitial = userDocData.allowDirectMessages !== false;
       const showActivityInitial = userDocData.showLastActivity !== false;
       const autoAudioInitial = isAudioAutoplayEnabled();
+      const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
+      const isSettingsPremium = !isSettingsAdmin && Number(userDocData.premiumUntil || 0) > Date.now();
+      const settingsLoginColor = isSettingsAdmin ? 'color:#ff3b30;' : (isSettingsPremium ? 'color:#2f80ed;' : '');
+      const settingsRoleBadge = isSettingsAdmin
+        ? '<span class="user-role-tag is-admin">Админ</span>'
+        : (isSettingsPremium
+          ? '<span class="user-role-tag is-premium">Премиум</span>'
+          : '<span class="user-role-tag is-user">Пользователь</span>');
 
       const createdAtTs = Number(userDocData.createdAt || (currentUser.metadata?.creationTime ? Date.parse(currentUser.metadata.creationTime) : 0));
-            const wrap = document.createElement('div');
+      const wrap = document.createElement('div');
       wrap.className = 'panel-wrap';
       wrap.innerHTML = `
         <div class="settings-profile-hero">
           <div class="settings-avatar-circle" aria-hidden="true">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           </div>
-          <div class="settings-profile-login">${escapeHtml(login)}</div>
+          <div class="social-profile-name-row" style="margin-top:2px;">
+            <span class="settings-profile-login" style="margin-top:0; ${settingsLoginColor}">${escapeHtml(login)}</span>
+            ${settingsRoleBadge}
+          </div>
           <div class="settings-profile-reg">Дата регистрации: ${createdAtTs ? formatRuDate(createdAtTs) : '—'}</div>
         </div>
+
 
                <div class="panel-section">
           <h4 class="panel-section-title">Личные настройки</h4>
