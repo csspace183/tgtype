@@ -2060,9 +2060,78 @@
     .sms-ctx-item:hover {
       background: var(--hover-bg);
     }
-    .sms-ctx-item.is-danger {
-      color: #d9534f;
+       .sms-del-modal-box {
+      background: var(--popover-bg);
+      color: var(--text);
+      padding: 20px 22px 16px;
+      border-radius: 14px;
+      width: 100%;
+      max-width: 320px;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px var(--shadow);
     }
+    .sms-del-modal-title {
+      font-size: 15px;
+      font-weight: 500;
+      margin: 0 0 16px;
+      color: var(--text);
+    }
+    .sms-del-check-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 13.5px;
+      color: var(--text);
+      margin-bottom: 20px;
+    }
+    .sms-del-check-row input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 19px;
+      height: 19px;
+      margin: 0;
+      border-radius: 5px;
+      border: 1.5px solid var(--border);
+      background: var(--bg);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .sms-del-check-row input[type="checkbox"]:checked {
+      background: #6e56b3;
+      border-color: #8b72d6;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://w3.org' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+      background-size: 13px 13px;
+      background-position: center;
+      background-repeat: no-repeat;
+    }
+    .sms-del-actions {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 8px;
+    }
+    .sms-del-text-btn {
+      background: transparent;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #a78bfa;
+      cursor: pointer;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .sms-del-text-btn:hover {
+      background: rgba(110, 86, 179, 0.16);
+      color: #c4b5fd;
+    }
+
     .sms-composer-wrap {
       position: relative;
       margin-top: auto;
@@ -13808,6 +13877,52 @@
         msgInputEl.value = '';
       });
       cancelReplyMsgBtn?.addEventListener('click', stopReplyingSms);
+      const openSmsDeleteDialog = (msgObj) => {
+        document.getElementById('smsDeleteConfirmOverlay')?.remove();
+        const peerName = activePeerLogin || (msgObj.fromUid === myUid ? msgObj.toLogin : msgObj.fromLogin) || 'собеседника';
+        const overlay = document.createElement('div');
+        overlay.id = 'smsDeleteConfirmOverlay';
+        overlay.className = 'modal-bg';
+        overlay.style.display = 'flex';
+        overlay.innerHTML = `
+          <div class="sms-del-modal-box">
+            <div class="sms-del-modal-title">Удалить это сообщение?</div>
+            <label class="sms-del-check-row">
+              <input type="checkbox" id="smsDelForAllCheck" checked>
+              <span>Также удалить для ${escapeHtml(peerName)}</span>
+            </label>
+            <div class="sms-del-actions">
+              <button type="button" class="sms-del-text-btn" id="smsDelCancelBtn">Отмена</button>
+              <button type="button" class="sms-del-text-btn" id="smsDelConfirmBtn">Удалить</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(overlay);
+
+        const closeDelModal = () => overlay.remove();
+        overlay.addEventListener('click', e => { if (e.target === overlay) closeDelModal(); });
+        overlay.querySelector('#smsDelCancelBtn').addEventListener('click', closeDelModal);
+
+        overlay.querySelector('#smsDelConfirmBtn').addEventListener('click', async () => {
+          const forAll = overlay.querySelector('#smsDelForAllCheck').checked;
+          closeDelModal();
+          if (editingMsgObj && editingMsgObj.docId === msgObj.docId) stopEditingSms();
+          if (replyingMsgObj && replyingMsgObj.docId === msgObj.docId) stopReplyingSms();
+          try {
+            if (forAll) {
+              await db.collection('messages').doc(msgObj.docId).delete();
+              showToast('Удалено для всех');
+            } else {
+              await db.collection('messages').doc(msgObj.docId).update({
+                hiddenFor: firebase.firestore.FieldValue.arrayUnion(myUid)
+              });
+              showToast('Удалено у вас');
+            }
+          } catch (err) {
+            showToast('Ошибка удаления: ' + err.message, true);
+          }
+        });
+      };
 
       const openSmsContextMenu = (x, y, msgObj, isMine) => {
         if (isAdminInspectMode || msgObj.isPending || !msgObj.docId) return;
@@ -13817,12 +13932,11 @@
           <button type="button" class="sms-ctx-item ctx-reply">↩️ Ответить</button>
           ${canEdit ? '<button type="button" class="sms-ctx-item ctx-edit">✏️ Редактировать</button>' : ''}
           ${msgObj.text ? '<button type="button" class="sms-ctx-item ctx-copy">📋 Копировать текст</button>' : ''}
-          <button type="button" class="sms-ctx-item is-danger ctx-del-me">🗑️ Удалить у меня</button>
-          <button type="button" class="sms-ctx-item is-danger ctx-del-all">🔥 Удалить для всех</button>
+          <button type="button" class="sms-ctx-item ctx-del">🗑️ Удалить</button>
         `;
         smsCtxMenu.classList.add('open');
         const mw = smsCtxMenu.offsetWidth || 200;
-        const mh = smsCtxMenu.offsetHeight || 160;
+        const mh = smsCtxMenu.offsetHeight || 145;
         smsCtxMenu.style.left = Math.max(10, Math.min(window.innerWidth - mw - 10, x)) + 'px';
         smsCtxMenu.style.top = Math.max(10, Math.min(window.innerHeight - mh - 10, y)) + 'px';
 
@@ -13855,35 +13969,15 @@
           msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
         });
 
-
         smsCtxMenu.querySelector('.ctx-copy')?.addEventListener('click', () => {
           closeSmsCtxMenu();
           navigator.clipboard?.writeText(msgObj.text || '');
           showToast('Скопировано');
         });
 
-        smsCtxMenu.querySelector('.ctx-del-me')?.addEventListener('click', async () => {
+        smsCtxMenu.querySelector('.ctx-del')?.addEventListener('click', () => {
           closeSmsCtxMenu();
-          if (editingMsgObj && editingMsgObj.docId === msgObj.docId) stopEditingSms();
-          try {
-            await db.collection('messages').doc(msgObj.docId).update({
-              hiddenFor: firebase.firestore.FieldValue.arrayUnion(myUid)
-            });
-            showToast('Удалено у вас');
-          } catch (err) {
-            showToast('Ошибка удаления: ' + err.message, true);
-          }
-        });
-
-        smsCtxMenu.querySelector('.ctx-del-all')?.addEventListener('click', async () => {
-          closeSmsCtxMenu();
-          if (editingMsgObj && editingMsgObj.docId === msgObj.docId) stopEditingSms();
-          try {
-            await db.collection('messages').doc(msgObj.docId).delete();
-            showToast('Удалено для всех');
-          } catch (err) {
-            showToast('Ошибка удаления: ' + err.message, true);
-          }
+          openSmsDeleteDialog(msgObj);
         });
       };
 
