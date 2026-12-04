@@ -3489,7 +3489,6 @@
     <input type="text" id="linkUrlInput" placeholder="Вставьте или введите ссылку...">
     <button type="button" id="closeLinkPopover" title="Закрыть">✕</button>
   </div>
-
   <div id="viewsModal" class="modal-bg">
     <div class="modal-box views-modal-box">
       <h3 id="viewsModalTitle">Просмотры</h3>
@@ -3498,6 +3497,18 @@
       <button id="closeViewsModalBtn" class="modal-close" type="button">Закрыть</button>
     </div>
   </div>
+
+  <div id="restoreDiffModal" class="modal-bg">
+    <div class="modal-box" style="max-width:520px; max-height:82vh; display:flex; flex-direction:column;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+        <h3 id="restoreDiffTitle" style="margin:0;">Добавленные записи</h3>
+        <button type="button" id="downloadRestoreDiffTxtBtn" class="panel-online-btn" style="padding:5px 11px; font-size:12px;">Скачать .txt</button>
+      </div>
+      <div id="restoreDiffBody" style="overflow-y:auto; flex:1; border-top:1px solid var(--border-light); border-bottom:1px solid var(--border-light); padding:10px 2px; font-size:12.5px; line-height:1.45;"></div>
+      <button id="closeRestoreDiffBtn" class="modal-close" type="button">Закрыть</button>
+    </div>
+  </div>
+
    <div id="banModal" class="modal-bg">
     <div class="modal-box" style="max-width:340px;">
       <h3 id="banModalTitle">Забанить</h3>
@@ -12162,12 +12173,13 @@
               ...liveState.bannedIps.map(b => 'i:' + b.docId),
               ...liveState.bannedUas.map(b => 'a:' + b.docId)
             ]);
-
-            let addedArts = 0;
-            let addedUsers = 0;
-            let addedReps = 0;
-            let addedBans = 0;
-            let addedLogs = 0;
+            const addedItems = {
+              articles: [],
+              users: [],
+              bans: [],
+              reports: [],
+              logs: []
+            };
 
             const totalTasks =
               usrEntries.length + privEntries.length + repEntries.length +
@@ -12205,24 +12217,62 @@
 
             const restoreMapFast = (colName, entries, onItem = null) => runInPool(entries, async ([docId, docData]) => {
               if (docId && docData) {
-                if (onItem) onItem(docId);
+                if (onItem) onItem(docId, docData);
                 await db.collection(colName).doc(docId).set(docData, { merge: true }).catch(() => {});
               }
             });
 
-            await restoreMapFast('users', usrEntries, id => { if (!existingUsersSet.has(id)) addedUsers++; });
+            await restoreMapFast('users', usrEntries, (id, d) => {
+              if (!existingUsersSet.has(id)) {
+                addedItems.users.push({
+                  login: d.login || id,
+                  createdAt: d.createdAt || 0
+                });
+              }
+            });
             await restoreMapFast('user_private', privEntries);
-            await restoreMapFast('reports', repEntries, id => { if (!existingRepsSet.has(id)) addedReps++; });
-            await restoreMapFast('banned_users', banUsersEntries, id => { if (!existingBansSet.has('u:' + id)) addedBans++; });
-            await restoreMapFast('banned_ips', banIpsEntries, id => { if (!existingBansSet.has('i:' + id)) addedBans++; });
-            await restoreMapFast('banned_uas', banUasEntries, id => { if (!existingBansSet.has('a:' + id)) addedBans++; });
+            await restoreMapFast('reports', repEntries, (id, d) => {
+              if (!existingRepsSet.has(id)) {
+                addedItems.reports.push({
+                  sender: d.sender || 'Гость',
+                  slug: d.slug || '',
+                  reason: d.reason || '—',
+                  at: d.at || 0
+                });
+              }
+            });
+            await restoreMapFast('banned_users', banUsersEntries, (id, d) => {
+              if (!existingBansSet.has('u:' + id)) {
+                addedItems.bans.push({ kind: 'Аккаунт', target: d.login || id, reason: d.reason || '' });
+              }
+            });
+            await restoreMapFast('banned_ips', banIpsEntries, (id, d) => {
+              if (!existingBansSet.has('i:' + id)) {
+                addedItems.bans.push({ kind: 'IP', target: d.ip || id, reason: d.reason || '' });
+              }
+            });
+            await restoreMapFast('banned_uas', banUasEntries, (id, d) => {
+              if (!existingBansSet.has('a:' + id)) {
+                addedItems.bans.push({ kind: 'User-Agent', target: formatShortUserAgent(d.userAgent || id), reason: d.reason || '' });
+              }
+            });
             await restoreMapFast('presence', presEntries);
-            await restoreMapFast('logs', logEntries, id => { if (!existingLogsSet.has(id)) addedLogs++; });
+            await restoreMapFast('logs', logEntries, (id, d) => {
+              if (!existingLogsSet.has(id)) {
+                addedItems.logs.push({ text: d.text || '—', at: d.at || 0 });
+              }
+            });
 
             const enc = new TextEncoder();
             await runInPool(artEntries, async ([slug, artData]) => {
               if (!slug || !artData) return;
-              if (!existingArtsSet.has(slug)) addedArts++;
+              if (!existingArtsSet.has(slug)) {
+                const tmpT = document.createElement('div');
+                tmpT.innerHTML = artData.title || slug;
+                const cleanTitle = tmpT.innerText.trim() || slug;
+                const ownerStr = Array.isArray(artData.ownerLogin) ? artData.ownerLogin[0] : (artData.ownerLogin || 'неизвестен');
+                addedItems.articles.push({ slug, title: cleanTitle, owner: ownerStr });
+              }
               const fullStoryStr = String(artData.story || '');
               const chunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
               const isChunked = chunks.length > 1;
@@ -12263,18 +12313,124 @@
               }, { merge: true }).catch(() => {});
             }, 10);
 
+            const addedArts = addedItems.articles.length;
+            const addedUsers = addedItems.users.length;
+            const addedReps = addedItems.reports.length;
+            const addedBans = addedItems.bans.length;
+            const addedLogs = addedItems.logs.length;
             const totalAddedAny = addedArts + addedUsers + addedReps + addedBans + addedLogs;
             const summaryDetails = `статей: +${addedArts}, польз.: +${addedUsers}, жалоб: +${addedReps}, банов: +${addedBans}, логов: +${addedLogs}`;
             const adminActor = getLoginName(currentUser);
             const restoreLog = totalAddedAny > 0
               ? `Восстановлен бэкап (добавлено — ${summaryDetails})`
-              : `Восстановлен бэкап (новых записей не добавлено)`;
+              : `Восстановлен бэкап (новых записей не добавлено, все данные актуальны)`;
             writeSiteLog(adminActor ? `${adminActor}: ${restoreLog}` : restoreLog);
             backupStatusMsg.style.color = '#28a745';
-            backupStatusMsg.textContent = totalAddedAny > 0
-              ? `Готово! Добавлено новых записей — ${summaryDetails}.`
-              : `Готово! Новых записей не добавлено (все ${artEntries.length} статей и ${usrEntries.length} польз. уже были в базе).`;
+
+            if (totalAddedAny > 0) {
+              backupStatusMsg.innerHTML = `Готово! Добавлено новых записей — ${summaryDetails}. <button type="button" id="openRestoreDiffBtn" class="panel-online-btn" style="margin-left:6px;">Посмотреть изменения</button>`;
+              const openDiffBtn = backupStatusMsg.querySelector('#openRestoreDiffBtn');
+              const diffModal = document.getElementById('restoreDiffModal');
+              const diffTitle = document.getElementById('restoreDiffTitle');
+              const diffBody = document.getElementById('restoreDiffBody');
+              const dlTxtBtn = document.getElementById('downloadRestoreDiffTxtBtn');
+              const closeDiffBtn = document.getElementById('closeRestoreDiffBtn');
+
+              const buildDiffTxtReport = () => {
+                const lines = [`Отчёт восстановления бэкапа от ${parsed.exportedDate || formatRuDate(Date.now())}`, `Всего добавлено: ${totalAddedAny}`, ''];
+                if (addedArts > 0) {
+                  lines.push(`=== СТАТЬИ (${addedArts}) ===`);
+                  addedItems.articles.forEach((a, i) => lines.push(`${i + 1}. ${a.title} (/${a.slug}) — автор: ${a.owner}`));
+                  lines.push('');
+                }
+                if (addedUsers > 0) {
+                  lines.push(`=== АККАУНТЫ (${addedUsers}) ===`);
+                  addedItems.users.forEach((u, i) => lines.push(`${i + 1}. ${u.login}${u.createdAt ? ' (рег.: ' + formatRuDate(u.createdAt) + ')' : ''}`));
+                  lines.push('');
+                }
+                if (addedBans > 0) {
+                  lines.push(`=== БАНЫ (${addedBans}) ===`);
+                  addedItems.bans.forEach((b, i) => lines.push(`${i + 1}. [${b.kind}] ${b.target}${b.reason ? ' — причина: ' + b.reason : ''}`));
+                  lines.push('');
+                }
+                if (addedReps > 0) {
+                  lines.push(`=== ЖАЛОБЫ (${addedReps}) ===`);
+                  addedItems.reports.forEach((r, i) => lines.push(`${i + 1}. ${r.sender} -> /${r.slug}: ${r.reason} (${formatRuDate(r.at)})`));
+                  lines.push('');
+                }
+                if (addedLogs > 0) {
+                  lines.push(`=== ЖУРНАЛ СОБЫТИЙ (${addedLogs}) ===`);
+                  addedItems.logs.sort((a, b) => (b.at || 0) - (a.at || 0)).forEach((l, i) => lines.push(`${i + 1}. [${formatRuDate(l.at)}] ${l.text}`));
+                  lines.push('');
+                }
+                return lines.join('\n');
+              };
+
+              openDiffBtn?.addEventListener('click', () => {
+                if (!diffModal || !diffBody) return;
+                diffTitle.textContent = `Добавленные записи (${totalAddedAny})`;
+                let html = '';
+                if (addedArts > 0) {
+                  html += `<div style="font-weight:700; margin:4px 0 6px; color:var(--text);">Статьи (${addedArts})</div><ul style="margin:0 0 12px; padding-left:18px;">`;
+                  addedItems.articles.forEach(a => {
+                    html += `<li style="margin-bottom:4px;"><a href="/${encodeURIComponent(a.slug)}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">${escapeHtml(a.title)}</a> <span style="color:var(--muted);">(/${escapeHtml(a.slug)}, автор: ${escapeHtml(a.owner)})</span></li>`;
+                  });
+                  html += '</ul>';
+                }
+                if (addedUsers > 0) {
+                  html += `<div style="font-weight:700; margin:4px 0 6px; color:var(--text);">Аккаунты (${addedUsers})</div><ul style="margin:0 0 12px; padding-left:18px;">`;
+                  addedItems.users.forEach(u => {
+                    html += `<li style="margin-bottom:4px;"><b>${escapeHtml(u.login)}</b>${u.createdAt ? ` <span style="color:var(--muted);">— рег.: ${formatRuDate(u.createdAt)}</span>` : ''}</li>`;
+                  });
+                  html += '</ul>';
+                }
+                if (addedBans > 0) {
+                  html += `<div style="font-weight:700; margin:4px 0 6px; color:var(--text);">Баны (${addedBans})</div><ul style="margin:0 0 12px; padding-left:18px;">`;
+                  addedItems.bans.forEach(b => {
+                    html += `<li style="margin-bottom:4px;"><b>${escapeHtml(b.kind)}:</b> ${escapeHtml(b.target)}${b.reason ? ` <span style="color:var(--muted);">(${escapeHtml(b.reason)})</span>` : ''}</li>`;
+                  });
+                  html += '</ul>';
+                }
+                if (addedReps > 0) {
+                  html += `<div style="font-weight:700; margin:4px 0 6px; color:var(--text);">Жалобы (${addedReps})</div><ul style="margin:0 0 12px; padding-left:18px;">`;
+                  addedItems.reports.forEach(r => {
+                    html += `<li style="margin-bottom:4px;"><b>${escapeHtml(r.sender)}</b> → <a href="/${encodeURIComponent(r.slug)}" target="_blank" style="color:var(--link);">/${escapeHtml(r.slug)}</a>: ${escapeHtml(r.reason)}</li>`;
+                  });
+                  html += '</ul>';
+                }
+                if (addedLogs > 0) {
+                  html += `<div style="font-weight:700; margin:4px 0 6px; color:var(--text);">Журнал событий (${addedLogs})</div><ul style="margin:0 0 4px; padding-left:18px;">`;
+                  [...addedItems.logs].sort((a, b) => (b.at || 0) - (a.at || 0)).forEach(l => {
+                    html += `<li style="margin-bottom:4px;"><span style="color:var(--subtle);">[${formatRuDate(l.at)}]</span> ${escapeHtml(l.text)}</li>`;
+                  });
+                  html += '</ul>';
+                }
+                diffBody.innerHTML = html;
+                diffModal.style.display = 'flex';
+              });
+
+              if (dlTxtBtn) {
+                dlTxtBtn.onclick = () => {
+                  const blob = new Blob([buildDiffTxtReport()], { type: 'text/plain;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `tgtype-restore-diff-${new Date().toISOString().slice(0, 10)}.txt`;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  URL.revokeObjectURL(url);
+                  showToast('Отчёт скачан (.txt)');
+                };
+              }
+              if (closeDiffBtn) closeDiffBtn.onclick = () => { diffModal.style.display = 'none'; };
+              if (diffModal) diffModal.onclick = ev => { if (ev.target === diffModal) diffModal.style.display = 'none'; };
+            } else {
+              backupStatusMsg.textContent = `Готово! Новых записей не добавлено (все ${artEntries.length} статей и ${usrEntries.length} польз. уже были в базе).`;
+            }
+
             showToast(totalAddedAny > 0 ? `Добавлено новых: ${totalAddedAny}` : 'Новых записей не найдено');
+
           } catch (err) {
             backupStatusMsg.style.color = '#d9534f';
             backupStatusMsg.textContent = 'Ошибка восстановления: ' + err.message;
