@@ -11829,9 +11829,21 @@
       titleEl.innerHTML = 'tgtype <span style="color:#58a6ff;">Премиум</span>';
       document.title = 'Премиум — tgtype';
       setStatus('');
-
+      let premPriceRub = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
       let premUntil = 0;
       let isAdminAcc = false;
+      if (db) {
+        try {
+          const gSnap = await db.collection('settings').doc('global').get();
+          if (gSnap.exists) {
+            const pVal = Number(gSnap.data()?.premiumPriceRub);
+            if (!isNaN(pVal) && pVal >= 1) {
+              premPriceRub = Math.round(pVal);
+              localStorage.setItem('tgtype_prem_price', String(premPriceRub));
+            }
+          }
+        } catch (e) {}
+      }
       if (currentUser && db) {
         isAdminAcc = isAdmin(currentUser);
         try {
@@ -11867,11 +11879,11 @@
             <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
           </div>
         `;
-            } else if (currentUser) {
+                  } else if (currentUser) {
         statusBlockHtml = `
           <div>
             <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Базовый аккаунт</div>
-            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">По вопросам приобретения статуса Премиум можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" style="color:var(--link); text-decoration:underline;">написать администратору</a>.</div>
+            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Стоимость подписки — <b style="color:var(--text);">${premPriceRub} ₽ / мес.</b> По вопросам приобретения можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" style="color:var(--link); text-decoration:underline;">написать администратору</a>.</div>
           </div>
         `;
       } else {
@@ -11921,7 +11933,7 @@
       currentArticleUpdatedAt = Number(artData?.updatedAt || 0);
       currentArticleViews = Number(artData?.views || 0);
       currentArticleViewsLog = Array.isArray(artData?.viewsLog) ? artData.viewsLog : [];
-      const defaultPremCardsHtml = `
+            const defaultPremCardsHtml = `
         <div class="prem-card-head" contenteditable="false">ЧТО ДАЁТ СТАТУС ПРЕМИУМ</div>
         <ul class="prem-features-list">
           <li class="prem-feature-item" contenteditable="false">
@@ -11957,6 +11969,12 @@
       }
       refreshAllCodeBlocks(true);
       syncCodeEditableState();
+            storyCard.style.position = 'relative';
+      const priceCornerTag = document.createElement('span');
+      priceCornerTag.style.cssText = 'position:absolute; top:16px; right:18px; font-size:12.5px; font-weight:700; color:#58a6ff; pointer-events:none;';
+      priceCornerTag.textContent = `${premPriceRub} ₽ / мес.`;
+      storyCard.appendChild(priceCornerTag);
+
       storyCard.style.display = '';
       storyEl.style.display = '';
 
@@ -13399,9 +13417,17 @@
           </div>
 
         </div>
-                <div class="panel-section">
-          <h4 class="panel-section-title">Управление премиум-статусом</h4>
+                                <div class="panel-section">
+          <div class="panel-section-head" style="flex-wrap:wrap;">
+            <h4 class="panel-section-title">Управление премиум-статусом</h4>
+            <div style="display:inline-flex; align-items:center; gap:6px;">
+              <span style="font-size:12px; color:var(--muted);">Цена (₽/мес.):</span>
+              <input type="number" id="premPriceInput" min="1" max="100000" value="199" style="width:68px; padding:4px 6px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:12.5px; font-weight:700; text-align:center; outline:none;">
+              <button type="button" id="savePremPriceBtn" class="panel-online-btn">ОК</button>
+            </div>
+          </div>
           <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
+
             <input type="text" id="premSearchLoginInput" placeholder="Логин пользователя..." style="flex:1; min-width:160px; padding:7px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:13px; outline:none;">
             <button type="button" id="premSearchBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Найти</button>
           </div>
@@ -14023,7 +14049,9 @@
         window.removeEventListener('online', onNetStatusChange);
         window.removeEventListener('offline', onNetStatusChange);
       };
-            const premSearchLoginInput = wrap.querySelector('#premSearchLoginInput');
+      const premPriceInput = wrap.querySelector('#premPriceInput');
+      const savePremPriceBtn = wrap.querySelector('#savePremPriceBtn');
+      const premSearchLoginInput = wrap.querySelector('#premSearchLoginInput');
       const premSearchBtn = wrap.querySelector('#premSearchBtn');
       const premResultBox = wrap.querySelector('#premResultBox');
       const premFoundLoginLabel = wrap.querySelector('#premFoundLoginLabel');
@@ -14157,6 +14185,33 @@
           premRevokeBtn.disabled = false;
         }
       };
+      const handlePremPriceSave = async () => {
+        const rawVal = parseInt(premPriceInput.value, 10);
+        const validPrice = (!isNaN(rawVal) && rawVal >= 1) ? Math.min(100000, rawVal) : 199;
+        premPriceInput.value = String(validPrice);
+        savePremPriceBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            premiumPriceRub: validPrice
+          }, { merge: true });
+          localStorage.setItem('tgtype_prem_price', String(validPrice));
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: Изменена цена Премиума (${validPrice} ₽/мес.)`
+            : `Изменена цена Премиума (${validPrice} ₽/мес.)`);
+          showToast(`Цена Премиума: ${validPrice} ₽/мес.`);
+        } catch (err) {
+          alert('Ошибка сохранения цены: ' + err.message);
+        } finally {
+          savePremPriceBtn.disabled = false;
+        }
+      };
+      if (savePremPriceBtn) savePremPriceBtn.addEventListener('click', handlePremPriceSave);
+      if (premPriceInput) {
+        premPriceInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); handlePremPriceSave(); }
+        });
+      }
 
       premSearchBtn.addEventListener('click', handlePremSearch);
       premSearchLoginInput.addEventListener('keydown', e => {
@@ -15754,7 +15809,14 @@
         const activePremUsers = liveState.userDocs
           .filter(u => u && String(u.login || '').toLowerCase() !== ADMIN_LOGIN && Number(u.premiumUntil || 0) > now)
           .sort((a, b) => (Number(b.premiumUntil) || 0) - (Number(a.premiumUntil) || 0));
+                if (premPriceInput && document.activeElement !== premPriceInput && !savePremPriceBtn?.disabled) {
+          const cfgPrice = Number(liveState.cfg.premiumPriceRub);
+          const resolvedPrice = (!isNaN(cfgPrice) && cfgPrice >= 1) ? Math.round(cfgPrice) : 199;
+          premPriceInput.value = String(resolvedPrice);
+          localStorage.setItem('tgtype_prem_price', String(resolvedPrice));
+        }
         if (premListTitle) premListTitle.textContent = `Премиум-пользователи (${activePremUsers.length})`;
+
         if (premListBody) {
           premListBody.innerHTML = '';
           if (activePremUsers.length === 0) {
