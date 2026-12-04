@@ -4020,17 +4020,8 @@
       </form>
     </div>
   </div>
-     <div id="userActivityModal" class="modal-bg">
-    <div class="modal-box" style="max-width:540px; max-height:84vh; display:flex; flex-direction:column;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
-        <h3 id="userActivityTitle" style="margin:0;">Активность</h3>
-        <span id="userActivityTotalTime" style="font-size:12px; color:var(--muted);"></span>
-      </div>
-      <div id="userActivityBody" style="overflow-y:auto; flex:1; border-top:1px solid var(--border-light); border-bottom:1px solid var(--border-light); padding:8px 2px; min-height:180px;"></div>
-      <button type="button" id="closeUserActivityBtn" class="modal-close">Закрыть</button>
-    </div>
-  </div>
-           <div id="switchPassModal" class="modal-bg">
+                <div id="switchPassModal" class="modal-bg">
+
     <div class="modal-box" style="max-width:320px;">
 
       <h3 id="switchPassTitle">Переключение аккаунта</h3>
@@ -10300,23 +10291,11 @@
           return startedAt;
         };
         window.triggerPresenceUpdate = () => { if (typeof pingPresence === 'function') pingPresence(); };
-        const PAGE_HIST_KEY = 'tgtype_page_hist_v1';
+                const PAGE_HIST_KEY = 'tgtype_page_hist_v1';
         const PAGE_CUR_KEY = 'tgtype_page_cur_v1';
 
-        function formatStayDuration(ms) {
-          const totalSec = Math.max(1, Math.floor((Number(ms) || 0) / 1000));
-          if (totalSec < 60) return `${totalSec} сек.`;
-          const mins = Math.floor(totalSec / 60);
-          const remSec = totalSec % 60;
-          if (mins < 60) {
-            return remSec > 0 ? `${mins} мин. ${remSec} сек.` : `${mins} мин.`;
-          }
-          const hrs = Math.floor(mins / 60);
-          const remMin = mins % 60;
-          return remMin > 0 ? `${hrs} ч. ${remMin} мин.` : `${hrs} ч.`;
-        }
-
         function readLocalPageHistory() {
+
           try {
             const raw = sessionStorage.getItem(PAGE_HIST_KEY);
             const arr = raw ? JSON.parse(raw) : [];
@@ -11262,96 +11241,31 @@
       const diffDays = Math.floor(diffHours / 24);
       return `${diffDays} дн. назад`;
     }
-          const userActivityModal = document.getElementById('userActivityModal');
-    const userActivityTitle = document.getElementById('userActivityTitle');
-    const userActivityTotalTime = document.getElementById('userActivityTotalTime');
-    const userActivityBody = document.getElementById('userActivityBody');
-    const closeUserActivityBtn = document.getElementById('closeUserActivityBtn');
-
-    if (closeUserActivityBtn) {
-      closeUserActivityBtn.addEventListener('click', () => {
-        if (userActivityModal) userActivityModal.style.display = 'none';
-      });
-    }
-    if (userActivityModal) {
-      userActivityModal.addEventListener('click', e => {
-        if (e.target === userActivityModal) userActivityModal.style.display = 'none';
-      });
+          function formatStayDuration(ms) {
+      const totalSec = Math.max(1, Math.floor((Number(ms) || 0) / 1000));
+      if (totalSec < 60) return `${totalSec} сек.`;
+      const mins = Math.floor(totalSec / 60);
+      const remSec = totalSec % 60;
+      if (mins < 60) {
+        return remSec > 0 ? `${mins} мин. ${remSec} сек.` : `${mins} мин.`;
+      }
+      const hrs = Math.floor(mins / 60);
+      const remMin = mins % 60;
+      return remMin > 0 ? `${hrs} ч. ${remMin} мин.` : `${hrs} ч.`;
     }
 
-    async function openUserActivityModal(opts = {}) {
-      if (!userActivityModal || !userActivityBody) return;
-      const targetName = String(opts.login || 'Гость').trim();
+    function openUserActivityModal(opts = {}) {
+      const targetName = String(opts.login || '').trim();
       const targetUid = String(opts.uid || '').trim();
       const targetVid = String(opts.presenceId || '').trim();
-      let items = Array.isArray(opts.history) ? [...opts.history] : [];
-
-      userActivityTitle.textContent = `Активность: ${targetName}`;
-      userActivityTotalTime.textContent = '';
-      userActivityBody.innerHTML = '<div style="font-size:13px; color:var(--muted); padding:14px 4px;">Загрузка истории переходов...</div>';
-      userActivityModal.style.display = 'flex';
-
-      try {
-        if (!items.length && db) {
-          if (targetUid) {
-            const pSnap = await db.collection('user_private').doc(targetUid).get().catch(() => null);
-            if (pSnap && pSnap.exists && Array.isArray(pSnap.data()?.pageHistory)) {
-              items = pSnap.data().pageHistory;
-            }
-          }
-          if (!items.length && targetVid && targetVid !== 'self') {
-            const prSnap = await db.collection('presence').doc(targetVid).get().catch(() => null);
-            if (prSnap && prSnap.exists && Array.isArray(prSnap.data()?.pageHistory)) {
-              items = prSnap.data().pageHistory;
-            }
-          }
-        }
-
-        if (!items.length) {
-          userActivityBody.innerHTML = '<div style="font-size:13px; color:var(--muted); padding:14px 4px;">История переходов пока пуста.</div>';
-          return;
-        }
-
-        const nowTs = Date.now();
-        let totalMs = 0;
-        const normalized = items.map(it => {
-          const p = String(it.path || '/');
-          const atTs = Number(it.at || 0);
-          const durMs = it.isCurrent && atTs > 0
-            ? Math.max(Number(it.ms || 0), nowTs - atTs)
-            : Math.max(1000, Number(it.ms || 0));
-          totalMs += durMs;
-          return { path: p, at: atTs, ms: durMs, isCurrent: Boolean(it.isCurrent) };
-        });
-
-        userActivityTotalTime.textContent = `Всего: ${formatStayDuration(totalMs)}`;
-
-        const ul = document.createElement('ul');
-        ul.className = 'views-list';
-        ul.style.maxHeight = 'none';
-        ul.style.borderTop = 'none';
-
-        [...normalized].reverse().forEach(row => {
-          const li = document.createElement('li');
-          const timeStr = row.at ? new Date(row.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
-          const durStr = formatStayDuration(row.ms);
-          const curBadge = row.isCurrent
-            ? ' <span style="color:#28a745; font-weight:700; font-size:11px;">(сейчас)</span>'
-            : '';
-          li.innerHTML = `
-            <div style="min-width:0; flex:1;">
-              <a href="${escapeHtml(row.path)}" target="_blank" style="color:var(--link); font-weight:600; text-decoration:none; word-break:break-all;">${escapeHtml(row.path)}</a>${curBadge}
-              <div style="font-size:11px; color:var(--muted); margin-top:2px;">Время на странице: <b style="color:var(--text);">${escapeHtml(durStr)}</b></div>
-            </div>
-            <span class="views-date" title="${row.at ? formatRuDate(row.at) : ''}">${timeStr}</span>
-          `;
-          ul.appendChild(li);
-        });
-
-        userActivityBody.innerHTML = '';
-        userActivityBody.appendChild(ul);
-      } catch (err) {
-        userActivityBody.innerHTML = `<div style="font-size:13px; color:#d9534f; padding:12px 4px;">Ошибка загрузки: ${escapeHtml(err.message)}</div>`;
+      if (typeof window.__focusPanelActivity === 'function') {
+        window.__focusPanelActivity({ login: targetName, uid: targetUid, presenceId: targetVid });
+      } else {
+        const params = new URLSearchParams();
+        if (targetName) params.set('act_user', targetName);
+        if (targetUid) params.set('act_uid', targetUid);
+        if (targetVid) params.set('act_vid', targetVid);
+        window.location.href = `/panel?${params.toString()}`;
       }
     }
 
@@ -13027,10 +12941,16 @@
         bannedUas: [],
                          logs: [],
         reports: [],
-        logsVisibleCount: 5,
+                logsVisibleCount: 5,
         logsFilter: 'all',
         logsSearchQuery: '',
         logsFullHeight: false,
+        activityVisibleCount: 5,
+        activityFilter: 'all',
+        activitySearchQuery: '',
+        activityTargetUid: '',
+        activityTargetVid: '',
+        activityTargetLogin: '',
         userCollapsedOverride: null
 
       };
@@ -13238,7 +13158,7 @@
               <span id="logsLastSyncText">Обновлено: —</span>
             </div>
           </div>
-          <div id="logsFilterBar" style="display:none; flex-direction:column; gap:8px; margin-bottom:10px;">
+                    <div id="logsFilterBar" style="display:none; flex-direction:column; gap:8px; margin-bottom:10px;">
             <input type="text" id="logsSearchInput" class="users-dir-search" style="margin-bottom:0;" placeholder="Поиск по журналу (логин, IP, ссылка, текст)...">
             <div style="display:flex; gap:6px; flex-wrap:wrap;" id="logsFilterPills">
               <button type="button" class="panel-online-btn is-active-log-filter" data-log-filter="all" style="border-color:var(--text);">Все</button>
@@ -13252,8 +13172,34 @@
           <div id="logsContainer"></div>
         </div>
 
+        <div class="panel-section" id="userActivitySection">
+          <div class="panel-section-head">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <h4 class="panel-section-title"><span class="panel-live-dot" style="margin-right:7px; vertical-align:1px;"></span><span id="activitySectionTitle">Активность пользователей</span></h4>
+              <span id="activitySelectedUserChip" style="display:none; align-items:center; gap:6px; font-size:11.5px; background:var(--bg); border:1px solid var(--border); border-radius:999px; padding:2px 9px; color:var(--text);">
+                <span id="activitySelectedUserLabel"></span>
+                <button type="button" id="clearActivityUserFilterBtn" style="background:none; border:none; color:var(--muted); cursor:pointer; padding:0; font-size:12px;" title="Показать активность всех пользователей">✕</button>
+              </span>
+            </div>
+            <div class="panel-live-time">
+              <span id="activityTotalDurationText">Общее время: —</span>
+            </div>
+          </div>
+          <div id="activityFilterBar" style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
+            <input type="text" id="activitySearchInput" class="users-dir-search" style="margin-bottom:0;" placeholder="Поиск по активности (логин, /страница, IP)...">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;" id="activityFilterPills">
+              <button type="button" class="panel-online-btn" data-act-filter="all" style="border-color:var(--text);">Все</button>
+              <button type="button" class="panel-online-btn" data-act-filter="articles">Статьи</button>
+              <button type="button" class="panel-online-btn" data-act-filter="profiles">Профили и ЛС</button>
+              <button type="button" class="panel-online-btn" data-act-filter="system">Служебные</button>
+            </div>
+          </div>
+          <div id="activityContainer" style="background:var(--bg); border:1px solid var(--border-light); border-radius:10px; padding:12px 14px;"></div>
+        </div>
+
         <div class="panel-section">
           <h4 class="panel-section-title">Функции и защита от спама</h4>
+
                     <div class="panel-dual-row is-first-row">
             <div class="panel-dual-cell">
               <div>
@@ -14504,11 +14450,75 @@
           renderLivePanel();
         });
       }
-      logsFilterPills.forEach(btn => {
+           logsFilterPills.forEach(btn => {
         btn.addEventListener('click', () => {
           liveState.logsFilter = btn.dataset.logFilter || 'all';
           liveState.logsVisibleCount = liveState.logsFilter === 'all' ? 5 : 25;
           logsFilterPills.forEach(b => {
+            b.style.borderColor = (b === btn) ? 'var(--text)' : 'var(--border)';
+          });
+          renderLivePanel();
+        });
+      });
+
+      const userActivitySection = wrap.querySelector('#userActivitySection');
+      const activitySectionTitle = wrap.querySelector('#activitySectionTitle');
+      const activitySelectedUserChip = wrap.querySelector('#activitySelectedUserChip');
+      const activitySelectedUserLabel = wrap.querySelector('#activitySelectedUserLabel');
+      const clearActivityUserFilterBtn = wrap.querySelector('#clearActivityUserFilterBtn');
+      const activityTotalDurationText = wrap.querySelector('#activityTotalDurationText');
+      const activitySearchInput = wrap.querySelector('#activitySearchInput');
+      const activityFilterPills = wrap.querySelectorAll('[data-act-filter]');
+      const activityContainer = wrap.querySelector('#activityContainer');
+
+      const initPanelParams = new URLSearchParams(window.location.search);
+            if (initPanelParams.get('act_user') || initPanelParams.get('act_uid') || initPanelParams.get('act_vid')) {
+        liveState.activityTargetLogin = initPanelParams.get('act_user') || '';
+        liveState.activityTargetUid = initPanelParams.get('act_uid') || '';
+        liveState.activityTargetVid = initPanelParams.get('act_vid') || '';
+        liveState.activityVisibleCount = 25;
+        window.__scrollToActivityOnce = true;
+      }
+
+      window.__focusPanelActivity = (opts = {}) => {
+        liveState.activityTargetLogin = String(opts.login || '').trim();
+        liveState.activityTargetUid = String(opts.uid || '').trim();
+        liveState.activityTargetVid = String(opts.presenceId || '').trim();
+        liveState.activityVisibleCount = 25;
+        if (activitySearchInput) activitySearchInput.value = '';
+        liveState.activitySearchQuery = '';
+        renderLivePanel();
+        if (userActivitySection) {
+          userActivitySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      };
+
+      if (clearActivityUserFilterBtn) {
+        clearActivityUserFilterBtn.addEventListener('click', () => {
+          liveState.activityTargetLogin = '';
+          liveState.activityTargetUid = '';
+          liveState.activityTargetVid = '';
+          liveState.activityVisibleCount = 5;
+          if (window.location.search.includes('act_')) {
+            window.history.replaceState({}, '', '/panel');
+          }
+          renderLivePanel();
+        });
+      }
+
+      if (activitySearchInput) {
+        activitySearchInput.addEventListener('input', () => {
+          liveState.activitySearchQuery = activitySearchInput.value.trim().toLowerCase();
+          liveState.activityVisibleCount = 25;
+          renderLivePanel();
+        });
+      }
+
+      activityFilterPills.forEach(btn => {
+        btn.addEventListener('click', () => {
+          liveState.activityFilter = btn.dataset.actFilter || 'all';
+          liveState.activityVisibleCount = liveState.activityFilter === 'all' ? 5 : 25;
+          activityFilterPills.forEach(b => {
             b.style.borderColor = (b === btn) ? 'var(--text)' : 'var(--border)';
           });
           renderLivePanel();
@@ -16692,7 +16702,6 @@
               });
               actionsDiv.appendChild(showAllBtn);
             }
-
             logsContainer.appendChild(actionsDiv);
           }
 
@@ -16700,7 +16709,199 @@
 
         }
 
+        // 4.8. Активность пользователей (переходы по страницам + время пребывания)
+        if (activityContainer) {
+          const allPageVisits = [];
+          const seenVisitKeys = new Set();
+
+          const pushVisitEntries = (histArr, metaInfo) => {
+            if (!Array.isArray(histArr)) return;
+            histArr.forEach(it => {
+              if (!it || !it.path) return;
+              const atTs = Number(it.at || 0);
+              const pathStr = String(it.path || '/');
+              const uidStr = String(metaInfo.uid || '');
+              const vidStr = String(metaInfo.vid || '');
+              const loginStr = String(metaInfo.login || 'Гость');
+              const dedupKey = `${uidStr || vidStr || loginStr}:${atTs}:${pathStr}`;
+              if (seenVisitKeys.has(dedupKey)) return;
+              seenVisitKeys.add(dedupKey);
+              const durMs = it.isCurrent && atTs > 0
+                ? Math.max(Number(it.ms || 0), now - atTs)
+                : Math.max(1000, Number(it.ms || 0));
+              allPageVisits.push({
+                login: loginStr,
+                uid: uidStr,
+                vid: vidStr,
+                ip: String(metaInfo.ip || ''),
+                path: pathStr,
+                at: atTs,
+                ms: durMs,
+                isCurrent: Boolean(it.isCurrent)
+              });
+            });
+          };
+
+          liveState.presenceDocs.forEach(p => {
+            pushVisitEntries(p.pageHistory, {
+              login: p.user || 'Гость',
+              uid: p.uid || '',
+              vid: p.id || '',
+              ip: p.ip || ''
+            });
+          });
+
+          Object.entries(liveState.userPrivateMap || {}).forEach(([uidKey, privObj]) => {
+            const matchedU = liveState.userDocs.find(u => u.uid === uidKey);
+            pushVisitEntries(privObj.pageHistory, {
+              login: matchedU?.login || uidKey,
+              uid: uidKey,
+              vid: '',
+              ip: privObj.ip || ''
+            });
+          });
+
+          if (activitySelectedUserChip && activitySelectedUserLabel) {
+            const hasTarget = Boolean(liveState.activityTargetLogin || liveState.activityTargetUid || liveState.activityTargetVid);
+            activitySelectedUserChip.style.display = hasTarget ? 'inline-flex' : 'none';
+            if (hasTarget) {
+              activitySelectedUserLabel.textContent = `Фильтр: ${liveState.activityTargetLogin || liveState.activityTargetUid || 'Гость'}`;
+            }
+          }
+
+          const filteredVisits = allPageVisits
+            .filter(v => {
+              if (liveState.activityTargetUid && v.uid !== liveState.activityTargetUid) return false;
+              if (!liveState.activityTargetUid && liveState.activityTargetVid && v.vid !== liveState.activityTargetVid) return false;
+              if (!liveState.activityTargetUid && !liveState.activityTargetVid && liveState.activityTargetLogin) {
+                if (v.login.toLowerCase() !== liveState.activityTargetLogin.toLowerCase()) return false;
+              }
+
+              const pLow = v.path.toLowerCase();
+              if (liveState.activityFilter === 'articles') {
+                const isSys = pLow === '/' || pLow.startsWith('/blog') || pLow.startsWith('/panel') || pLow.startsWith('/settings') || pLow.startsWith('/sms') || pLow.startsWith('/user') || pLow.startsWith('/premium') || pLow.startsWith('/changelog') || pLow.startsWith('/start') || pLow.startsWith('/security') || pLow.startsWith('/rules');
+                if (isSys) return false;
+              } else if (liveState.activityFilter === 'profiles') {
+                if (!pLow.startsWith('/user') && !pLow.startsWith('/sms') && !pLow.startsWith('/settings')) return false;
+              } else if (liveState.activityFilter === 'system') {
+                const isSys = pLow === '/' || pLow.startsWith('/blog') || pLow.startsWith('/panel') || pLow.startsWith('/premium') || pLow.startsWith('/changelog') || pLow.startsWith('/start') || pLow.startsWith('/security') || pLow.startsWith('/rules');
+                if (!isSys) return false;
+              }
+
+              if (liveState.activitySearchQuery) {
+                const hay = `${v.login} ${v.path} ${v.ip}`.toLowerCase();
+                if (!hay.includes(liveState.activitySearchQuery)) return false;
+              }
+              return true;
+            })
+            .sort((a, b) => (b.at || 0) - (a.at || 0));
+
+          const totalFilteredMs = filteredVisits.reduce((acc, item) => acc + (Number(item.ms) || 0), 0);
+          if (activityTotalDurationText) {
+            activityTotalDurationText.textContent = filteredVisits.length > 0
+              ? `Общее время: ${formatStayDuration(totalFilteredMs)}`
+              : 'Общее время: —';
+          }
+
+          if (activitySectionTitle) {
+            activitySectionTitle.textContent = filteredVisits.length > 0
+              ? `Активность пользователей (${filteredVisits.length})`
+              : 'Активность пользователей';
+          }
+
+          if (filteredVisits.length === 0) {
+            activityContainer.innerHTML = `<div style="font-size:13px; color:var(--muted);">${allPageVisits.length === 0 ? 'Переходов пока не зафиксировано.' : 'По выбранному фильтру переходов не найдено.'}</div>`;
+          } else {
+            const effActCount = Math.min(filteredVisits.length, liveState.activityVisibleCount);
+            const visibleVisits = filteredVisits.slice(0, effActCount);
+            const ulAct = document.createElement('ul');
+            ulAct.className = 'logs-list';
+
+            visibleVisits.forEach(v => {
+              const li = document.createElement('li');
+              li.className = 'log-item';
+              li.style.justifyContent = 'flex-start';
+
+              const vTs = Number(v.at) || 0;
+              let prefixTime = '—';
+              if (vTs > 0) {
+                const dObj = new Date(vTs);
+                const tPart = dObj.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                if (vTs >= dayStartTs) {
+                  prefixTime = `[${tPart}]`;
+                } else {
+                  const dPart = dObj.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit' });
+                  prefixTime = `[${dPart} ${tPart}]`;
+                }
+              }
+
+              const loginLow = v.login.toLowerCase();
+              const isBannedActor = loginLow !== ADMIN_LOGIN && loginLow !== 'гость' &&
+                liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === loginLow && isBanStillActive(b));
+              const userHtml = loginLow !== 'гость'
+                ? `<a href="/user/${encodeURIComponent(loginLow)}" target="_blank" class="${isBannedActor ? 'banned-author-tag' : ''}" style="color:inherit; text-decoration:none; font-weight:700;">${escapeHtml(v.login)}</a>`
+                : `<b>${escapeHtml(v.login)}</b>`;
+
+              const durStr = formatStayDuration(v.ms);
+              const curTag = v.isCurrent
+                ? ' <span style="color:#28a745; font-weight:700;">• сейчас на странице</span>'
+                : '';
+
+              li.innerHTML = `<span class="log-msg"><span style="color:var(--subtle); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; margin-right:6px;" title="${formatRuDate(vTs)}">${prefixTime}</span>${userHtml}: <a href="${escapeHtml(v.path)}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">${escapeHtml(v.path)}</a> <span style="color:var(--muted);">(${escapeHtml(durStr)}${curTag})</span></span>`;
+              ulAct.appendChild(li);
+            });
+
+            activityContainer.innerHTML = '';
+            activityContainer.appendChild(ulAct);
+
+            if (filteredVisits.length > 5) {
+              const actActionsDiv = document.createElement('div');
+              actActionsDiv.className = 'logs-actions';
+              actActionsDiv.style.justifyContent = 'flex-start';
+              actActionsDiv.style.flexWrap = 'wrap';
+
+              if (effActCount <= 5) {
+                const pLimit = Math.min(25, filteredVisits.length);
+                const show25Btn = document.createElement('button');
+                show25Btn.type = 'button';
+                show25Btn.className = 'panel-online-btn';
+                show25Btn.textContent = `Показать (${pLimit}) ▾`;
+                show25Btn.addEventListener('click', () => {
+                  liveState.activityVisibleCount = pLimit;
+                  renderLivePanel();
+                });
+                actActionsDiv.appendChild(show25Btn);
+              } else {
+                const collapseBtn = document.createElement('button');
+                collapseBtn.type = 'button';
+                collapseBtn.className = 'panel-online-btn';
+                collapseBtn.textContent = 'Свернуть ▴';
+                collapseBtn.addEventListener('click', () => {
+                  liveState.activityVisibleCount = 5;
+                  renderLivePanel();
+                });
+                actActionsDiv.appendChild(collapseBtn);
+              }
+
+              if (effActCount < filteredVisits.length) {
+                const showAllBtn = document.createElement('button');
+                showAllBtn.type = 'button';
+                showAllBtn.className = 'panel-online-btn';
+                showAllBtn.textContent = `Показать все (${filteredVisits.length}) ▾`;
+                showAllBtn.addEventListener('click', () => {
+                  liveState.activityVisibleCount = filteredVisits.length;
+                  renderLivePanel();
+                });
+                actActionsDiv.appendChild(showAllBtn);
+              }
+
+              activityContainer.appendChild(actActionsDiv);
+            }
+          }
+        }
+
         // 5. Забаненные
+
         const allBans = [
           ...liveState.bannedUsers,
           ...liveState.bannedIps,
@@ -16809,11 +17010,16 @@
         }
                 lastPanelSyncAt = now;
         updatePanelSyncLabel();
-        if (isAllInitialLoaded()) {
+               if (isAllInitialLoaded()) {
           wrap.style.display = 'flex';
           setStatus('');
           hideLoader();
+          if (window.__scrollToActivityOnce) {
+            window.__scrollToActivityOnce = false;
+            userActivitySection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
         }
+
       }
             panelSyncTicker = setInterval(() => {
         if (pathSlug === 'panel') updatePanelSyncLabel();
