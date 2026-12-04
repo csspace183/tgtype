@@ -10670,20 +10670,17 @@
                         if (!sessionStorage.getItem('tgtype_session_auth_at')) {
               sessionStorage.setItem('tgtype_session_auth_at', String(Date.now()));
             }
-                        if (db) {
+                                 if (db) {
               db.collection('users').doc(user.uid).get().then(async uDoc => {
                 let uD = uDoc.exists ? (uDoc.data() || {}) : null;
-                if (!uD && login && !adminFlag) {
+                if ((!uD || !uD.premiumUntil) && login && !adminFlag) {
                   const qSnap = await db.collection('users').where('login', '==', login).limit(1).get().catch(() => null);
                   if (qSnap && !qSnap.empty) {
-                    uD = qSnap.docs[0].data() || {};
-                    await db.collection('users').doc(user.uid).set({ ...uD, uid: user.uid, login }, { merge: true }).catch(() => {});
+                    const byLogin = qSnap.docs[0].data() || {};
+                    uD = { ...(uD || {}), ...byLogin };
                   }
                 }
                 if (uD) {
-                  if (!uD.login && login) {
-                    db.collection('users').doc(user.uid).set({ uid: user.uid, login: login }, { merge: true }).catch(() => {});
-                  }
                   const showAct = uD.showLastActivity !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
                   const isPrem = !adminFlag && Number(uD.premiumUntil || 0) > Date.now();
