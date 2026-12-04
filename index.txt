@@ -3440,16 +3440,15 @@
     <div id="status" class="status"></div>
 
     <div class="footer-bar">
-                      <div class="auth-bar">
+                           <div class="auth-bar">
         <div class="auth-bar-row">
           <button id="authBtn" type="button">Войти</button>
-          <span id="authUserWrap" style="display:none;">(<button id="authProfileBtn" type="button" title="Сменить пароль аккаунта"></button>)</span>
+          <span id="authUserWrap" style="display:none;">(<a href="/settings" id="authProfileBtn" title="Настройки аккаунта"></a>)</span>
         </div>
         <a href="/start" id="faqLink">Все возможности tgtype</a>
         <a href="/security" id="securityLink">Безопасность</a>
         <a href="/rules" id="rulesLink">Правила</a>
       </div>
-
            <div class="footer-right">
         <button id="reportArticleBtn" class="report-article-btn" type="button" title="Пожаловаться / сообщить о проблеме">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
@@ -3564,24 +3563,8 @@
       </div>
     </div>
   </div>
-  <div id="changePassModal" class="modal-bg">
-    <div class="modal-box" style="max-width:330px;">
-      <h3 id="changePassTitle">Смена пароля</h3>
-      <div id="changePassUserHint" style="font-size:12.5px; color:var(--muted); margin-bottom:12px;"></div>
-      <form id="changePassForm">
-        <input type="password" id="curUserPassInput" placeholder="Текущий пароль" autocomplete="current-password">
-        <input type="password" id="newUserPassInput" placeholder="Новый пароль (минимум 6 символов)" autocomplete="new-password">
-        <input type="password" id="confirmUserPassInput" placeholder="Повторите новый пароль" autocomplete="new-password">
-        <div id="changePassErr" style="font-size:12px; color:#d9534f; margin-bottom:8px; min-height:16px;"></div>
-        <div class="modal-btns">
-          <button type="submit" id="submitChangePassBtn" class="btn-primary">Сохранить</button>
-          <button type="button" id="cancelChangePassBtn" class="btn-secondary">Отмена</button>
-        </div>
-      </form>
-    </div>
-  </div>
+      <div id="switchPassModal" class="modal-bg">
 
-    <div id="switchPassModal" class="modal-bg">
     <div class="modal-box" style="max-width:320px;">
       <h3 id="switchPassTitle">Переключение аккаунта</h3>
       <div id="switchPassDesc" style="font-size:12.5px; color:var(--muted); margin-bottom:12px; line-height:1.4;"></div>
@@ -4374,98 +4357,7 @@
     const authBtn = document.getElementById('authBtn');
     const authUserWrap = document.getElementById('authUserWrap');
     const authProfileBtn = document.getElementById('authProfileBtn');
-    const changePassModal = document.getElementById('changePassModal');
-    const changePassUserHint = document.getElementById('changePassUserHint');
-    const changePassForm = document.getElementById('changePassForm');
-    const curUserPassInput = document.getElementById('curUserPassInput');
-    const newUserPassInput = document.getElementById('newUserPassInput');
-    const confirmUserPassInput = document.getElementById('confirmUserPassInput');
-    const changePassErr = document.getElementById('changePassErr');
-    const submitChangePassBtn = document.getElementById('submitChangePassBtn');
-    const cancelChangePassBtn = document.getElementById('cancelChangePassBtn');
 
-    function closeChangePassModal() {
-      if (!changePassModal) return;
-      changePassModal.style.display = 'none';
-      curUserPassInput.value = '';
-      newUserPassInput.value = '';
-      confirmUserPassInput.value = '';
-      changePassErr.textContent = '';
-    }
-
-    if (authProfileBtn) {
-      authProfileBtn.addEventListener('click', () => {
-        if (!currentUser) return;
-        const login = getLoginName(currentUser);
-        changePassUserHint.innerHTML = `Аккаунт: <b>${escapeHtml(login)}</b>`;
-        curUserPassInput.value = '';
-        newUserPassInput.value = '';
-        confirmUserPassInput.value = '';
-        changePassErr.textContent = '';
-        changePassModal.style.display = 'flex';
-        setTimeout(() => curUserPassInput.focus(), 30);
-      });
-    }
-
-    if (cancelChangePassBtn) cancelChangePassBtn.addEventListener('click', closeChangePassModal);
-    if (changePassModal) {
-      changePassModal.addEventListener('click', e => {
-        if (e.target === changePassModal) closeChangePassModal();
-      });
-    }
-
-    if (changePassForm) {
-      changePassForm.addEventListener('submit', async e => {
-        e.preventDefault();
-        if (!currentUser || !auth) return;
-        const curPwd = curUserPassInput.value;
-        const nextPwd = newUserPassInput.value;
-        const confPwd = confirmUserPassInput.value;
-
-        if (!curPwd) {
-          changePassErr.textContent = 'Введите текущий пароль.';
-          return;
-        }
-        if (!nextPwd || nextPwd.length < 6) {
-          changePassErr.textContent = 'Новый пароль: минимум 6 символов.';
-          return;
-        }
-        if (nextPwd !== confPwd) {
-          changePassErr.textContent = 'Новые пароли не совпадают.';
-          return;
-        }
-        if (nextPwd === curPwd) {
-          changePassErr.textContent = 'Новый пароль должен отличаться от текущего.';
-          return;
-        }
-
-        changePassErr.textContent = '';
-        submitChangePassBtn.disabled = true;
-        try {
-          const cred = firebase.auth.EmailAuthProvider.credential(currentUser.email, curPwd);
-          await currentUser.reauthenticateWithCredential(cred);
-          await currentUser.updatePassword(nextPwd);
-
-          const login = getLoginName(currentUser);
-          if (login === ADMIN_LOGIN || login === ALT_ACCOUNT_LOGIN) {
-            await saveSwitchCred(login, nextPwd);
-          }
-          writeSiteLog(`${login}: Изменил пароль аккаунта`);
-          closeChangePassModal();
-          showToast('Пароль успешно изменён');
-        } catch (err) {
-          if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential' || err.code === 'auth/invalid-login-credentials') {
-            changePassErr.textContent = 'Неверный текущий пароль.';
-          } else if (err.code === 'auth/too-many-requests') {
-            changePassErr.textContent = 'Слишком много попыток. Попробуйте позже.';
-          } else {
-            changePassErr.textContent = 'Ошибка смены пароля: ' + err.message;
-          }
-        } finally {
-          submitChangePassBtn.disabled = false;
-        }
-      });
-    }
         const reportArticleBtn = document.getElementById('reportArticleBtn');
 
     const reportModal = document.getElementById('reportModal');
@@ -7225,9 +7117,8 @@
     const hideDropOverlay = () => {
       if (tgDropOverlay) tgDropOverlay.classList.remove('is-visible');
     };
-
     document.addEventListener('dragenter', e => {
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings') return;
       if (hasDraggedFiles(e)) {
         e.preventDefault();
         showDropOverlay();
@@ -7235,7 +7126,7 @@
     }, true);
 
     document.addEventListener('dragover', e => {
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings') return;
       if (hasDraggedFiles(e)) {
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -7251,7 +7142,8 @@
 
     window.addEventListener('drop', e => {
       hideDropOverlay();
-      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel') return;
+      if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings') return;
+
       if (!storyEl.contains(e.target)) {
         const files = Array.from(e.dataTransfer?.files || []);
         if (!files.length) return;
@@ -8855,7 +8747,8 @@
       initCustomVideoPlayers();
       syncAllAudioAutoButtons();
       const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
-      if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog') {
+            if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'changelog') {
+
         try {
           const map = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {};
           if (audioCards.length === 1) {
@@ -9596,10 +9489,10 @@
 
     let db = null;
     let auth = null;
-
-    if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel') {
+    if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings') {
       loadArticle(pathSlug);
     }
+
     function updateViewsBadge() {
       if (isViewMode && currentUser && isAdmin(currentUser)) {
         viewsCountEl.textContent = currentArticleViews;
@@ -10093,7 +9986,6 @@
             updateNewPostAuthorPreview();
             updatePublishState();
           }
-
           if (pathSlug === 'blog') {
             if (!isManualLogout) {
               loadBlogPage();
@@ -10102,9 +9994,14 @@
           } else if (pathSlug === 'panel') {
             loadAdminPanel();
             isManualLogout = false;
+          } else if (pathSlug === 'settings') {
+            if (authProfileBtn) authProfileBtn.classList.add('is-active');
+            loadSettingsPage();
+            isManualLogout = false;
           } else if (isViewMode && currentSlug) {
             trackArticleView(currentSlug);
           }
+
         });
       } else {
         hideLoader();
@@ -10562,8 +10459,133 @@
       const diffDays = Math.floor(diffHours / 24);
       return `${diffDays} дн. назад`;
     }
+    async function loadSettingsPage() {
+      metaInfoEl.style.display = 'none';
+      toolbarRow.style.display = 'none';
+      storyEl.style.display = 'none';
+      actionBtn.style.display = 'none';
+      titleEl.contentEditable = false;
+      editorHeader.classList.remove('is-editing');
+      updateFixedHeader();
+      updateTitleSideLabel();
+
+      document.querySelector('.blog-search')?.remove();
+      document.querySelector('.posts-list')?.remove();
+      document.querySelector('.panel-wrap')?.remove();
+
+      if (!currentUser) {
+        if (isManualLogout) {
+          window.location.href = '/';
+          return;
+        }
+        hideLoader();
+        titleEl.textContent = 'Настройки аккаунта';
+        document.title = 'Настройки аккаунта — tgtype';
+        setStatus('Войдите в аккаунт, чтобы открыть настройки.', 'error');
+        setAuthMode(false);
+        authModal.style.display = 'flex';
+        if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
+        return;
+      }
+
+      const login = getLoginName(currentUser);
+      titleEl.textContent = 'Настройки аккаунта';
+      document.title = 'Настройки аккаунта — tgtype';
+      setStatus('');
+
+      const wrap = document.createElement('div');
+      wrap.className = 'panel-wrap';
+      wrap.innerHTML = `
+        <div class="panel-section">
+          <div class="panel-section-head">
+            <h4 class="panel-section-title">Смена пароля</h4>
+            <span style="font-size:12px; color:var(--muted);">Аккаунт: <b style="color:var(--text);">${escapeHtml(login)}</b></span>
+          </div>
+          <form id="settingsChangePassForm" style="display:flex; flex-direction:column; gap:10px; max-width:360px;">
+            <input type="password" id="settingsCurPassInput" placeholder="Текущий пароль" autocomplete="current-password" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--border); border-radius:8px; font-size:13.5px; outline:none; background:var(--bg); color:var(--text);">
+            <input type="password" id="settingsNewPassInput" placeholder="Новый пароль (минимум 6 символов)" autocomplete="new-password" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--border); border-radius:8px; font-size:13.5px; outline:none; background:var(--bg); color:var(--text);">
+            <input type="password" id="settingsConfirmPassInput" placeholder="Повторите новый пароль" autocomplete="new-password" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--border); border-radius:8px; font-size:13.5px; outline:none; background:var(--bg); color:var(--text);">
+            <div id="settingsPassMsg" style="font-size:12.5px; color:#d9534f; min-height:16px;"></div>
+            <div>
+              <button type="submit" id="settingsSavePassBtn" class="btn-primary" style="padding:9px 18px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer;">Сохранить пароль</button>
+            </div>
+          </form>
+        </div>
+      `;
+      storyEl.after(wrap);
+
+      const form = wrap.querySelector('#settingsChangePassForm');
+      const curInp = wrap.querySelector('#settingsCurPassInput');
+      const newInp = wrap.querySelector('#settingsNewPassInput');
+      const confInp = wrap.querySelector('#settingsConfirmPassInput');
+      const msgEl = wrap.querySelector('#settingsPassMsg');
+      const saveBtn = wrap.querySelector('#settingsSavePassBtn');
+
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!currentUser || !auth) return;
+        const curPwd = curInp.value;
+        const nextPwd = newInp.value;
+        const confPwd = confInp.value;
+
+        msgEl.style.color = '#d9534f';
+        if (!curPwd) {
+          msgEl.textContent = 'Введите текущий пароль.';
+          curInp.focus();
+          return;
+        }
+        if (!nextPwd || nextPwd.length < 6) {
+          msgEl.textContent = 'Новый пароль: минимум 6 символов.';
+          newInp.focus();
+          return;
+        }
+        if (nextPwd !== confPwd) {
+          msgEl.textContent = 'Новые пароли не совпадают.';
+          confInp.focus();
+          return;
+        }
+        if (nextPwd === curPwd) {
+          msgEl.textContent = 'Новый пароль должен отличаться от текущего.';
+          newInp.focus();
+          return;
+        }
+
+        msgEl.textContent = '';
+        saveBtn.disabled = true;
+        try {
+          const cred = firebase.auth.EmailAuthProvider.credential(currentUser.email, curPwd);
+          await currentUser.reauthenticateWithCredential(cred);
+          await currentUser.updatePassword(nextPwd);
+
+          const curLogin = getLoginName(currentUser);
+          if (curLogin === ADMIN_LOGIN || curLogin === ALT_ACCOUNT_LOGIN) {
+            await saveSwitchCred(curLogin, nextPwd);
+          }
+          writeSiteLog(`${curLogin}: Изменил пароль аккаунта`);
+          curInp.value = '';
+          newInp.value = '';
+          confInp.value = '';
+          msgEl.style.color = '#28a745';
+          msgEl.textContent = 'Пароль успешно изменён.';
+          showToast('Пароль успешно изменён');
+        } catch (err) {
+          if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential' || err.code === 'auth/invalid-login-credentials') {
+            msgEl.textContent = 'Неверный текущий пароль.';
+          } else if (err.code === 'auth/too-many-requests') {
+            msgEl.textContent = 'Слишком много попыток. Попробуйте позже.';
+          } else {
+            msgEl.textContent = 'Ошибка смены пароля: ' + err.message;
+          }
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+
+      hideLoader();
+    }
 
     async function loadAdminPanel() {
+
       cleanupAdminPanelListeners();
       metaInfoEl.style.display = 'none';
       toolbarRow.style.display = 'none';
@@ -15476,7 +15498,7 @@
       for (const [pattern, replacement] of softReplacements) {
         slug = slug.replace(pattern, replacement);
       }
-      const reservedSlugs = new Set(['blog', 'panel', 'changelog', 'dev', 'login', 'admin', 'api']);
+      const reservedSlugs = new Set(['blog', 'panel', 'settings', 'changelog', 'dev', 'login', 'admin', 'api']);
 
       if (reservedSlugs.has(slug)) slug = `${slug}-post`;
 
@@ -15920,7 +15942,7 @@ const titleText = titleEl.innerText.trim();
     // Бесшумная автосинхронизация между всеми открытыми вкладками одной статьи
 
     async function syncLatestArticleSilently() {
-      if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || lockedPrivateArticle) return;
+      if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || lockedPrivateArticle) return;
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
       try {
         const snap = await db.collection('articles').doc(currentSlug).get();
