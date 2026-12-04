@@ -1723,25 +1723,41 @@
       gap: 8px;
       padding: 6px 2px 12px;
     }
-    .sms-msg-bubble {
-      max-width: 82%;
-      padding: 8px 12px;
-      border-radius: 10px;
+        .sms-msg-bubble {
+      max-width: 78%;
+      padding: 9px 13px;
+      border-radius: 14px 14px 14px 4px;
       font-size: 13.5px;
       line-height: 1.45;
       word-break: break-word;
       background: var(--bg);
-      border: 1px solid var(--border-light);
+      border: 1px solid var(--border);
+      color: var(--text);
       align-self: flex-start;
     }
     .sms-msg-bubble.is-mine {
       align-self: flex-end;
-      border-color: #28a745;
+      border-radius: 14px 14px 4px 14px;
+      background: #e8f1ff;
+      border-color: #c5dcff;
+      color: #111827;
+    }
+    html.dark .sms-msg-bubble.is-mine {
+      background: #1d324d;
+      border-color: #2a486e;
+      color: #f1f5f9;
     }
     .sms-msg-meta {
       font-size: 10.5px;
       color: var(--subtle);
-      margin-top: 3px;
+      margin-top: 4px;
+      text-align: right;
+    }
+    .sms-msg-bubble.is-mine .sms-msg-meta {
+      color: #5b789c;
+    }
+    html.dark .sms-msg-bubble.is-mine .sms-msg-meta {
+      color: #8ba8cc;
     }
 
         body.is-admin-user .site-ver-badge,
@@ -12876,10 +12892,30 @@
       const sendFormEl = layout.querySelector('#smsSendForm');
       const msgInputEl = layout.querySelector('#smsMsgInput');
       const sendBtnEl = layout.querySelector('#smsSendBtn');
-
       let allMessages = [];
       let activePeerUid = initialTargetUid || '';
       let activePeerLogin = initialTargetLogin || '';
+      const peerRoleCache = new Map();
+
+      function resolvePeerColor(uid, login) {
+        const low = String(login || '').trim().toLowerCase();
+        if (low === ADMIN_LOGIN) return '#ff3b30';
+        const cached = uid ? peerRoleCache.get(uid) : null;
+        if (cached && cached.isAdmin) return '#ff3b30';
+        if (cached && cached.isPrem) return '#58a6ff';
+        if (uid && db && !peerRoleCache.has(uid)) {
+          peerRoleCache.set(uid, { loading: true });
+          db.collection('users').doc(uid).get().then(snap => {
+            const uData = snap.exists ? (snap.data() || {}) : {};
+            const uLow = String(uData.login || low).trim().toLowerCase();
+            const isAdm = uLow === ADMIN_LOGIN;
+            const isPrm = !isAdm && Number(uData.premiumUntil || 0) > Date.now();
+            peerRoleCache.set(uid, { isAdmin: isAdm, isPrem: isPrm, login: uData.login || login });
+            renderChatAndThreads();
+          }).catch(() => {});
+        }
+        return '';
+      }
 
       function renderChatAndThreads() {
         const peersMap = new Map();
@@ -12912,8 +12948,10 @@
           peers.forEach(p => {
             const item = document.createElement('div');
             item.className = 'sms-thread-item' + (p.uid === activePeerUid ? ' is-active' : '');
+            const peerColor = resolvePeerColor(p.uid, p.login);
+            const nameStyle = peerColor ? `color:${peerColor}; font-weight:700;` : 'font-weight:600;';
             item.innerHTML = `
-              <span style="font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}</span>
+              <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}</span>
               ${p.unread > 0 ? '<span class="sms-unread-dot" title="Новое сообщение"></span>' : ''}
             `;
             item.addEventListener('click', () => {
@@ -12933,7 +12971,9 @@
         }
         const resolvedPeer = peersMap.get(activePeerUid);
         if (resolvedPeer && resolvedPeer.login) activePeerLogin = resolvedPeer.login;
-        chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:var(--link); text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>`;
+        const headerColor = resolvePeerColor(activePeerUid, activePeerLogin) || 'var(--link)';
+        chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:${headerColor}; text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>`;
+
         sendFormEl.style.display = isAdminInspectMode ? 'none' : 'flex';
 
         const dialogMsgs = allMessages
