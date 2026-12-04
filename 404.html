@@ -4784,7 +4784,9 @@
         await saveSwitchCred(targetLogin, password, prevAdminUid);
       }
       try {
-        await auth.signInWithEmailAndPassword(`${targetLogin}@tgtype.local`, password);
+                await auth.signInWithEmailAndPassword(`${targetLogin}@tgtype.local`, password);
+        sessionStorage.removeItem('tgtype_page_hist_v1');
+        sessionStorage.removeItem('tgtype_page_cur_v1');
         if (!prevAdminUid) {
           await saveSwitchCred(targetLogin, password);
         }
@@ -16777,9 +16779,9 @@
         if (activityContainer) {
           const allPageVisits = [];
           const seenVisitKeys = new Set();
-
           const pushVisitEntries = (histArr, metaInfo) => {
             if (!Array.isArray(histArr)) return;
+            const parentOnline = Boolean(metaInfo.isOnline);
             histArr.forEach(it => {
               if (!it || !it.path) return;
               const atTs = Number(it.at || 0);
@@ -16787,10 +16789,11 @@
               const uidStr = String(metaInfo.uid || '');
               const vidStr = String(metaInfo.vid || '');
               const loginStr = String(metaInfo.login || 'Гость');
-              const dedupKey = `${uidStr || vidStr || loginStr}:${atTs}:${pathStr}`;
+              const dedupKey = `${atTs}:${pathStr}`;
               if (seenVisitKeys.has(dedupKey)) return;
               seenVisitKeys.add(dedupKey);
-              const durMs = it.isCurrent && atTs > 0
+              const stillHere = Boolean(it.isCurrent && parentOnline);
+              const durMs = stillHere && atTs > 0
                 ? Math.max(Number(it.ms || 0), now - atTs)
                 : Math.max(1000, Number(it.ms || 0));
               allPageVisits.push({
@@ -16801,27 +16804,31 @@
                 path: pathStr,
                 at: atTs,
                 ms: durMs,
-                isCurrent: Boolean(it.isCurrent)
+                isCurrent: stillHere
               });
             });
           };
 
           liveState.presenceDocs.forEach(p => {
+            const pOnline = Boolean(!p.isOffline && p.lastSeen && (now - Number(p.lastSeen)) <= 65 * 1000);
             pushVisitEntries(p.pageHistory, {
               login: p.user || 'Гость',
               uid: p.uid || '',
               vid: p.id || '',
-              ip: p.ip || ''
+              ip: p.ip || '',
+              isOnline: pOnline
             });
           });
 
           Object.entries(liveState.userPrivateMap || {}).forEach(([uidKey, privObj]) => {
             const matchedU = liveState.userDocs.find(u => u.uid === uidKey);
+            const pOnline = Boolean(privObj.lastSeenAt && (now - Number(privObj.lastSeenAt)) <= 65 * 1000);
             pushVisitEntries(privObj.pageHistory, {
               login: matchedU?.login || uidKey,
               uid: uidKey,
               vid: '',
-              ip: privObj.ip || ''
+              ip: privObj.ip || '',
+              isOnline: pOnline
             });
           });
 
