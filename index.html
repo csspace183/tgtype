@@ -10674,8 +10674,9 @@
             }
                                  if (db) {
               db.collection('users').doc(user.uid).get().then(async uDoc => {
-                               let uD = uDoc.exists ? (uDoc.data() || {}) : null;
-                let maxPremUntil = Number(uD?.premiumUntil || 0);
+                                              let uD = uDoc.exists ? (uDoc.data() || {}) : null;
+                const cachedUidPrem = Number(localStorage.getItem('tgtype_prem_until_' + user.uid) || 0);
+                let maxPremUntil = Math.max(Number(uD?.premiumUntil || 0), cachedUidPrem > Date.now() ? cachedUidPrem : 0);
                 if (!maxPremUntil && login && !adminFlag) {
                   const qSnap = await db.collection('users').where('login', '==', login).limit(1).get().catch(() => null);
                   if (qSnap && !qSnap.empty) {
@@ -10683,6 +10684,11 @@
                     maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
                     if (!uD) uD = dt;
                   }
+                }
+                if (maxPremUntil > Date.now()) {
+                  localStorage.setItem('tgtype_prem_until_' + user.uid, String(maxPremUntil));
+                } else {
+                  localStorage.removeItem('tgtype_prem_until_' + user.uid);
                 }
                 if (uD || maxPremUntil > 0) {
                   const showAct = (uD?.showLastActivity) !== false;
@@ -11861,17 +11867,26 @@
         try {
           let uData = null;
           const uSnap = await db.collection('users').doc(currentUser.uid).get();
-                    if (uSnap.exists) {
+                             const cachedPremForUid = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
+          if (cachedPremForUid > Date.now()) {
+            premUntil = Math.max(premUntil, cachedPremForUid);
+          }
+          if (uSnap.exists) {
             uData = uSnap.data() || {};
             premUntil = Math.max(premUntil, Number(uData.premiumUntil || 0));
           }
           const curLogin = getLoginName(currentUser);
           if (curLogin && !premUntil) {
-            const qSnap = await db.collection('users').where('login', '==', curLogin).limit(1).get();
-            if (!qSnap.empty) {
+            const qSnap = await db.collection('users').where('login', '==', curLogin).limit(1).get().catch(() => null);
+            if (qSnap && !qSnap.empty) {
               const dt = qSnap.docs[0].data() || {};
               premUntil = Math.max(premUntil, Number(dt.premiumUntil || 0));
             }
+          }
+          if (premUntil > Date.now()) {
+            localStorage.setItem('tgtype_prem_until_' + currentUser.uid, String(premUntil));
+          } else {
+            localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
           }
 
         } catch (e) {}
