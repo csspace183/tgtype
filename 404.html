@@ -1485,8 +1485,17 @@
       color: var(--muted);
       margin-top: 2px;
     }
-
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
     .settings-tabs-bar {
+
       display: flex;
       gap: 8px;
       margin-bottom: 14px;
@@ -11998,11 +12007,15 @@
                 <div style="font-size:13.5px; font-weight:700; color:var(--text);" id="premFoundLoginLabel">—</div>
                 <div style="font-size:12px; color:var(--muted); margin-top:2px;" id="premFoundStatusLabel">Статус: Пользователь</div>
               </div>
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <input type="number" id="premDaysInput" min="1" max="3650" value="30" placeholder="Дней" style="width:74px; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; font-weight:700; text-align:center; outline:none;">
+                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted);">
+                  <span>дней:</span>
+                  <input type="number" id="premDaysInput" min="1" max="3650" value="30" placeholder="30" style="width:62px; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; font-weight:700; text-align:center; outline:none;">
+                </label>
                 <button type="button" id="premGrantBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px; border-color:#2f80ed; color:#2f80ed;">Выдать премиум</button>
                 <button type="button" id="premRevokeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#d9534f; color:#d9534f;">Забрать</button>
               </div>
+
             </div>
           </div>
           <div id="premStatusMsg" style="font-size:12px; color:var(--muted); min-height:16px; margin-bottom:8px;"></div>
@@ -14240,14 +14253,44 @@
               const pUid = pu.uid || '';
               const untilTs = Number(pu.premiumUntil || 0);
               const daysLeft = Math.max(1, Math.ceil((untilTs - now) / 86400000));
-              const tr = document.createElement('tr');
+                            const tr = document.createElement('tr');
               tr.innerHTML = `
                 <td><a href="/user?u=${encodeURIComponent(pUid)}&login=${encodeURIComponent(pLogin)}" target="_blank" style="color:#2f80ed; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a></td>
                 <td>${formatRuDate(untilTs)}</td>
                 <td>${daysLeft} дн.</td>
-                <td><button type="button" class="online-ban-btn revoke-prem-row-btn">Забрать</button></td>
+                <td>
+                  <div style="display:inline-flex; align-items:center; gap:6px;">
+                    <button type="button" class="panel-online-btn extend-prem-row-btn" style="border-color:#2f80ed; color:#2f80ed;">Продлить</button>
+                    <button type="button" class="online-ban-btn revoke-prem-row-btn">Забрать</button>
+                  </div>
+                </td>
               `;
+              tr.querySelector('.extend-prem-row-btn').addEventListener('click', async e => {
+                const rawDays = prompt(`На сколько дней продлить Премиум для ${pLogin}?`, '30');
+                if (rawDays === null) return;
+                const addDays = parseInt(rawDays.trim(), 10);
+                if (isNaN(addDays) || addDays < 1 || addDays > 3650) {
+                  showToast('Укажите число дней от 1 до 3650', true);
+                  return;
+                }
+                const btn = e.target;
+                btn.disabled = true;
+                try {
+                  const baseTs = Math.max(Date.now(), untilTs);
+                  const newUntil = baseTs + addDays * 86400000;
+                  await db.collection('users').doc(pUid).set({ premiumUntil: newUntil }, { merge: true });
+                  const adminActor = getLoginName(currentUser);
+                  writeSiteLog(adminActor
+                    ? `${adminActor}: Продлён Премиум пользователю ${pLogin} на ${addDays} дн.`
+                    : `Продлён Премиум пользователю ${pLogin} на ${addDays} дн.`);
+                  showToast(`Премиум продлён (+${addDays} дн.)`);
+                } catch (err) {
+                  btn.disabled = false;
+                  alert('Ошибка: ' + err.message);
+                }
+              });
               tr.querySelector('.revoke-prem-row-btn').addEventListener('click', async e => {
+
                 const btn = e.target;
                 btn.disabled = true;
                 try {
