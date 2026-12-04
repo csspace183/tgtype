@@ -10949,9 +10949,9 @@
             });
           }
         }
-
-        const isSelf = Boolean(currentUser && resolvedUid && currentUser.uid === resolvedUid);
-        const isLordmanViewer = Boolean(currentUser && isAdmin(currentUser));
+        const isGuestPreview = params.get('view') === 'guest';
+        const isSelf = !isGuestPreview && Boolean(currentUser && resolvedUid && currentUser.uid === resolvedUid);
+        const isLordmanViewer = !isGuestPreview && Boolean(currentUser && isAdmin(currentUser));
         if (isSelf) isOnlineNow = true;
 
         // Определение роли: Админ / Премиум / Пользователь
@@ -11181,10 +11181,20 @@
           <div class="settings-profile-reg">Дата регистрации: ${createdAtTs ? formatRuDate(createdAtTs) : '—'}</div>
         </div>
 
-        <div class="panel-section">
+               <div class="panel-section">
           <h4 class="panel-section-title">Личные настройки</h4>
           <ul class="panel-toggle-list">
-                        <li class="panel-toggle-item">
+            <li class="panel-toggle-item">
+              <div>
+                <div class="panel-toggle-title">Разрешить писать мне сообщения</div>
+                <div class="panel-toggle-desc">Другие пользователи смогут отправить вам личное сообщение со страницы вашей статьи</div>
+              </div>
+              <label class="tg-switch">
+                <input type="checkbox" id="settingsAllowDmToggle" ${allowDmInitial ? 'checked' : ''}>
+                <span class="tg-switch-slider"></span>
+              </label>
+            </li>
+            <li class="panel-toggle-item">
               <div>
                 <div class="panel-toggle-title">Показывать последнюю активность</div>
                 <div class="panel-toggle-desc">Отображает статус «Онлайн» или время последнего визита в вашем профиле</div>
@@ -11204,8 +11214,16 @@
                 <span class="tg-switch-slider"></span>
               </label>
             </li>
+            <li class="panel-toggle-item">
+              <div>
+                <div class="panel-toggle-title">Публичный вид профиля</div>
+                <div class="panel-toggle-desc">Открывает вашу страницу так, как её видят другие пользователи сайта</div>
+              </div>
+              <a href="/user/${encodeURIComponent(login.toLowerCase())}?view=guest" target="_blank" class="panel-online-btn" style="padding:6px 12px; font-size:12px; text-decoration:none; flex-shrink:0;">Посмотреть</a>
+            </li>
           </ul>
         </div>
+
 
         <div class="panel-section">
           <div class="panel-section-head">
@@ -11222,14 +11240,13 @@
             </div>
           </form>
         </div>
-
         <div class="panel-section">
           <div class="panel-section-head" id="settingsSessionsHead" style="cursor:pointer; user-select:none; margin-bottom:0;">
             <h4 class="panel-section-title">Активные и неактивные сессии (${userSessionsList.length})</h4>
             <button type="button" id="toggleSettingsSessionsBtn" class="panel-online-btn">Развернуть ▾</button>
           </div>
           <div class="online-table-wrap" id="settingsSessionsTableWrap" style="display:none; margin-top:12px;">
-                        <table class="online-table">
+            <table class="online-table">
               <thead>
                 <tr>
                   <th>Статус</th>
@@ -11240,11 +11257,30 @@
               </thead>
               <tbody id="settingsSessionsBody"></tbody>
             </table>
-
           </div>
+        </div>
+
+        <div class="panel-section">
+          <h4 class="panel-section-title">Перенос аккаунта</h4>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div style="font-size:12.5px; color:var(--muted); line-height:1.4; flex:1; min-width:220px;">
+              Выгружает резервную копию всех ваших публикаций в JSON-файл и позволяет загрузить их обратно в этот или новый аккаунт.
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0; flex-wrap:wrap;">
+              <button type="button" id="userExportBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Скачать бэкап (JSON)</button>
+              <button type="button" id="userImportBackupBtn" class="panel-online-btn" style="padding:7px 14px; font-size:12px;">Загрузить бэкап</button>
+              <input type="file" id="userImportBackupInput" accept=".json,application/json" style="display:none;">
+            </div>
+          </div>
+          <div id="userBackupStatusMsg" style="display:none; font-size:12px; color:var(--muted); margin-top:8px;"></div>
+        </div>
+
+        <div style="display:flex; justify-content:center; padding-top:4px;">
+          <button type="button" id="settingsDeleteAccountBtn" class="btn-danger" style="padding:9px 20px; border-radius:10px; font-size:13px; font-weight:600; cursor:pointer;">Удалить профиль и все публикации</button>
         </div>
       `;
       storyEl.after(wrap);
+
 
       const sessionsHead = wrap.querySelector('#settingsSessionsHead');
       const toggleSessionsBtn = wrap.querySelector('#toggleSettingsSessionsBtn');
@@ -11256,10 +11292,10 @@
         toggleSessionsBtn.textContent = sessionsExpanded ? 'Свернуть ▴' : 'Развернуть ▾';
       };
       sessionsHead.addEventListener('click', toggleSessionsCollapse);
-
       // 1. Переключатель личных сообщений
       const allowDmToggle = wrap.querySelector('#settingsAllowDmToggle');
-      allowDmToggle.addEventListener('change', async () => {
+      if (allowDmToggle) allowDmToggle.addEventListener('change', async () => {
+
         const nextVal = allowDmToggle.checked;
         allowDmToggle.disabled = true;
         try {
@@ -11431,13 +11467,279 @@
           } else {
             msgEl.textContent = 'Ошибка смены пароля: ' + err.message;
           }
-        } finally {
+                } finally {
           saveBtn.disabled = false;
         }
       });
 
+      // 5. Перенос аккаунта: скачивание и загрузка бэкапа всех своих статей
+      const userExportBtn = wrap.querySelector('#userExportBackupBtn');
+      const userImportBtn = wrap.querySelector('#userImportBackupBtn');
+      const userImportInput = wrap.querySelector('#userImportBackupInput');
+      const userBackupMsg = wrap.querySelector('#userBackupStatusMsg');
+
+      if (userExportBtn) {
+        userExportBtn.addEventListener('click', async () => {
+          if (!db || !currentUser) return;
+          userExportBtn.disabled = true;
+          userImportBtn.disabled = true;
+          userBackupMsg.style.display = 'block';
+          userBackupMsg.style.color = 'var(--muted)';
+          userBackupMsg.textContent = 'Сбор ваших публикаций...';
+          try {
+            const mySnap = await db.collection('articles').where('ownerUid', '==', currentUser.uid).get();
+            const myArticlesBackup = {};
+            await Promise.all(mySnap.docs.map(async doc => {
+              const rawData = doc.data() || {};
+              const fullStory = await hydrateChunkedStory(doc.id, rawData);
+              myArticlesBackup[doc.id] = {
+                title: rawData.title || doc.id,
+                story: fullStory,
+                isPrivate: Boolean(rawData.isPrivate),
+                createdAt: Number(rawData.createdAt || rawData.updatedAt || Date.now()),
+                updatedAt: Number(rawData.updatedAt || Date.now())
+              };
+            }));
+
+            const count = Object.keys(myArticlesBackup).length;
+            const payload = {
+              app: 'tgtype_user_articles',
+              ownerLogin: login,
+              exportedAt: Date.now(),
+              exportedDate: formatRuDate(Date.now()),
+              articlesCount: count,
+              articles: myArticlesBackup
+            };
+
+            const jsonStr = JSON.stringify(payload, null, 2);
+            const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+            const sizeLabel = blob.size >= 1024 * 1024
+              ? `${(blob.size / (1024 * 1024)).toFixed(1)} МБ`
+              : `${Math.max(1, Math.round(blob.size / 1024))} КБ`;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const dateTag = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `tgtype-backup-${login}-${dateTag}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+
+            writeSiteLog(`${login}: Скачал бэкап своих статей (${count} шт., ${sizeLabel})`);
+            userBackupMsg.style.color = '#28a745';
+            userBackupMsg.textContent = `Готово (${sizeLabel}): выгружено статей — ${count}.`;
+            showToast(`Бэкап скачан (${count} статей)`);
+          } catch (err) {
+            userBackupMsg.style.color = '#d9534f';
+            userBackupMsg.textContent = 'Ошибка выгрузки бэкапа: ' + err.message;
+          } finally {
+            userExportBtn.disabled = false;
+            userImportBtn.disabled = false;
+          }
+        });
+      }
+
+      if (userImportBtn && userImportInput) {
+        userImportBtn.addEventListener('click', () => {
+          if (!db || !currentUser) return;
+          userImportInput.value = '';
+          userImportInput.click();
+        });
+
+        userImportInput.addEventListener('change', async e => {
+          const file = e.target.files && e.target.files[0];
+          if (!file || !currentUser) return;
+          try {
+            const rawText = await file.text();
+            const parsed = JSON.parse(rawText);
+            const isValidFormat = parsed && (parsed.app === 'tgtype_user_articles' || parsed.app === 'tgtype') && typeof parsed.articles === 'object';
+            if (!isValidFormat) {
+              userBackupMsg.style.display = 'block';
+              userBackupMsg.style.color = '#d9534f';
+              userBackupMsg.textContent = 'Неверный формат файла: выберите JSON-бэкап статей tgtype.';
+              return;
+            }
+
+            const entries = Object.entries(parsed.articles || {});
+            if (entries.length === 0) {
+              userBackupMsg.style.display = 'block';
+              userBackupMsg.style.color = 'var(--muted)';
+              userBackupMsg.textContent = 'В выбранном файле нет публикаций.';
+              return;
+            }
+
+            const ok = await openSiteConfirmModal(
+              'Загрузить бэкап статей',
+              `Загрузить <b>${entries.length}</b> публикаций из файла от <b>${escapeHtml(parsed.exportedDate || '—')}</b> в ваш аккаунт <b>${escapeHtml(login)}</b>?`,
+              'Загрузить'
+            );
+            if (!ok) return;
+
+            userExportBtn.disabled = true;
+            userImportBtn.disabled = true;
+            userBackupMsg.style.display = 'block';
+            userBackupMsg.style.color = 'var(--muted)';
+            userBackupMsg.textContent = 'Восстановление публикаций...';
+
+            const netInfo = await getClientNetworkInfo();
+            const enc = new TextEncoder();
+            let restoredCount = 0;
+            let skippedCount = 0;
+
+            for (let i = 0; i < entries.length; i++) {
+              const [rawSlug, art] = entries[i];
+              if (!art || typeof art !== 'object') continue;
+              userBackupMsg.textContent = `Загрузка статей: ${i + 1} из ${entries.length}...`;
+
+              const tmpDiv = document.createElement('div');
+              tmpDiv.innerHTML = art.title || rawSlug || 'Без названия';
+              const cleanTitle = tmpDiv.innerText.trim() || 'Без названия';
+              const fullStoryStr = sanitizePastedHtml(String(art.story || ''));
+
+              if (articleLimitEnabled && !isAdmin(currentUser)) {
+                const sz = enc.encode(String(art.title || '') + fullStoryStr).length;
+                if (sz > maxArticleSizeKb * 1024) {
+                  skippedCount++;
+                  continue;
+                }
+              }
+
+              let targetSlug = slugify(rawSlug || cleanTitle);
+              const existingDoc = await db.collection('articles').doc(targetSlug).get().catch(() => null);
+              if (existingDoc && existingDoc.exists) {
+                const exData = existingDoc.data() || {};
+                if (exData.ownerUid === currentUser.uid) {
+                  skippedCount++;
+                  continue;
+                }
+                let suffix = 1;
+                const baseS = targetSlug;
+                while ((await db.collection('articles').doc(targetSlug).get()).exists) {
+                  targetSlug = `${baseS}-${suffix++}`;
+                }
+              }
+
+              const nowTs = Date.now();
+              const createdTs = Number(art.createdAt || nowTs);
+              const updatedTs = Number(art.updatedAt || nowTs);
+              const storyChunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
+              const isChunked = storyChunks.length > 1;
+
+              const articleDoc = {
+                title: sanitizePastedHtml(String(art.title || cleanTitle)),
+                story: isChunked ? '' : fullStoryStr,
+                chunksCount: isChunked ? storyChunks.length : 0,
+                ownerUid: currentUser.uid,
+                ownerLogin: login,
+                isPrivate: Boolean(art.isPrivate),
+                createdAt: createdTs,
+                updatedAt: updatedTs,
+                views: 0,
+                ip: netInfo.ip || '',
+                countryCode: netInfo.countryCode || '',
+                userAgent: navigator.userAgent || ''
+              };
+
+              const artRef = db.collection('articles').doc(targetSlug);
+              await artRef.set(articleDoc);
+              if (isChunked) {
+                for (let c = 0; c < storyChunks.length; c++) {
+                  await artRef.collection('chunks').doc(String(c)).set({ idx: c, part: storyChunks[c] });
+                }
+              }
+
+              const approxBytes = enc.encode(articleDoc.title + fullStoryStr).length + 256;
+              const imgCnt = (fullStoryStr.match(/<img\b/gi) || []).length;
+              await db.collection('articles_meta').doc(targetSlug).set({
+                title: articleDoc.title,
+                ownerUid: currentUser.uid,
+                ownerLogin: login,
+                createdAt: createdTs,
+                updatedAt: updatedTs,
+                isPrivate: Boolean(art.isPrivate),
+                views: 0,
+                ip: netInfo.ip || '',
+                countryCode: netInfo.countryCode || '',
+                userAgent: navigator.userAgent || '',
+                bytesSize: approxBytes,
+                imgCount: imgCnt
+              }, { merge: true }).catch(() => {});
+
+              restoredCount++;
+            }
+
+            writeSiteLog(`${login}: Загрузил бэкап статей (добавлено: ${restoredCount}, пропущено: ${skippedCount})`);
+            userBackupMsg.style.color = '#28a745';
+            userBackupMsg.textContent = skippedCount > 0
+              ? `Готово! Добавлено статей: ${restoredCount} (пропущено уже существующих: ${skippedCount}).`
+              : `Готово! Загружено статей: ${restoredCount}.`;
+            showToast(restoredCount > 0 ? `Загружено статей: ${restoredCount}` : 'Новых статей не добавлено');
+          } catch (err) {
+            userBackupMsg.style.color = '#d9534f';
+            userBackupMsg.textContent = 'Ошибка загрузки бэкапа: ' + err.message;
+          } finally {
+            userExportBtn.disabled = false;
+            userImportBtn.disabled = false;
+          }
+        });
+      }
+
+      // 6. Удаление собственного профиля и всех публикаций
+      const delAccBtn = wrap.querySelector('#settingsDeleteAccountBtn');
+      if (delAccBtn) {
+        delAccBtn.addEventListener('click', async () => {
+        delAccBtn.addEventListener('click', async () => {
+          if (!db || !auth || !currentUser) return;
+          if (isAdmin(currentUser)) {
+            showToast('Главного администратора удалить невозможно', true);
+            writeSiteLog(`${login}: Попытка удалить главный аккаунт администратора`);
+            return;
+          }
+          const uidToDelete = currentUser.uid;
+          const loginToDelete = login;
+          const deleted = await openSiteConfirmModal(
+            'Удалить профиль',
+            `Точно удалить ваш аккаунт <b>${escapeHtml(loginToDelete)}</b> и <b>все ваши публикации</b>? Восстановить профиль будет невозможно.`,
+            'Удалить навсегда',
+            {
+              countdown: 3,
+              onConfirm: async () => {
+                const userArtsSnap = await db.collection('articles').where('ownerUid', '==', uidToDelete).get();
+                await Promise.all(userArtsSnap.docs.map(d => deleteArticleWithChunks(d.id).catch(() => {})));
+                await db.collection('users').doc(uidToDelete).delete();
+                await db.collection('user_private').doc(uidToDelete).delete().catch(() => {});
+                await db.collection('banned_users').doc(uidToDelete).delete().catch(() => {});
+                const vid = localStorage.getItem('tgtype_vid') || '';
+                if (vid) {
+                  await db.collection('presence').doc(vid).set({
+                    user: 'Гость',
+                    uid: '',
+                    lastKnownAccount: '',
+                    lastBannedAccount: ''
+                  }, { merge: true }).catch(() => {});
+                }
+                localStorage.removeItem('tgtype_last_known_acc');
+                localStorage.removeItem('tgtype_last_banned_acc');
+                await writeSiteLog(`${loginToDelete}: Удалил свой аккаунт и все публикации (${userArtsSnap.size} шт.)`);
+                isManualLogout = true;
+                try {
+                  await currentUser.delete();
+                } catch (e) {
+                  await auth.signOut().catch(() => {});
+                }
+              }
+            }
+          );
+          if (deleted) {
+            window.location.href = '/';
+          }
+        });
+      }
+
       hideLoader();
     }
+
 
     async function loadSmsPage() {
       metaInfoEl.style.display = 'none';
