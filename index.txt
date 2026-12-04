@@ -10942,13 +10942,16 @@
                   <div class="social-stat-lbl">Опубликовано статей</div>
                 </div>
               </div>
-              ${canSendSms ? `
-                <div style="margin-top:16px;">
+                            <div style="margin-top:16px; display:flex; flex-direction:column; align-items:center; gap:8px;">
+                ${canSendSms ? `
                   <button type="button" id="userProfileSendSmsBtn" class="btn-primary" style="padding:9px 22px; border-radius:20px; font-size:13px; font-weight:600; cursor:pointer;">Отправить сообщение</button>
-                </div>
-              ` : (!isSelf && !allowDm ? `
-                <div style="margin-top:12px; font-size:12px; color:var(--muted);">Пользователь запретил отправлять ему сообщения.</div>
-              ` : '')}
+                ` : (!isSelf && !allowDm ? `
+                  <div style="font-size:12px; color:var(--muted);">Пользователь запретил отправлять ему сообщения.</div>
+                ` : '')}
+                ${(!isSelf && resolvedUid) ? `
+                  <button type="button" id="userProfileBlockBtn" class="btn-danger" style="padding:7px 18px; border-radius:20px; font-size:12.5px; font-weight:600; cursor:pointer;">Заблокировать</button>
+                ` : ''}
+              </div>
             </div>
           </div>
         `;
@@ -10966,6 +10969,62 @@
             window.location.href = `/sms?to=${encodeURIComponent(resolvedUid)}&login=${encodeURIComponent(displayLogin)}`;
           });
         }
+
+        const blockBtn = wrap.querySelector('#userProfileBlockBtn');
+        if (blockBtn) {
+          let myBlockedUids = [];
+          if (currentUser) {
+            try {
+              const mySnap = await db.collection('users').doc(currentUser.uid).get();
+              if (mySnap.exists && Array.isArray(mySnap.data()?.blockedUsers)) {
+                myBlockedUids = [...mySnap.data().blockedUsers];
+              }
+            } catch (e) {}
+          }
+          let isBlockedByMe = myBlockedUids.includes(resolvedUid);
+          const syncBlockBtnUI = () => {
+            blockBtn.textContent = isBlockedByMe ? 'Разблокировать' : 'Заблокировать';
+            blockBtn.style.background = isBlockedByMe ? 'var(--bg)' : '#d9534f';
+            blockBtn.style.color = isBlockedByMe ? 'var(--text)' : '#ffffff';
+            blockBtn.style.borderColor = isBlockedByMe ? 'var(--border)' : '#d9534f';
+          };
+          syncBlockBtnUI();
+
+          blockBtn.addEventListener('click', async () => {
+            if (!currentUser) {
+              setAuthMode(false);
+              authModal.style.display = 'flex';
+              loginInput.focus();
+              return;
+            }
+            const actorLogin = getLoginName(currentUser);
+            if (isTargetAdmin) {
+              showToast('Администратора невозможно заблокировать', true);
+              writeSiteLog(`${actorLogin}: Пытался заблокировать администратора ${ADMIN_LOGIN}`);
+              return;
+            }
+            blockBtn.disabled = true;
+            try {
+              if (isBlockedByMe) {
+                myBlockedUids = myBlockedUids.filter(id => id !== resolvedUid);
+              } else if (!myBlockedUids.includes(resolvedUid)) {
+                myBlockedUids.push(resolvedUid);
+              }
+              await db.collection('users').doc(currentUser.uid).set({
+                blockedUsers: myBlockedUids
+              }, { merge: true });
+              isBlockedByMe = !isBlockedByMe;
+              syncBlockBtnUI();
+              writeSiteLog(`${actorLogin}: ${isBlockedByMe ? 'Заблокировал' : 'Разблокировал'} пользователя ${displayLogin}`);
+              showToast(isBlockedByMe ? `Пользователь ${displayLogin} заблокирован` : `Пользователь ${displayLogin} разблокирован`, isBlockedByMe);
+            } catch (err) {
+              alert('Ошибка: ' + err.message);
+            } finally {
+              blockBtn.disabled = false;
+            }
+          });
+        }
+
       } catch (err) {
         setStatus('Ошибка загрузки профиля: ' + err.message, 'error');
       } finally {
@@ -11482,14 +11541,21 @@
         if (!txt || !activePeerUid) return;
         sendBtnEl.disabled = true;
         try {
-          if (!isAdmin(currentUser)) {
+                    if (!isAdmin(currentUser)) {
             const targetSnap = await db.collection('users').doc(activePeerUid).get();
-            if (targetSnap.exists && targetSnap.data()?.allowDirectMessages === false) {
+            const targetData = targetSnap.exists ? (targetSnap.data() || {}) : {};
+            if (targetData.allowDirectMessages === false) {
               showToast('Пользователь запретил отправлять ему сообщения', true);
               sendBtnEl.disabled = false;
               return;
             }
+            if (Array.isArray(targetData.blockedUsers) && targetData.blockedUsers.includes(myUid)) {
+              showToast('Этот пользователь заблокировал вас', true);
+              sendBtnEl.disabled = false;
+              return;
+            }
           }
+
           await db.collection('messages').add({
             fromUid: myUid,
             fromLogin: myLogin,
