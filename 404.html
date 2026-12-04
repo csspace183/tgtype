@@ -12088,17 +12088,36 @@
           }
         });
       }
-
       if (importSiteBackupBtn && importSiteBackupInput) {
+        const releaseRestoreGuard = () => {
+          window.__isRestoringBackup = false;
+          if (typeof pendingReloadAfterSave !== 'undefined' && pendingReloadAfterSave) {
+            setTimeout(() => window.location.reload(), 1200);
+          }
+        };
+
         importSiteBackupBtn.addEventListener('click', () => {
           if (!db || !currentUser || !isAdmin(currentUser)) return;
+          window.__isRestoringBackup = true;
+          const onFocusBack = () => {
+            setTimeout(() => {
+              if (!importSiteBackupInput.files || importSiteBackupInput.files.length === 0) {
+                releaseRestoreGuard();
+              }
+            }, 600);
+          };
+          window.addEventListener('focus', onFocusBack, { once: true });
           importSiteBackupInput.value = '';
           importSiteBackupInput.click();
         });
 
         importSiteBackupInput.addEventListener('change', async e => {
           const file = e.target.files && e.target.files[0];
-          if (!file) return;
+          if (!file) {
+            releaseRestoreGuard();
+            return;
+          }
+          window.__isRestoringBackup = true;
           try {
             const rawText = await file.text();
             const parsed = JSON.parse(rawText);
@@ -12106,6 +12125,7 @@
               backupStatusMsg.style.display = 'block';
               backupStatusMsg.style.color = '#d9534f';
               backupStatusMsg.textContent = 'Неверный формат файла: выберите JSON-бэкап, созданный на tgtype.';
+              releaseRestoreGuard();
               return;
             }
             const artEntries = Object.entries(parsed.articles || {});
@@ -12124,8 +12144,11 @@
               `Загрузить в базу <b>${artEntries.length}</b> статей, <b>${usrEntries.length}</b> пользователей, <b>${repEntries.length}</b> жалоб, <b>${totalBansRestore}</b> банов, настройки и логи из файла от <b>${escapeHtml(parsed.exportedDate || '—')}</b>?`,
               'Восстановить'
             );
-            if (!ok) return;
-                        exportSiteBackupBtn.disabled = true;
+            if (!ok) {
+              releaseRestoreGuard();
+              return;
+            }
+            exportSiteBackupBtn.disabled = true;
             importSiteBackupBtn.disabled = true;
             backupStatusMsg.style.display = 'block';
             backupStatusMsg.style.color = 'var(--muted)';
