@@ -10582,9 +10582,13 @@
               sessionStorage.setItem('tgtype_session_auth_at', String(Date.now()));
             }
                         if (db) {
+                         if (db) {
               db.collection('users').doc(user.uid).get().then(uDoc => {
                 if (uDoc.exists) {
                   const uD = uDoc.data() || {};
+                  if (!uD.login && login) {
+                    db.collection('users').doc(user.uid).set({ uid: user.uid, login: login }, { merge: true }).catch(() => {});
+                  }
                   const showAct = uD.showLastActivity !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
                   const isPrem = !adminFlag && Number(uD.premiumUntil || 0) > Date.now();
@@ -10593,6 +10597,15 @@
                     authProfileBtn.classList.toggle('is-role-admin', adminFlag);
                     authProfileBtn.classList.toggle('is-role-premium', isPrem);
                   }
+                } else if (adminFlag) {
+                  const createdTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : Date.now();
+                  db.collection('users').doc(user.uid).set({
+                    uid: user.uid,
+                    login: ADMIN_LOGIN,
+                    createdAt: createdTs || Date.now(),
+                    allowDirectMessages: true,
+                    showLastActivity: true
+                  }, { merge: true }).catch(() => {});
                 }
               }).catch(() => {});
             }
@@ -11187,11 +11200,22 @@
         if (targetUid) {
           const uSnap = await db.collection('users').doc(targetUid).get();
           if (uSnap.exists) uData = uSnap.data() || {};
-        } else if (targetLoginParam) {
-          const qSnap = await db.collection('users').where('login', '==', targetLoginParam.toLowerCase()).limit(1).get();
+                } else if (targetLoginParam) {
+          const lowTarget = targetLoginParam.toLowerCase();
+          const qSnap = await db.collection('users').where('login', '==', lowTarget).limit(1).get();
           if (!qSnap.empty) {
             resolvedUid = qSnap.docs[0].id;
             uData = qSnap.docs[0].data() || {};
+          }
+          if (!resolvedUid) {
+            const artOwnerSnap = await db.collection('articles_meta').where('ownerLogin', '==', lowTarget).limit(1).get().catch(() => null);
+            if (artOwnerSnap && !artOwnerSnap.empty) {
+              resolvedUid = String(artOwnerSnap.docs[0].data()?.ownerUid || '').trim();
+              if (resolvedUid) {
+                const uByArtSnap = await db.collection('users').doc(resolvedUid).get().catch(() => null);
+                if (uByArtSnap && uByArtSnap.exists) uData = uByArtSnap.data() || {};
+              }
+            }
           }
         }
 
@@ -12577,13 +12601,19 @@
       const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
       let initialTargetUid = (urlParams.get('to') || '').trim();
       let initialTargetLogin = pathSmsLogin || (urlParams.get('login') || '').trim();
-
       if (!initialTargetUid && initialTargetLogin) {
         try {
-          const qPeer = await db.collection('users').where('login', '==', initialTargetLogin.toLowerCase()).limit(1).get();
+          const lowPeer = initialTargetLogin.toLowerCase();
+          const qPeer = await db.collection('users').where('login', '==', lowPeer).limit(1).get();
           if (!qPeer.empty) {
             initialTargetUid = qPeer.docs[0].id;
             initialTargetLogin = qPeer.docs[0].data()?.login || initialTargetLogin;
+          }
+          if (!initialTargetUid) {
+            const artPeerSnap = await db.collection('articles_meta').where('ownerLogin', '==', lowPeer).limit(1).get().catch(() => null);
+            if (artPeerSnap && !artPeerSnap.empty) {
+              initialTargetUid = String(artPeerSnap.docs[0].data()?.ownerUid || '').trim();
+            }
           }
         } catch (e) {}
       }
