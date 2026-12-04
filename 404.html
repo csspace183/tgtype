@@ -1581,31 +1581,7 @@
       color: var(--subtle);
       pointer-events: none;
     }
-        #story .prem-del-row-btn,
-    .prem-del-row-btn {
-      display: none !important;
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1;
-      cursor: pointer;
-      align-items: center;
-      justify-content: center;
-      padding: 0;
-      flex-shrink: 0;
-      transition: border-color 0.15s ease, color 0.15s ease;
-    }
-    .prem-del-row-btn:hover {
-      border-color: #d9534f;
-      color: #d9534f;
-    }
-    body.is-admin-user #story[contenteditable="true"] .prem-del-row-btn {
-      display: inline-flex !important;
-    }
+       а
     .prem-add-row-wrap {
       display: none;
       justify-content: center;
@@ -10672,18 +10648,22 @@
             }
                                  if (db) {
               db.collection('users').doc(user.uid).get().then(async uDoc => {
-                let uD = uDoc.exists ? (uDoc.data() || {}) : null;
-                if ((!uD || !uD.premiumUntil) && login && !adminFlag) {
-                  const qSnap = await db.collection('users').where('login', '==', login).limit(1).get().catch(() => null);
+                               let uD = uDoc.exists ? (uDoc.data() || {}) : null;
+                let maxPremUntil = Number(uD?.premiumUntil || 0);
+                if (!maxPremUntil && login && !adminFlag) {
+                  const qSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
                   if (qSnap && !qSnap.empty) {
-                    const byLogin = qSnap.docs[0].data() || {};
-                    uD = { ...(uD || {}), ...byLogin };
+                    qSnap.forEach(d => {
+                      const dt = d.data() || {};
+                      maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
+                      if (!uD) uD = dt;
+                    });
                   }
                 }
-                if (uD) {
-                  const showAct = uD.showLastActivity !== false;
+                if (uD || maxPremUntil > 0) {
+                  const showAct = (uD?.showLastActivity) !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
-                  const isPrem = !adminFlag && Number(uD.premiumUntil || 0) > Date.now();
+                  const isPrem = !adminFlag && maxPremUntil > Date.now();
                   localStorage.setItem('tgtype_is_premium', isPrem ? '1' : '0');
                   if (authProfileBtn) {
                     authProfileBtn.classList.toggle('is-role-admin', adminFlag);
@@ -11857,18 +11837,19 @@
         try {
           let uData = null;
           const uSnap = await db.collection('users').doc(currentUser.uid).get();
-          if (uSnap.exists) {
+                    if (uSnap.exists) {
             uData = uSnap.data() || {};
-          } else {
-            const curLogin = getLoginName(currentUser);
-            if (curLogin) {
-              const qSnap = await db.collection('users').where('login', '==', curLogin).limit(1).get();
-              if (!qSnap.empty) uData = qSnap.docs[0].data() || {};
-            }
+            premUntil = Math.max(premUntil, Number(uData.premiumUntil || 0));
           }
-          if (uData) {
-            premUntil = Number(uData.premiumUntil || 0);
+          const curLogin = getLoginName(currentUser);
+          if (curLogin && !premUntil) {
+            const qSnap = await db.collection('users').where('login', '==', curLogin).get();
+            qSnap.forEach(d => {
+              const dt = d.data() || {};
+              premUntil = Math.max(premUntil, Number(dt.premiumUntil || 0));
+            });
           }
+
         } catch (e) {}
       }
 
