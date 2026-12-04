@@ -9714,7 +9714,7 @@
             path: basePath + authModalSuffix,
             authFailed: hasAuthAttemptError,
             authFailedLogin: activeAttemptLogin,
-
+            isOffline: false,
             ip: net.ip,
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
@@ -9723,13 +9723,16 @@
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
 
         };
-                       pingPresence();
-        setInterval(pingPresence, 90000);
+        pingPresence();
+        setInterval(pingPresence, 25000);
+        let exitSent = false;
         const saveLastExitTab = () => {
-          if (!db || !visitorId) return;
+          if (exitSent || !db || !visitorId) return;
+          exitSent = true;
           const exitPath = window.location.pathname || '/';
           db.collection('presence').doc(visitorId).set({
             lastExitPath: exitPath,
+            isOffline: true,
             lastSeen: Date.now()
           }, { merge: true }).catch(() => {});
         };
@@ -12691,9 +12694,9 @@
             uniqueVisitorsSet.add('vid:' + (rec.id || fallbackIdx));
           }
         };
-        liveState.presenceDocs.forEach((d, idx) => {
+                liveState.presenceDocs.forEach((d, idx) => {
           addUniqueVisitor(d, idx);
-          if (d && d.lastSeen && (now - d.lastSeen) <= 3.5 * 60 * 1000) {
+          if (d && !d.isOffline && d.lastSeen && (now - d.lastSeen) <= 45 * 1000) {
             onlineUsersList.push(d);
           }
         });
@@ -12800,7 +12803,8 @@
               if (extraTag && !list.includes(extraTag)) list.push(extraTag);
               return list;
             };
-                      const isNowOnline = Boolean(u.lastSeen && (now - u.lastSeen) <= 3.5 * 60 * 1000);
+                        const isNowOnline = Boolean(!u.isOffline && u.lastSeen && (now - u.lastSeen) <= 45 * 1000);
+
             const vStart = Number(u.visitStartedAt) || 0;
             const vEnd = isNowOnline ? now : (Number(u.lastSeen) || 0);
             let durLabel = '';
@@ -13759,11 +13763,11 @@
           renderLivePanel();
         }, () => { loadedFlags.reports = true; renderLivePanel(); })
       );
-
-      // Периодическая перепроверка таймаута онлайна (2 минуты), если вкладки закрылись молча
+      // Периодическая перепроверка таймаута онлайна (45 секунд), если вкладки закрылись молча
       panelRefreshTimer = setInterval(() => {
         if (pathSlug === 'panel') renderLivePanel();
-      }, 25000);
+      }, 10000);
+
             maintToggle.addEventListener('change', async () => {
         const val = maintToggle.checked;
         maintToggle.disabled = true;
