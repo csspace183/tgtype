@@ -13384,37 +13384,36 @@
           }
         } catch (e) {}
       }
-
       const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
       let initialTargetUid = (urlParams.get('to') || '').trim();
       let initialTargetLogin = pathSmsLogin || (urlParams.get('login') || '').trim();
+
       if (!initialTargetUid && initialTargetLogin) {
         const lowPeer = initialTargetLogin.toLowerCase();
         if (lowPeer === ADMIN_LOGIN) {
           initialTargetLogin = ADMIN_LOGIN;
-          const globAdminSnap = await db.collection('settings').doc('global').get().catch(() => null);
-          if (globAdminSnap && globAdminSnap.exists && globAdminSnap.data()?.adminUid) {
-            initialTargetUid = String(globAdminSnap.data().adminUid).trim();
-          }
-          if (!initialTargetUid) {
-            const qPeer = await db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null);
-            if (qPeer && !qPeer.empty) initialTargetUid = qPeer.docs[0].id;
-          }
-          if (!initialTargetUid) {
-            initialTargetUid = 'admin_lordman';
-          }
-        } else {
-          const qPeer = await db.collection('users').where('login', '==', lowPeer).limit(1).get().catch(() => null);
-          if (qPeer && !qPeer.empty) {
-            initialTargetUid = qPeer.docs[0].id;
-            initialTargetLogin = qPeer.docs[0].data()?.login || initialTargetLogin;
-          }
-          if (!initialTargetUid) {
-            const artPeerSnap = await db.collection('articles_meta').where('ownerLogin', '==', lowPeer).limit(1).get().catch(() => null);
-            if (artPeerSnap && !artPeerSnap.empty) {
-              initialTargetUid = String(artPeerSnap.docs[0].data()?.ownerUid || '').trim();
+          initialTargetUid = 'admin_lordman';
+          Promise.all([
+            db.collection('settings').doc('global').get().catch(() => null),
+            db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null)
+          ]).then(([gSnap, uSnap]) => {
+            const realAdminUid = (gSnap && gSnap.exists && gSnap.data()?.adminUid)
+              ? String(gSnap.data().adminUid).trim()
+              : ((uSnap && !uSnap.empty) ? uSnap.docs[0].id : '');
+            if (realAdminUid && activePeerUid === 'admin_lordman') {
+              activePeerUid = realAdminUid;
+              if (typeof renderChatAndThreads === 'function') renderChatAndThreads();
             }
-          }
+          }).catch(() => {});
+        } else {
+          db.collection('users').where('login', '==', lowPeer).limit(1).get().then(qPeer => {
+            if (qPeer && !qPeer.empty && !activePeerUid) {
+              activePeerUid = qPeer.docs[0].id;
+              activePeerLogin = qPeer.docs[0].data()?.login || initialTargetLogin;
+              restoreSmsDraft();
+              if (typeof renderChatAndThreads === 'function') renderChatAndThreads();
+            }
+          }).catch(() => {});
         }
       }
 
@@ -14017,8 +14016,16 @@
       };
 
       const threadsHeaderEl = layout.querySelector('#smsThreadsHeader');
-
       function renderChatAndThreads() {
+        if (activePeerUid === 'admin_lordman' && allMessages.length > 0) {
+          const existingAdminMsg = allMessages.find(m =>
+            (m.fromUid === myUid && String(m.toLogin || '').toLowerCase() === ADMIN_LOGIN) ||
+            (m.toUid === myUid && String(m.fromLogin || '').toLowerCase() === ADMIN_LOGIN)
+          );
+          if (existingAdminMsg) {
+            activePeerUid = existingAdminMsg.fromUid === myUid ? existingAdminMsg.toUid : existingAdminMsg.fromUid;
+          }
+        }
         const peersMap = new Map();
         if (activePeerUid && activePeerUid !== myUid) {
           peersMap.set(activePeerUid, { uid: activePeerUid, login: activePeerLogin || 'Пользователь', lastAt: 0, lastPreview: '', lastMine: false, unread: 0 });
