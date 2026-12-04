@@ -1691,29 +1691,94 @@
       display: flex;
       flex-direction: column;
     }
-    .sms-thread-item {
+       .sms-thread-item {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       padding: 9px 10px;
-      border-radius: 8px;
+      border-radius: 12px;
       background: var(--bg);
       border: 1px solid var(--border-light);
       margin-bottom: 6px;
       cursor: pointer;
-      transition: border-color 0.15s ease;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
     }
     .sms-thread-item:hover, .sms-thread-item.is-active {
       border-color: var(--text);
     }
-    .sms-unread-dot {
-      width: 7px;
-      height: 7px;
+    .sms-thread-avatar {
+      position: relative;
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
-      background: #ff4d4f;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      text-transform: uppercase;
+      user-select: none;
+    }
+    .sms-thread-online-dot {
+      position: absolute;
+      bottom: -1px;
+      right: -1px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #28a745;
+      border: 2px solid var(--bg);
+    }
+    .sms-thread-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .sms-thread-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .sms-thread-time {
+      font-size: 10.5px;
+      color: var(--subtle);
+      white-space: nowrap;
       flex-shrink: 0;
     }
+    .sms-thread-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .sms-thread-preview {
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sms-unread-badge {
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #3390ec;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 18px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
     .sms-messages-box {
       flex: 1;
       max-height: 380px;
@@ -13028,11 +13093,12 @@
 
       const layout = document.createElement('div');
       layout.className = 'sms-layout';
-      layout.innerHTML = `
+           layout.innerHTML = `
         <div class="sms-threads-card">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--muted); margin-bottom:10px;">Диалоги</div>
+          <div id="smsThreadsHeader" style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--muted); margin-bottom:10px;">Диалоги</div>
           <div id="smsThreadsList" style="flex:1; overflow-y:auto;"></div>
         </div>
+
                <div class="sms-chat-card" id="smsChatCard">
           <div id="smsDropZoneOverlay" class="sms-drop-zone-overlay">Отпустите файл, чтобы прикрепить к сообщению</div>
           <div id="smsChatHeader" style="font-size:14px; font-weight:700; padding-bottom:8px; border-bottom:1px solid var(--border-light); margin-bottom:8px;">Выберите диалог</div>
@@ -13323,11 +13389,12 @@
           lastLoginAt: cached?.lastLoginAt || 0
         };
       }
+      const threadsHeaderEl = layout.querySelector('#smsThreadsHeader');
 
       function renderChatAndThreads() {
         const peersMap = new Map();
         if (activePeerUid && activePeerUid !== myUid) {
-          peersMap.set(activePeerUid, { uid: activePeerUid, login: activePeerLogin || 'Пользователь', lastAt: 0, unread: 0 });
+          peersMap.set(activePeerUid, { uid: activePeerUid, login: activePeerLogin || 'Пользователь', lastAt: 0, lastPreview: '', lastMine: false, unread: 0 });
         }
 
         const combinedMessages = [...allMessages, ...localPendingMsgs];
@@ -13336,9 +13403,15 @@
           const peerUid = isIncoming ? m.fromUid : m.toUid;
           const peerLogin = isIncoming ? (m.fromLogin || 'Пользователь') : (m.toLogin || 'Пользователь');
           if (!peerUid || peerUid === myUid) return;
-          const prev = peersMap.get(peerUid) || { uid: peerUid, login: peerLogin, lastAt: 0, unread: 0 };
+          const prev = peersMap.get(peerUid) || { uid: peerUid, login: peerLogin, lastAt: 0, lastPreview: '', lastMine: false, unread: 0 };
           if (peerLogin && peerLogin !== 'Пользователь') prev.login = peerLogin;
-          if ((m.at || 0) > prev.lastAt) prev.lastAt = m.at || 0;
+          if ((m.at || 0) >= prev.lastAt) {
+            prev.lastAt = m.at || 0;
+            prev.lastMine = !isIncoming;
+            const attLabels = { image: '📷 Фото', video: '🎬 Видео', audio: '🎵 Аудио', embed: '🎵 Виджет', file: '📎 Файл' };
+            const rawPreview = (m.text || '').trim() || (m.attachment ? (attLabels[m.attachment.kind] || '📎 Вложение') : '');
+            prev.lastPreview = rawPreview;
+          }
           if (isIncoming && !m.read) prev.unread += 1;
           peersMap.set(peerUid, prev);
         });
@@ -13349,18 +13422,51 @@
           activePeerLogin = peers[0].login;
         }
 
+        const totalUnread = peers.reduce((sum, p) => sum + (p.unread || 0), 0);
+        if (threadsHeaderEl) {
+          threadsHeaderEl.textContent = totalUnread > 0 ? `Диалоги (${totalUnread})` : 'Диалоги';
+        }
+
         threadsListEl.innerHTML = '';
         if (peers.length === 0) {
           threadsListEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Диалогов пока нет. Нажмите на логин автора в любой статье, чтобы написать ему.</div>';
         } else {
+          const todayStartMs = new Date().setHours(0, 0, 0, 0);
           peers.forEach(p => {
             const item = document.createElement('div');
             item.className = 'sms-thread-item' + (p.uid === activePeerUid ? ' is-active' : '');
             const peerInfo = resolvePeerInfo(p.uid, p.login);
             const nameStyle = peerInfo.color ? `color:${peerInfo.color}; font-weight:700;` : 'font-weight:600;';
+            const avatarLetter = escapeHtml((p.login || '?').trim().charAt(0).toUpperCase() || '?');
+            const avatarStyle = peerInfo.color ? `border-color:${peerInfo.color}; color:${peerInfo.color};` : '';
+            const isOnline = Boolean(peerInfo.lastLoginAt && (Date.now() - peerInfo.lastLoginAt) <= 75 * 1000);
+
+            let timeLabel = '';
+            if (p.lastAt > 0) {
+              const d = new Date(p.lastAt);
+              timeLabel = p.lastAt >= todayStartMs
+                ? d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+                : d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+            }
+
+            const previewPrefix = p.lastPreview ? (p.lastMine ? 'Вы: ' : '') : '';
+            const previewStr = p.lastPreview ? `${previewPrefix}${p.lastPreview}` : 'Нет сообщений';
+
             item.innerHTML = `
-              <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}</span>
-              ${p.unread > 0 ? '<span class="sms-unread-dot" title="Новое сообщение"></span>' : ''}
+              <div class="sms-thread-avatar" style="${avatarStyle}">
+                <span>${avatarLetter}</span>
+                ${isOnline ? '<span class="sms-thread-online-dot" title="В сети"></span>' : ''}
+              </div>
+              <div class="sms-thread-info">
+                <div class="sms-thread-top">
+                  <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}</span>
+                  ${timeLabel ? `<span class="sms-thread-time">${timeLabel}</span>` : ''}
+                </div>
+                <div class="sms-thread-bottom">
+                  <span class="sms-thread-preview">${escapeHtml(previewStr)}</span>
+                  ${p.unread > 0 ? `<span class="sms-unread-badge">${p.unread}</span>` : ''}
+                </div>
+              </div>
             `;
             item.addEventListener('click', () => {
               activePeerUid = p.uid;
