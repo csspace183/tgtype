@@ -10649,16 +10649,46 @@
             submitAuthBtn.disabled = false;
             return;
           }
+                    const reservedLogins = new Set([
+            ADMIN_LOGIN, 'admin', 'administrator', 'moder', 'moderator', 'support',
+            'system', 'root', 'owner', 'staff', 'official', 'tgtype', 'bot', 'api',
+            'blog', 'panel', 'settings', 'sms', 'user', 'users', 'changelog', 'dev',
+            'login', 'register', 'auth', 'start', 'security', 'rules', 'null',
+            'undefined', 'guest', 'gost', 'anon', 'anonymous'
+          ]);
+          const normalizedForProfanity = login
+            .replace(/0/g, 'o')
+            .replace(/1/g, 'i')
+            .replace(/3/g, 'e')
+            .replace(/4/g, 'a')
+            .replace(/6/g, 'b')
+            .replace(/7/g, 't')
+            .replace(/8/g, 'b');
+          const forbiddenRoots = [
+            'pizd', 'huy', 'hui', 'khuy', 'khui', 'xuy', 'xui', 'ebal', 'ebat', 'eban',
+            'yeb', 'blya', 'blyad', 'suka', 'suki', 'pidor', 'pidr', 'gandon', 'gondon',
+            'mudak', 'mraz', 'zalup', 'shlyuh', 'shluh', 'droch', 'chmo', 'govn', 'zasran',
+            'fuck', 'bitch', 'cunt', 'dick', 'cock', 'whore', 'slut', 'nigger', 'nigga',
+            'faggot', 'hitler', 'nazi'
+          ];
+          const hasForbiddenWord = forbiddenRoots.some(root => normalizedForProfanity.includes(root));
+
+          if (reservedLogins.has(login) || hasForbiddenWord) {
+            modalMsg.textContent = 'Этот логин недоступен для регистрации. Выберите другой.';
+            markAuthAttemptFailed(login);
+            submitAuthBtn.disabled = false;
+            return;
+          }
+
           if (db) {
             const takenSnap = await db.collection('users').where('login', '==', login).limit(1).get();
-            if (!takenSnap.empty || login === ADMIN_LOGIN) {
+            if (!takenSnap.empty) {
               modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
               markAuthAttemptFailed(login);
               submitAuthBtn.disabled = false;
               return;
             }
           }
-
           const techAuthEmail = `${login}.${Date.now()}@tgtype.local`;
           const cred = await auth.createUserWithEmailAndPassword(techAuthEmail, pass);
           if (cred && cred.user) {
