@@ -15432,9 +15432,22 @@ const titleText = titleEl.innerText.trim();
         }));
         const imgbbImgsBytes = imgbbSizes.reduce((acc, b) => acc + b, 0);
         const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
-                const cloudMediaEls = Array.from(tmpLogBox.querySelectorAll('.tg-cloud-media')).filter(el => el.querySelector('audio[src], video[src]'));
+        const cloudMediaEls = Array.from(tmpLogBox.querySelectorAll('.tg-cloud-media')).filter(el => el.querySelector('audio[src], video[src]'));
         const cloudMediaCount = cloudMediaEls.length;
-        const cloudMediaBytes = cloudMediaEls.reduce((acc, el) => acc + (Number(el.dataset?.bytes) || 0), 0);
+        const cloudSizes = await Promise.all(cloudMediaEls.map(async el => {
+          const cached = Number(el.dataset?.bytes) || 0;
+          if (cached > 0) return cached;
+          const mediaUrl = el.querySelector('audio[src], video[src]')?.getAttribute('src') || '';
+          if (!mediaUrl) return 0;
+          try {
+            const headRes = await fetch(mediaUrl, { method: 'HEAD' });
+            const len = Number(headRes.headers.get('content-length') || 0);
+            if (len > 0) return len;
+          } catch (e) {}
+          return 0;
+        }));
+        const cloudMediaBytes = cloudSizes.reduce((acc, b) => acc + b, 0);
+
         db.collection('articles_meta').doc(targetSlug).set({
           imgbbCount: imgbbImgsCount,
           imgbbBytes: imgbbImgsBytes,
