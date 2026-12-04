@@ -11836,9 +11836,11 @@
 
         exportSiteBackupBtn.addEventListener('click', async () => {
           if (!db || !currentUser || !isAdmin(currentUser)) return;
-          exportSiteBackupBtn.disabled = true;
-          importSiteBackupBtn.disabled = true;
-          backupStatusMsg.style.display = 'block';
+                     window.__isRestoringBackup = true;
+            exportSiteBackupBtn.disabled = true;
+            importSiteBackupBtn.disabled = true;
+            backupStatusMsg.style.display = 'block';
+
           backupStatusMsg.style.color = 'var(--muted)';
           backupStatusMsg.textContent = 'Сбор используемого контента (статьи, чанки, пользователи, настройки)...';
 
@@ -12250,14 +12252,18 @@
               ? `Готово! Добавлено новых записей — ${summaryDetails}.`
               : `Готово! Новых записей не добавлено (все ${artEntries.length} статей и ${usrEntries.length} польз. уже были в базе).`;
             showToast(totalAddedAny > 0 ? `Добавлено новых: ${totalAddedAny}` : 'Новых записей не найдено');
-
           } catch (err) {
             backupStatusMsg.style.color = '#d9534f';
             backupStatusMsg.textContent = 'Ошибка восстановления: ' + err.message;
           } finally {
+            window.__isRestoringBackup = false;
             exportSiteBackupBtn.disabled = false;
             importSiteBackupBtn.disabled = false;
+            if (typeof pendingReloadAfterSave !== 'undefined' && pendingReloadAfterSave) {
+              setTimeout(() => window.location.reload(), 1200);
+            }
           }
+
         });
       }
 
@@ -15723,9 +15729,10 @@ const titleText = titleEl.innerText.trim();
         const remoteBuildLabel = match ? match[1].trim() : initialBuildLabel;
 
         if (remoteSig !== baselineHtmlSignature) {
-                    const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
+                  const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
           const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'changelog' && !isViewMode && hasUnsavedChanges();
-          if (!isProtectedEditor && !isArticleEditor) {
+          const isBackupBusy = Boolean(window.__isRestoringBackup);
+          if (!isProtectedEditor && !isArticleEditor && !isBackupBusy) {
             const nextUrl = new URL(window.location.href);
             nextUrl.searchParams.set('_r', Date.now().toString(36));
             window.location.replace(nextUrl.toString());
@@ -15733,7 +15740,8 @@ const titleText = titleEl.innerText.trim();
             pendingReloadAfterSave = true;
             if (!updateNotified) {
               updateNotified = true;
-              showToast(`Вышло обновление (${remoteBuildLabel}) - сохраните текст`, false, true);
+              const waitTarget = isBackupBusy ? 'восстановления' : 'сохранения';
+              showToast(`Вышло обновление (${remoteBuildLabel}) - применится после ${waitTarget}`, false, true);
             }
           }
 
