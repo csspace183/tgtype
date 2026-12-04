@@ -13198,15 +13198,21 @@
                   <div class="panel-section" id="userActivitySection">
           <div class="panel-section-head">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <h4 class="panel-section-title"><span class="panel-live-dot" style="margin-right:7px; vertical-align:1px;"></span><span id="activitySectionTitle">Журнал посещений</span></h4>
+                           <h4 class="panel-section-title"><span class="panel-live-dot" style="margin-right:7px; vertical-align:1px;"></span><span id="activitySectionTitle">Журнал посещений</span></h4>
               <button type="button" id="downloadActivityBtn" class="panel-online-btn" style="display:none;">Скачать</button>
               <button type="button" id="clearActivityBtn" class="panel-online-btn" style="display:none;">Очистить</button>
+              <span id="activityLastClearedLabel" style="display:none; font-size:11.5px; font-weight:400; color:var(--muted);"></span>
               <span id="activitySelectedUserChip" style="display:none; align-items:center; gap:6px; font-size:11.5px; background:var(--bg); border:1px solid var(--border); border-radius:999px; padding:2px 9px; color:var(--text);">
                 <span id="activitySelectedUserLabel"></span>
                 <button type="button" id="clearActivityUserFilterBtn" style="background:none; border:none; color:var(--muted); cursor:pointer; padding:0; font-size:12px;" title="Показать активность всех пользователей">✕</button>
               </span>
             </div>
+            <div class="panel-live-time" title="Автоматическое обновление в реальном времени">
+              <span class="panel-live-dot" id="activityLiveDot"></span>
+              <span id="activityLastSyncText">Обновлено: —</span>
+            </div>
           </div>
+
           <div id="activityFilterBar" style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
             <input type="text" id="activitySearchInput" class="users-dir-search" style="margin-bottom:0;" placeholder="Поиск по активности (логин, /страница, IP)...">
             <div style="display:flex; gap:6px; flex-wrap:wrap;" id="activityFilterPills">
@@ -14022,8 +14028,10 @@
       const statRegAllVal = wrap.querySelector('#statRegAllVal');
             const panelLastSyncText = wrap.querySelector('#panelLastSyncText');
       const panelLiveDot = wrap.querySelector('#panelLiveDot');
-      const logsLastSyncText = wrap.querySelector('#logsLastSyncText');
+            const logsLastSyncText = wrap.querySelector('#logsLastSyncText');
       const logsLiveDot = wrap.querySelector('#logsLiveDot');
+      const activityLastSyncText = wrap.querySelector('#activityLastSyncText');
+      const activityLiveDot = wrap.querySelector('#activityLiveDot');
       let lastPanelSyncAt = 0;
       let hasFirestoreError = false;
       const updatePanelSyncLabel = () => {
@@ -14034,15 +14042,18 @@
         if (panelLiveDot) {
           panelLiveDot.classList.toggle('is-stale', isStale);
         }
-                if (logsLiveDot) {
+        if (logsLiveDot) {
           logsLiveDot.classList.toggle('is-stale', isStale);
+        }
+        if (activityLiveDot) {
+          activityLiveDot.classList.toggle('is-stale', isStale);
         }
 
         const syncStr = `Обновлено: ${formatPanelSyncTime(lastPanelSyncAt)} (${formatPanelTimeAgo(lastPanelSyncAt)})`;
         panelLastSyncText.textContent = syncStr;
         if (logsLastSyncText) logsLastSyncText.textContent = syncStr;
+        if (activityLastSyncText) activityLastSyncText.textContent = syncStr;
       };
-
 
       const onNetStatusChange = () => updatePanelSyncLabel();
       window.addEventListener('online', onNetStatusChange);
@@ -14523,8 +14534,8 @@
       const activitySectionTitle = wrap.querySelector('#activitySectionTitle');
       const downloadActivityBtn = wrap.querySelector('#downloadActivityBtn');
       const clearActivityBtn = wrap.querySelector('#clearActivityBtn');
+      const activityLastClearedLabel = wrap.querySelector('#activityLastClearedLabel');
       const activitySelectedUserChip = wrap.querySelector('#activitySelectedUserChip');
-      const activitySelectedUserLabel = wrap.querySelector('#activitySelectedUserLabel');
       const clearActivityUserFilterBtn = wrap.querySelector('#clearActivityUserFilterBtn');
       const activitySearchInput = wrap.querySelector('#activitySearchInput');
       const activityFilterPills = wrap.querySelectorAll('[data-act-filter]');
@@ -14567,11 +14578,15 @@
               ...presAll.docs.map(d => d.ref.set({ pageHistory: [] }, { merge: true }).catch(() => {})),
               ...privAll.docs.map(d => d.ref.set({ pageHistory: [] }, { merge: true }).catch(() => {}))
             ]);
+                        const clearedActAt = Date.now();
+            await db.collection('settings').doc('global').set({ activityLastClearedAt: clearedActAt }, { merge: true }).catch(() => {});
+            liveState.cfg.activityLastClearedAt = clearedActAt;
             liveState.presenceDocs.forEach(p => { p.pageHistory = []; });
             Object.values(liveState.userPrivateMap || {}).forEach(obj => { obj.pageHistory = []; });
             liveState.activityVisibleCount = 5;
             renderLivePanel();
-            showToast('История активности очищена');
+            showToast('Журнал посещений очищен');
+
           } catch (err) {
             alert('Ошибка очистки активности: ' + err.message);
           } finally {
@@ -16936,10 +16951,19 @@
               return true;
             })
             .sort((a, b) => (b.at || 0) - (a.at || 0));
-
           latestRenderedActivityRows = filteredVisits;
           if (downloadActivityBtn) downloadActivityBtn.style.display = filteredVisits.length > 0 ? 'inline-block' : 'none';
           if (clearActivityBtn) clearActivityBtn.style.display = mergedDayVisits.length > 0 ? 'inline-block' : 'none';
+          if (activityLastClearedLabel) {
+            const lastActClearedTs = Number(liveState.cfg.activityLastClearedAt || 0);
+            if (lastActClearedTs > 0) {
+              activityLastClearedLabel.style.display = 'inline';
+              activityLastClearedLabel.textContent = formatRuDate(lastActClearedTs);
+            } else {
+              activityLastClearedLabel.style.display = 'none';
+            }
+          }
+
           if (activitySectionTitle) {
             activitySectionTitle.textContent = filteredVisits.length > 0
               ? `Журнал посещений (${filteredVisits.length})`
