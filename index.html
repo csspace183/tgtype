@@ -2077,8 +2077,57 @@
       border-left: 3px solid #3390ec;
       font-size: 12px;
     }
-    .sms-edit-banner.is-visible {
+       .sms-edit-banner.is-visible {
       display: flex;
+    }
+    .sms-reply-quote {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 4px 8px;
+      margin-bottom: 5px;
+      border-left: 2.5px solid #3390ec;
+      border-radius: 4px 8px 8px 4px;
+      background: rgba(51, 144, 236, 0.12);
+      font-size: 12px;
+      line-height: 1.3;
+      cursor: pointer;
+    }
+    .sms-msg-bubble.is-mine .sms-reply-quote {
+      border-left-color: #2e8b57;
+      background: rgba(46, 139, 87, 0.12);
+    }
+    html.dark .sms-msg-bubble.is-mine .sms-reply-quote {
+      border-left-color: #60a5fa;
+      background: rgba(96, 165, 250, 0.16);
+    }
+    .sms-reply-quote-author {
+      font-weight: 700;
+      font-size: 11.5px;
+      color: #3390ec;
+    }
+    .sms-msg-bubble.is-mine .sms-reply-quote-author {
+      color: #2e8b57;
+    }
+    html.dark .sms-msg-bubble.is-mine .sms-reply-quote-author {
+      color: #7dd3fc;
+    }
+    .sms-reply-quote-text {
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 240px;
+    }
+    html.dark .sms-msg-bubble.is-mine .sms-reply-quote-text {
+      color: #cbd5e1;
+    }
+    @keyframes smsJumpFlash {
+      0%, 100% { box-shadow: none; }
+      30% { box-shadow: 0 0 0 2.5px #38bdf8; }
+    }
+    .sms-msg-bubble.is-jump-highlight {
+      animation: smsJumpFlash 1.2s ease;
     }
 
     .sms-attach-preview {
@@ -13309,13 +13358,21 @@
 
                    <div id="smsComposerWrap" class="sms-composer-wrap" style="display:none;">
             <div id="smsEmojiPopover" class="sms-emoji-popover"></div>
-            <div id="smsEditBanner" class="sms-edit-banner">
+                        <div id="smsEditBanner" class="sms-edit-banner">
               <div style="min-width:0; flex:1;">
                 <div style="font-weight:700; color:#3390ec; font-size:11.5px;">Редактирование сообщения</div>
                 <div id="smsEditBannerText" style="color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
               </div>
               <button type="button" id="smsCancelEditBtn" title="Отменить редактирование" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:0 4px;">✕</button>
             </div>
+            <div id="smsReplyBanner" class="sms-edit-banner">
+              <div style="min-width:0; flex:1;">
+                <div id="smsReplyBannerAuthor" style="font-weight:700; color:#3390ec; font-size:11.5px;">Ответ</div>
+                <div id="smsReplyBannerText" style="color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
+              </div>
+              <button type="button" id="smsCancelReplyBtn" title="Отменить ответ" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:0 4px;">✕</button>
+            </div>
+
             <div id="smsAttachPreview" class="sms-attach-preview">
 
               <span id="smsAttachPreviewText" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
@@ -13680,10 +13737,20 @@
           lastLoginAt: cached?.lastLoginAt || 0
         };
       }
-            const editBannerEl = layout.querySelector('#smsEditBanner');
+                  const editBannerEl = layout.querySelector('#smsEditBanner');
       const editBannerTextEl = layout.querySelector('#smsEditBannerText');
       const cancelEditMsgBtn = layout.querySelector('#smsCancelEditBtn');
+      const replyBannerEl = layout.querySelector('#smsReplyBanner');
+      const replyBannerAuthorEl = layout.querySelector('#smsReplyBannerAuthor');
+      const replyBannerTextEl = layout.querySelector('#smsReplyBannerText');
+      const cancelReplyMsgBtn = layout.querySelector('#smsCancelReplyBtn');
       let editingMsgObj = null;
+      let replyingMsgObj = null;
+
+      const getMsgShortSummary = (m) => {
+        const attLabels = { image: '📷 Фото', video: '🎬 Видео', audio: '🎵 Аудио', embed: '🎵 Виджет', file: '📎 Файл' };
+        return (m.text || '').trim() || (m.attachment ? (attLabels[m.attachment.kind] || '📎 Вложение') : 'Сообщение');
+      };
 
       document.querySelector('.sms-msg-ctx-menu')?.remove();
       const smsCtxMenu = document.createElement('div');
@@ -13695,23 +13762,33 @@
       };
       document.addEventListener('click', closeSmsCtxMenu);
       messagesBoxEl.addEventListener('scroll', closeSmsCtxMenu, { passive: true });
-            const stopEditingSms = () => {
+
+      const stopEditingSms = () => {
         editingMsgObj = null;
         if (editBannerEl) editBannerEl.classList.remove('is-visible');
         if (editBannerTextEl) editBannerTextEl.textContent = '';
         sendBtnEl.textContent = 'Отправить';
       };
 
+      const stopReplyingSms = () => {
+        replyingMsgObj = null;
+        if (replyBannerEl) replyBannerEl.classList.remove('is-visible');
+        if (replyBannerAuthorEl) replyBannerAuthorEl.textContent = 'Ответ';
+        if (replyBannerTextEl) replyBannerTextEl.textContent = '';
+      };
+
       cancelEditMsgBtn?.addEventListener('click', () => {
         stopEditingSms();
         msgInputEl.value = '';
       });
+      cancelReplyMsgBtn?.addEventListener('click', stopReplyingSms);
 
       const openSmsContextMenu = (x, y, msgObj, isMine) => {
         if (isAdminInspectMode || msgObj.isPending || !msgObj.docId) return;
         closeSmsCtxMenu();
         const canEdit = isMine && Boolean(msgObj.text);
         smsCtxMenu.innerHTML = `
+          <button type="button" class="sms-ctx-item ctx-reply">↩️ Ответить</button>
           ${canEdit ? '<button type="button" class="sms-ctx-item ctx-edit">✏️ Редактировать</button>' : ''}
           ${msgObj.text ? '<button type="button" class="sms-ctx-item ctx-copy">📋 Копировать текст</button>' : ''}
           <button type="button" class="sms-ctx-item is-danger ctx-del-me">🗑️ Удалить у меня</button>
@@ -13719,22 +13796,39 @@
         `;
         smsCtxMenu.classList.add('open');
         const mw = smsCtxMenu.offsetWidth || 200;
-        const mh = smsCtxMenu.offsetHeight || 130;
+        const mh = smsCtxMenu.offsetHeight || 160;
         smsCtxMenu.style.left = Math.max(10, Math.min(window.innerWidth - mw - 10, x)) + 'px';
         smsCtxMenu.style.top = Math.max(10, Math.min(window.innerHeight - mh - 10, y)) + 'px';
 
+        smsCtxMenu.querySelector('.ctx-reply')?.addEventListener('click', () => {
+          closeSmsCtxMenu();
+          stopEditingSms();
+          const authorName = isMine ? myLogin : (msgObj.fromLogin || activePeerLogin || 'Пользователь');
+          const summary = getMsgShortSummary(msgObj);
+          replyingMsgObj = {
+            docId: msgObj.docId,
+            author: authorName,
+            text: summary.slice(0, 140)
+          };
+          replyBannerAuthorEl.textContent = `В ответ ${authorName}`;
+          replyBannerTextEl.textContent = summary;
+          replyBannerEl.classList.add('is-visible');
+          msgInputEl.focus();
+        });
+
         smsCtxMenu.querySelector('.ctx-edit')?.addEventListener('click', () => {
           closeSmsCtxMenu();
+          stopReplyingSms();
           setPendingAttachment(null);
           editingMsgObj = msgObj;
           editBannerTextEl.textContent = msgObj.text || '';
           editBannerEl.classList.add('is-visible');
-                    msgInputEl.value = msgObj.text || '';
+          msgInputEl.value = msgObj.text || '';
           sendBtnEl.textContent = 'Сохранить';
           msgInputEl.focus();
-
           msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
         });
+
 
         smsCtxMenu.querySelector('.ctx-copy')?.addEventListener('click', () => {
           closeSmsCtxMenu();
@@ -13843,12 +13937,16 @@
                 </div>
               </div>
             `;
-            item.addEventListener('click', () => {
-              if (activePeerUid !== p.uid) stopEditingSms();
+                        item.addEventListener('click', () => {
+              if (activePeerUid !== p.uid) {
+                stopEditingSms();
+                stopReplyingSms();
+              }
               activePeerUid = p.uid;
               activePeerLogin = p.login;
               renderChatAndThreads();
             });
+
             threadsListEl.appendChild(item);
           });
         }
@@ -13915,6 +14013,10 @@
                 mediaHtml = `<div class="sms-msg-media"><a class="sms-msg-file-card" href="${escapeHtml(att.url)}" download="${escapeHtml(att.name || 'file')}" target="_blank">📎 ${escapeHtml(att.name || 'Файл')}</a></div>`;
               }
             }
+            let replyHtml = '';
+            if (m.replyTo && m.replyTo.text) {
+              replyHtml = `<div class="sms-reply-quote" data-reply-id="${escapeHtml(m.replyTo.docId || '')}"><span class="sms-reply-quote-author">${escapeHtml(m.replyTo.author || 'Сообщение')}</span><span class="sms-reply-quote-text">${escapeHtml(m.replyTo.text)}</span></div>`;
+            }
 
             const textPart = m.text
               ? `<div class="sms-msg-body">${escapeHtml(m.text)}</div>`
@@ -13923,7 +14025,21 @@
 
             const div = document.createElement('div');
             div.className = 'sms-msg-bubble' + (mine ? ' is-mine' : '');
-            div.innerHTML = `${mediaHtml}${textPart}<div class="sms-msg-meta">${editedPart}<span>${formatRuDate(m.at)}</span>${statusHtml}</div>`;
+            if (m.docId) div.dataset.msgId = m.docId;
+            div.innerHTML = `${replyHtml}${mediaHtml}${textPart}<div class="sms-msg-meta">${editedPart}<span>${formatRuDate(m.at)}</span>${statusHtml}</div>`;
+            div.querySelector('.sms-reply-quote')?.addEventListener('click', e => {
+              e.stopPropagation();
+              const targetId = e.currentTarget.dataset.replyId;
+              if (!targetId) return;
+              const targetBubble = Array.from(messagesBoxEl.querySelectorAll('.sms-msg-bubble')).find(b => b.dataset.msgId === targetId);
+              if (targetBubble) {
+                targetBubble.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                targetBubble.classList.remove('is-jump-highlight');
+                void targetBubble.offsetWidth;
+                targetBubble.classList.add('is-jump-highlight');
+              }
+            });
+
             div.addEventListener('contextmenu', e => {
               e.preventDefault();
               e.stopPropagation();
@@ -14033,11 +14149,12 @@
           }
           return;
         }
-
         const att = pendingAttachment;
+        const replyData = replyingMsgObj ? { ...replyingMsgObj } : null;
         if ((!txt && !att) || !activePeerUid) return;
 
         sendBtnEl.disabled = true;
+
         const tempId = 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
         const nowAt = Date.now();
         const peerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
@@ -14064,7 +14181,6 @@
               return;
             }
           }
-
           localPendingMsgs.push({
             docId: tempId,
             fromUid: myUid,
@@ -14073,6 +14189,7 @@
             toLogin: activePeerLogin || 'Пользователь',
             text: txt,
             attachment: att || null,
+            replyTo: replyData,
             delivered: isPeerOnline,
             read: false,
             at: nowAt,
@@ -14080,6 +14197,7 @@
           });
           msgInputEl.value = '';
           setPendingAttachment(null);
+          stopReplyingSms();
           renderChatAndThreads();
 
           const docPayload = {
@@ -14093,6 +14211,8 @@
             at: nowAt
           };
           if (att) docPayload.attachment = att;
+          if (replyData) docPayload.replyTo = replyData;
+
           await db.collection('messages').add(docPayload);
           msgInputEl.focus();
         } catch (err) {
