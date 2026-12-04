@@ -11354,10 +11354,28 @@
             }
           }
         }
-
         const displayLogin = uData.login || targetLoginParam || 'Пользователь';
         const displayLoginLow = String(displayLogin).toLowerCase();
+        const isViewerSameLogin = Boolean(currentUser && getLoginName(currentUser) === displayLoginLow);
+        if (isViewerSameLogin && currentUser.uid) {
+          const selfDocSnap = await db.collection('users').doc(currentUser.uid).get().catch(() => null);
+          if (selfDocSnap && selfDocSnap.exists) {
+            const selfD = selfDocSnap.data() || {};
+            if (!uData.createdAt && selfD.createdAt) uData.createdAt = selfD.createdAt;
+            if (Number(selfD.premiumUntil || 0) > Number(uData.premiumUntil || 0)) {
+              uData.premiumUntil = selfD.premiumUntil;
+            }
+          }
+          if (!uData.createdAt && currentUser.metadata?.creationTime) {
+            uData.createdAt = Date.parse(currentUser.metadata.creationTime) || 0;
+          }
+          const cachedSelfPrem = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
+          if (cachedSelfPrem > Number(uData.premiumUntil || 0)) {
+            uData.premiumUntil = cachedSelfPrem;
+          }
+        }
         const regTs = Number(uData.createdAt || 0);
+
                 let publicCount = 0;
         let todayPublicCount = 0;
         let lastSeenTs = Number(uData.lastLoginAt || regTs || 0);
@@ -11798,7 +11816,11 @@
               loginInput.focus();
               return;
             }
-                        const actorLogin = getLoginName(currentUser);
+                          const actorLogin = getLoginName(currentUser);
+            if (isSelf || (resolvedUid && resolvedUid === currentUser.uid) || (actorLogin && actorLogin === displayLoginLow)) {
+              showToast('Невозможно заблокировать самого себя', true);
+              return;
+            }
             if (isTargetAdmin) {
               showToast('Администратора невозможно заблокировать', true);
               const blockAdminLogKey = `tgtype_log_blk_admin_${currentUser.uid}`;
