@@ -1997,21 +1997,22 @@
       justify-content: space-between;
       align-items: flex-start;
     }
-    .auth-bar { font-size: 12px; color: var(--subtle); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-        .auth-bar button, .auth-bar a { background: none; border: 0; padding: 0; font: inherit; color: var(--subtle); cursor: pointer; text-decoration: underline; }
-    .auth-bar button:hover, .auth-bar a:hover { color: var(--text); }
-        .auth-bar a.is-active {
+        .auth-bar { font-size: 12px; color: var(--subtle); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+    .auth-bar-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .auth-bar button, .auth-bar a { background: none; border: 0; padding: 0; font: inherit; color: var(--subtle); cursor: pointer; text-decoration: none; }
+    .auth-bar button:hover, .auth-bar a:hover { color: var(--text); text-decoration: underline; }
+    .auth-bar a.is-active {
       color: var(--text);
       font-weight: 600;
       text-decoration: none;
       cursor: default;
     }
-    .auth-bar a.is-active:hover { color: var(--text); }
+    .auth-bar a.is-active:hover { color: var(--text); text-decoration: none; }
 
     .auth-bar button.is-logged-out { color: #d9534f; text-decoration: none; cursor: default; }
-    .auth-bar button.is-logged-out:hover { color: #d9534f; }
+    .auth-bar button.is-logged-out:hover { color: #d9534f; text-decoration: none; }
     .auth-bar button.is-logged-in { color: #28a745; text-decoration: none; cursor: default; font-weight: 600; }
-    .auth-bar button.is-logged-in:hover { color: #28a745; }
+    .auth-bar button.is-logged-in:hover { color: #28a745; text-decoration: none; }
 
     .views-badge {
       display: none;
@@ -3439,8 +3440,11 @@
     <div id="status" class="status"></div>
 
     <div class="footer-bar">
-                 <div class="auth-bar">
-        <button id="authBtn" type="button">Войти</button>
+                      <div class="auth-bar">
+        <div class="auth-bar-row">
+          <button id="authBtn" type="button">Войти</button>
+          <span id="authUserWrap" style="display:none;">(<button id="authProfileBtn" type="button" title="Сменить пароль аккаунта"></button>)</span>
+        </div>
         <a href="/start" id="faqLink">Все возможности tgtype</a>
         <a href="/security" id="securityLink">Безопасность</a>
         <a href="/rules" id="rulesLink">Правила</a>
@@ -3560,6 +3564,22 @@
       </div>
     </div>
   </div>
+  <div id="changePassModal" class="modal-bg">
+    <div class="modal-box" style="max-width:330px;">
+      <h3 id="changePassTitle">Смена пароля</h3>
+      <div id="changePassUserHint" style="font-size:12.5px; color:var(--muted); margin-bottom:12px;"></div>
+      <form id="changePassForm">
+        <input type="password" id="curUserPassInput" placeholder="Текущий пароль" autocomplete="current-password">
+        <input type="password" id="newUserPassInput" placeholder="Новый пароль (минимум 6 символов)" autocomplete="new-password">
+        <input type="password" id="confirmUserPassInput" placeholder="Повторите новый пароль" autocomplete="new-password">
+        <div id="changePassErr" style="font-size:12px; color:#d9534f; margin-bottom:8px; min-height:16px;"></div>
+        <div class="modal-btns">
+          <button type="submit" id="submitChangePassBtn" class="btn-primary">Сохранить</button>
+          <button type="button" id="cancelChangePassBtn" class="btn-secondary">Отмена</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
     <div id="switchPassModal" class="modal-bg">
     <div class="modal-box" style="max-width:320px;">
@@ -3575,6 +3595,7 @@
       </form>
     </div>
   </div>
+
     <div id="tgProgressPill" class="tg-progress-pill"><span class="tg-progress-spin"></span><span id="tgProgressText">Загрузка...</span></div>
 
   <div id="tgToast" class="tg-toast"></div>
@@ -4349,9 +4370,104 @@
     const colorPopover = document.getElementById('colorPopover');
     const fileInput = document.getElementById('fileInput');
     const toolbar = document.getElementById('toolbar');
-    const statusEl = document.getElementById('status');
+        const statusEl = document.getElementById('status');
     const authBtn = document.getElementById('authBtn');
+    const authUserWrap = document.getElementById('authUserWrap');
+    const authProfileBtn = document.getElementById('authProfileBtn');
+    const changePassModal = document.getElementById('changePassModal');
+    const changePassUserHint = document.getElementById('changePassUserHint');
+    const changePassForm = document.getElementById('changePassForm');
+    const curUserPassInput = document.getElementById('curUserPassInput');
+    const newUserPassInput = document.getElementById('newUserPassInput');
+    const confirmUserPassInput = document.getElementById('confirmUserPassInput');
+    const changePassErr = document.getElementById('changePassErr');
+    const submitChangePassBtn = document.getElementById('submitChangePassBtn');
+    const cancelChangePassBtn = document.getElementById('cancelChangePassBtn');
+
+    function closeChangePassModal() {
+      if (!changePassModal) return;
+      changePassModal.style.display = 'none';
+      curUserPassInput.value = '';
+      newUserPassInput.value = '';
+      confirmUserPassInput.value = '';
+      changePassErr.textContent = '';
+    }
+
+    if (authProfileBtn) {
+      authProfileBtn.addEventListener('click', () => {
+        if (!currentUser) return;
+        const login = getLoginName(currentUser);
+        changePassUserHint.innerHTML = `Аккаунт: <b>${escapeHtml(login)}</b>`;
+        curUserPassInput.value = '';
+        newUserPassInput.value = '';
+        confirmUserPassInput.value = '';
+        changePassErr.textContent = '';
+        changePassModal.style.display = 'flex';
+        setTimeout(() => curUserPassInput.focus(), 30);
+      });
+    }
+
+    if (cancelChangePassBtn) cancelChangePassBtn.addEventListener('click', closeChangePassModal);
+    if (changePassModal) {
+      changePassModal.addEventListener('click', e => {
+        if (e.target === changePassModal) closeChangePassModal();
+      });
+    }
+
+    if (changePassForm) {
+      changePassForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!currentUser || !auth) return;
+        const curPwd = curUserPassInput.value;
+        const nextPwd = newUserPassInput.value;
+        const confPwd = confirmUserPassInput.value;
+
+        if (!curPwd) {
+          changePassErr.textContent = 'Введите текущий пароль.';
+          return;
+        }
+        if (!nextPwd || nextPwd.length < 6) {
+          changePassErr.textContent = 'Новый пароль: минимум 6 символов.';
+          return;
+        }
+        if (nextPwd !== confPwd) {
+          changePassErr.textContent = 'Новые пароли не совпадают.';
+          return;
+        }
+        if (nextPwd === curPwd) {
+          changePassErr.textContent = 'Новый пароль должен отличаться от текущего.';
+          return;
+        }
+
+        changePassErr.textContent = '';
+        submitChangePassBtn.disabled = true;
+        try {
+          const cred = firebase.auth.EmailAuthProvider.credential(currentUser.email, curPwd);
+          await currentUser.reauthenticateWithCredential(cred);
+          await currentUser.updatePassword(nextPwd);
+
+          const login = getLoginName(currentUser);
+          if (login === ADMIN_LOGIN || login === ALT_ACCOUNT_LOGIN) {
+            await saveSwitchCred(login, nextPwd);
+          }
+          writeSiteLog(`${login}: Изменил пароль аккаунта`);
+          closeChangePassModal();
+          showToast('Пароль успешно изменён');
+        } catch (err) {
+          if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential' || err.code === 'auth/invalid-login-credentials') {
+            changePassErr.textContent = 'Неверный текущий пароль.';
+          } else if (err.code === 'auth/too-many-requests') {
+            changePassErr.textContent = 'Слишком много попыток. Попробуйте позже.';
+          } else {
+            changePassErr.textContent = 'Ошибка смены пароля: ' + err.message;
+          }
+        } finally {
+          submitChangePassBtn.disabled = false;
+        }
+      });
+    }
         const reportArticleBtn = document.getElementById('reportArticleBtn');
+
     const reportModal = document.getElementById('reportModal');
     const reportModalTarget = document.getElementById('reportModalTarget');
     const reportForm = document.getElementById('reportForm');
@@ -9585,18 +9701,23 @@
         viewCountedForSlug = false;
       }
     }
-
-    function showAuthButtonNotice(text, cssClass, fallbackText) {
+    function showAuthButtonNotice(text, cssClass, fallbackText, fallbackLogin = '') {
       if (logoutMsgTimer) clearTimeout(logoutMsgTimer);
       authBtn.classList.remove('is-logged-out', 'is-logged-in');
       authBtn.classList.add(cssClass);
       authBtn.textContent = text;
+      if (authUserWrap) authUserWrap.style.display = 'none';
       logoutMsgTimer = setTimeout(() => {
         logoutMsgTimer = null;
         authBtn.classList.remove('is-logged-out', 'is-logged-in');
         authBtn.textContent = fallbackText;
+        if (fallbackLogin && authUserWrap && authProfileBtn) {
+          authProfileBtn.textContent = fallbackLogin;
+          authUserWrap.style.display = 'inline';
+        }
       }, 2500);
     }
+
     window.addEventListener('DOMContentLoaded', () => {
       if (typeof firebase !== 'undefined') {
         firebase.initializeApp({
@@ -9946,18 +10067,7 @@
           updateMaintenanceScreen();
 
           pingPresence();
-
-          if (user) {
-            isManualLogout = false;
-            if (!logoutMsgTimer) {
-              authBtn.classList.remove('is-logged-out', 'is-logged-in');
-              authBtn.textContent = `Выйти (${login})`;
-            }
-          } else if (!logoutMsgTimer) {
-            authBtn.classList.remove('is-logged-out', 'is-logged-in');
-            authBtn.textContent = 'Войти';
-          }
-
+authBtn.textContent = `Выйти (${login})`;
           if (lockedPrivateArticle && currentSlug) {
             loadArticle(currentSlug);
             return;
@@ -10223,7 +10333,7 @@
           writeSiteLog(`${login}: Зарегистрировался (IP: ${ip})`);
           authModal.style.display = 'none';
 
-          showAuthButtonNotice(`Аккаунт создан: ${login}`, 'is-logged-in', `Выйти (${login})`);
+          showAuthButtonNotice(`Аккаунт создан: ${login}`, 'is-logged-in', 'Выйти', login);
           if (publishAfterAuth) {
             publishAfterAuth = false;
             setTimeout(() => actionBtn.click(), 80);
@@ -10317,7 +10427,7 @@
           localStorage.removeItem('tgtype_login_locked_at');
           writeSiteLog(`${login}: Вошёл в аккаунт (IP: ${ip})`);
           authModal.style.display = 'none';
-          showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', `Выйти (${login})`);
+          showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', 'Выйти', login);
 
           if (publishAfterAuth) {
             publishAfterAuth = false;
