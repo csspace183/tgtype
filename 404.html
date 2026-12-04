@@ -12525,16 +12525,17 @@
               <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: <span style="color:#58a6ff;">Премиум активен</span></div>
               <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(premUntil)}</b> (осталось <b>${daysLeft} дн.</b>)</div>
             </div>
-            <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
+                       <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=extend" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
           </div>
         `;
                   } else if (currentUser) {
         statusBlockHtml = `
           <div>
             <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Базовый аккаунт</div>
-            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Стоимость подписки — <b style="color:var(--text);">${premPriceRub} ₽ / мес.</b> По вопросам приобретения можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" style="color:var(--link); text-decoration:underline;">написать администратору</a>.</div>
+            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Стоимость подписки — <b style="color:var(--text);">${premPriceRub} ₽ / мес.</b> По вопросам приобретения можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=buy" style="color:var(--link); text-decoration:underline;">написать администратору</a>.</div>
           </div>
         `;
+
       } else {
 
         statusBlockHtml = `
@@ -12738,17 +12739,18 @@
               <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: <span style="color:#58a6ff;">Премиум активен</span></div>
               <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(settingsPremUntil)}</b> (осталось <b>${settingsPremDaysLeft} дн.</b>)</div>
             </div>
-            <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
+                       <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=extend" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
           </div>
         `;
             } else {
         settingsStatusCardHtml = `
           <div>
             <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: Базовый аккаунт</div>
-            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Стоимость подписки — <b style="color:var(--text);">${settingsPremPrice} ₽ / мес.</b> По вопросам приобретения можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" style="color:var(--link); text-decoration:underline;">написать администратору</a>. <a href="/premium" style="color:var(--link); text-decoration:underline;">Подробнее</a></div>
+            <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Стоимость подписки — <b style="color:var(--text);">${settingsPremPrice} ₽ / мес.</b> По вопросам приобретения можно <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=buy" style="color:var(--link); text-decoration:underline;">написать администратору</a>. <a href="/premium" style="color:var(--link); text-decoration:underline;">Подробнее</a></div>
           </div>
         `;
       }
+
       const createdAtTs = Number(userDocData.createdAt || (currentUser.metadata?.creationTime ? Date.parse(currentUser.metadata.creationTime) : 0));
       const wrap = document.createElement('div');
       wrap.className = 'panel-wrap';
@@ -13392,12 +13394,19 @@
             initialTargetUid = qPeer.docs[0].id;
             initialTargetLogin = qPeer.docs[0].data()?.login || initialTargetLogin;
           }
-          if (!initialTargetUid) {
+                   if (!initialTargetUid) {
             const artPeerSnap = await db.collection('articles_meta').where('ownerLogin', '==', lowPeer).limit(1).get().catch(() => null);
             if (artPeerSnap && !artPeerSnap.empty) {
               initialTargetUid = String(artPeerSnap.docs[0].data()?.ownerUid || '').trim();
             }
           }
+          if (!initialTargetUid) {
+            const fullArtSnap = await db.collection('articles').where('ownerLogin', '==', lowPeer).limit(1).get().catch(() => null);
+            if (fullArtSnap && !fullArtSnap.empty) {
+              initialTargetUid = String(fullArtSnap.docs[0].data()?.ownerUid || '').trim();
+            }
+          }
+
         } catch (e) {}
       }
       if (isAdminInspectMode) {
@@ -13784,9 +13793,24 @@
       const CHECK_DOUBLE_SVG = '<svg width="16" height="13" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="19 6 8 17 3 12"/><polyline points="26 6 15 17 12.5 14.5"/></svg>';
       let allMessages = [];
       let localPendingMsgs = [];
-           let activePeerUid = initialTargetUid || '';
+             let activePeerUid = initialTargetUid || '';
       let activePeerLogin = initialTargetLogin || '';
-      if (activePeerUid) restoreSmsDraft();
+      const prefillType = (urlParams.get('prefill') || '').trim();
+      const prefillTextMap = {
+        buy: 'Привет! Я хочу приобрести подписку Premium на 30 дней.',
+        extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.'
+      };
+      if (activePeerUid) {
+        restoreSmsDraft();
+      }
+      if (prefillTextMap[prefillType]) {
+        msgInputEl.value = prefillTextMap[prefillType];
+        if (activePeerUid) saveSmsDraft();
+        setTimeout(() => {
+          msgInputEl.focus();
+          msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
+        }, 50);
+      }
 
       const peerRoleCache = new Map();
 
