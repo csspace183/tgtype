@@ -9723,8 +9723,24 @@
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
 
         };
-        pingPresence();
-        setInterval(pingPresence, 25000);
+               pingPresence();
+        setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            pingPresence();
+            if (typeof window.refreshPanelOnlineNow === 'function') {
+              window.refreshPanelOnlineNow();
+            }
+          }
+        }, 45000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            exitSent = false;
+            pingPresence();
+            if (typeof window.refreshPanelOnlineNow === 'function') {
+              window.refreshPanelOnlineNow();
+            }
+          }
+        });
         let exitSent = false;
         const saveLastExitTab = () => {
           if (exitSent || !db || !visitorId) return;
@@ -12696,7 +12712,7 @@
         };
                 liveState.presenceDocs.forEach((d, idx) => {
           addUniqueVisitor(d, idx);
-          if (d && !d.isOffline && d.lastSeen && (now - d.lastSeen) <= 45 * 1000) {
+          if (d && !d.isOffline && d.lastSeen && (now - d.lastSeen) <= 65 * 1000) {
             onlineUsersList.push(d);
           }
         });
@@ -12803,7 +12819,7 @@
               if (extraTag && !list.includes(extraTag)) list.push(extraTag);
               return list;
             };
-                        const isNowOnline = Boolean(!u.isOffline && u.lastSeen && (now - u.lastSeen) <= 45 * 1000);
+                        const isNowOnline = Boolean(!u.isOffline && u.lastSeen && (now - u.lastSeen) <= 65 * 1000);
 
             const vStart = Number(u.visitStartedAt) || 0;
             const vEnd = isNowOnline ? now : (Number(u.lastSeen) || 0);
@@ -13763,11 +13779,10 @@
           renderLivePanel();
         }, () => { loadedFlags.reports = true; renderLivePanel(); })
       );
-      // Периодическая перепроверка таймаута онлайна (45 секунд), если вкладки закрылись молча
-      panelRefreshTimer = setInterval(() => {
+            // Проверка онлайна синхронно с 45-секундным циклом пинга
+      window.refreshPanelOnlineNow = () => {
         if (pathSlug === 'panel') renderLivePanel();
-      }, 10000);
-
+      };
             maintToggle.addEventListener('change', async () => {
         const val = maintToggle.checked;
         maintToggle.disabled = true;
