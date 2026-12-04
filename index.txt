@@ -10679,11 +10679,13 @@
         </div>
                 <div class="panel-section">
           <div class="panel-section-head">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <h4 class="panel-section-title"><span class="panel-logs-pulse-dot" title="Логи обновляются в реальном времени"></span><span id="logsSectionTitle">Журнал событий</span></h4>
               <button type="button" id="downloadLogsBtn" class="panel-online-btn" style="display:none;">Скачать</button>
               <button type="button" id="clearLogsBtn" class="panel-online-btn" style="display:none;">Очистить</button>
+              <span id="logsLastClearedLabel" style="display:none; font-size:11.5px; font-weight:400; color:var(--muted);"></span>
             </div>
+
                         <div class="panel-live-time" title="Автоматическое обновление в реальном времени">
               <span class="panel-live-dot" id="logsLiveDot"></span>
               <span id="logsLastSyncText">Обновлено: —</span>
@@ -11693,10 +11695,12 @@
           clearReportsBtn.disabled = false;
         }
       });
-      const logsContainer = wrap.querySelector('#logsContainer');
+           const logsContainer = wrap.querySelector('#logsContainer');
       const logsSectionTitle = wrap.querySelector('#logsSectionTitle');
       const downloadLogsBtn = wrap.querySelector('#downloadLogsBtn');
       const clearLogsBtn = wrap.querySelector('#clearLogsBtn');
+      const logsLastClearedLabel = wrap.querySelector('#logsLastClearedLabel');
+
       const logsFilterBar = wrap.querySelector('#logsFilterBar');
       const logsSearchInput = wrap.querySelector('#logsSearchInput');
       const logsFilterPills = wrap.querySelectorAll('[data-log-filter]');
@@ -12505,12 +12509,16 @@
             docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
             await batch.commit();
           }
-                    liveState.logs = [];
+                   const clearedAt = Date.now();
+          await db.collection('settings').doc('global').set({ logsLastClearedAt: clearedAt }, { merge: true }).catch(() => {});
+          liveState.cfg.logsLastClearedAt = clearedAt;
+          liveState.logs = [];
           liveState.logsVisibleCount = 5;
           liveState.logsFullHeight = false;
           renderLivePanel();
 
           showToast('Журнал событий очищен');
+
         } catch (err) {
           alert('Ошибка очистки логов: ' + err.message);
         } finally {
@@ -13381,9 +13389,18 @@
         } else {
           logsSectionTitle.textContent = 'Журнал событий';
         }
-
         downloadLogsBtn.style.display = allSortedLogs.length > 0 ? 'inline-block' : 'none';
         clearLogsBtn.style.display = allSortedLogs.length > 0 ? 'inline-block' : 'none';
+        if (logsLastClearedLabel) {
+          const lastClearedTs = Number(liveState.cfg.logsLastClearedAt || 0);
+          if (lastClearedTs > 0) {
+            logsLastClearedLabel.style.display = 'inline';
+            logsLastClearedLabel.textContent = `Очищался: ${formatRuDate(lastClearedTs)}`;
+          } else {
+            logsLastClearedLabel.style.display = 'none';
+          }
+        }
+
         if (sortedLogs.length === 0) {
           logsContainer.innerHTML = `<div style="font-size:13px; color:var(--muted);">${allSortedLogs.length === 0 ? 'Событий пока нет.' : 'По выбранному фильтру событий не найдено.'}</div>`;
         } else {
