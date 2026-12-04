@@ -13389,11 +13389,105 @@
           }
         } catch (e) {}
       }
-      const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
+            const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
       let initialTargetUid = (urlParams.get('to') || '').trim();
       let initialTargetLogin = pathSmsLogin || (urlParams.get('login') || '').trim();
+      const prefillType = (urlParams.get('prefill') || '').trim();
+      const prefillTextMap = {
+        buy: 'Привет! Я хочу приобрести подписку Premium на 30 дней.',
+        extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.'
+      };
 
-      if (!initialTargetUid && initialTargetLogin) {
+      const SMS_DRAFT_PREFIX = 'tgtype_sms_draft_v1_';
+      let activePeerUid = initialTargetUid || '';
+      let activePeerLogin = initialTargetLogin || '';
+      let editingMsgObj = null;
+      let replyingMsgObj = null;
+
+      const saveSmsDraft = () => {
+        if (!activePeerUid || editingMsgObj) return;
+        const val = msgInputEl.value;
+        if (val.trim()) {
+          localStorage.setItem(SMS_DRAFT_PREFIX + activePeerUid, val);
+        } else {
+          localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
+        }
+      };
+      const restoreSmsDraft = () => {
+        if (!activePeerUid || editingMsgObj) return;
+        msgInputEl.value = localStorage.getItem(SMS_DRAFT_PREFIX + activePeerUid) || '';
+      };
+      const clearSmsDraft = () => {
+        if (!activePeerUid) return;
+        localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
+      };
+      msgInputEl.addEventListener('input', saveSmsDraft);
+
+      // 1. Сначала получаем прошлые сообщения, чтобы найти существующий диалог с адресатом
+      try {
+        const [inInitSnap, outInitSnap] = await Promise.all([
+          db.collection('messages').where('toUid', '==', myUid).get().catch(() => ({ docs: [] })),
+          db.collection('messages').where('fromUid', '==', myUid).get().catch(() => ({ docs: [] }))
+        ]);
+        const initAll = [
+          ...inInitSnap.docs.map(d => ({ docId: d.id, ...d.data() })),
+          ...outInitSnap.docs.map(d => ({ docId: d.id, ...d.data() }))
+        ];
+
+        if (!activePeerUid && initialTargetLogin) {
+          const lowPeer = initialTargetLogin.toLowerCase();
+          // Проверяем, был ли уже диалог с этим пользователем в истории сообщений
+          const foundInHistory = initAll.find(m => {
+            const pUid = m.toUid === myUid ? m.fromUid : m.toUid;
+            const pLog = String(m.toUid === myUid ? (m.fromLogin || '') : (m.toLogin || '')).toLowerCase();
+            return pUid && pUid !== myUid && pLog === lowPeer;
+          });
+
+          if (foundInHistory) {
+            activePeerUid = foundInHistory.toUid === myUid ? foundInHistory.fromUid : foundInHistory.toUid;
+            activePeerLogin = (foundInHistory.toUid === myUid ? foundInHistory.fromLogin : foundInHistory.toLogin) || initialTargetLogin;
+          } else {
+            // Если диалога ещё не было — находим UID пользователя и создаём новый диалог
+            if (lowPeer === ADMIN_LOGIN) {
+              activePeerLogin = ADMIN_LOGIN;
+              const globSnap = await db.collection('settings').doc('global').get().catch(() => null);
+              if (globSnap && globSnap.exists && globSnap.data()?.adminUid) {
+                activePeerUid = String(globSnap.data().adminUid).trim();
+              }
+              if (!activePeerUid) {
+                const uAdm = await db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null);
+                if (uAdm && !uAdm.empty) activePeerUid = uAdm.docs[0].id;
+              }
+              if (!activePeerUid) activePeerUid = 'admin_lordman';
+            } else {
+              const uPeer = await db.collection('users').where('login', '==', lowPeer).limit(1).get().catch(() => null);
+              if (uPeer && !uPeer.empty) {
+                activePeerUid = uPeer.docs[0].id;
+                activePeerLogin = uPeer.docs[0].data()?.login || initialTargetLogin;
+              }
+            }
+          }
+        }
+      } catch (e) {}
+
+      if (activePeerUid) {
+        restoreSmsDraft();
+      }
+      if (prefillTextMap[prefillType] && activePeerUid) {
+        msgInputEl.value = prefillTextMap[prefillType];
+        saveSmsDraft();
+        setTimeout(() => {
+          msgInputEl.focus();
+          msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
+        }, 50);
+      }
+
+      const CHECK_SINGLE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+      const CHECK_DOUBLE_SVG = '<svg width="16" height="13" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="19 6 8 17 3 12"/><polyline points="26 6 15 17 12.5 14.5"/></svg>';
+      let allMessages = [];
+      let localPendingMsgs = [];
+      const peerRoleCache = new Map();
+
         const lowPeer = initialTargetLogin.toLowerCase();
         if (lowPeer === ADMIN_LOGIN) {
           initialTargetLogin = ADMIN_LOGIN;
@@ -13583,20 +13677,6 @@
            const sendFormEl = layout.querySelector('#smsSendForm');
       const msgInputEl = layout.querySelector('#smsMsgInput');
       const sendBtnEl = layout.querySelector('#smsSendBtn');
-
-      const SMS_DRAFT_PREFIX = 'tgtype_sms_draft_v1_';
-      const saveSmsDraft = () => {
-        if (!activePeerUid || editingMsgObj) return;
-        const val = msgInputEl.value;
-        if (val.trim()) {
-          localStorage.setItem(SMS_DRAFT_PREFIX + activePeerUid, val);
-        } else {
-          localStorage.removeItem(SMS_DRAFT_PREFIX + activePeerUid);
-        }
-      };
-      const restoreSmsDraft = () => {
-        if (!activePeerUid || editingMsgObj) return;
-        msgInputEl.value = localStorage.getItem(SMS_DRAFT_PREFIX + activePeerUid) || '';
       };
       const clearSmsDraft = () => {
         if (!activePeerUid) return;
@@ -13877,10 +13957,7 @@
       const replyBannerEl = layout.querySelector('#smsReplyBanner');
       const replyBannerAuthorEl = layout.querySelector('#smsReplyBannerAuthor');
       const replyBannerTextEl = layout.querySelector('#smsReplyBannerText');
-      const cancelReplyMsgBtn = layout.querySelector('#smsCancelReplyBtn');
-      let editingMsgObj = null;
-      let replyingMsgObj = null;
-
+    const cancelReplyMsgBtn = layout.querySelector('#smsCancelReplyBtn');
       const getMsgShortSummary = (m) => {
         const attLabels = { image: '📷 Фото', video: '🎬 Видео', audio: '🎵 Аудио', embed: '🎵 Виджет', file: '📎 Файл' };
         return (m.text || '').trim() || (m.attachment ? (attLabels[m.attachment.kind] || '📎 Вложение') : 'Сообщение');
