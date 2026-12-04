@@ -10340,10 +10340,15 @@
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
           };
-
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
+          if (uUid) {
+            db.collection('users').doc(uUid).set({
+              lastLoginAt: Date.now()
+            }, { merge: true }).catch(() => {});
+          }
 
         };
+
                pingPresence();
         setInterval(() => {
           if (document.visibilityState === 'visible') {
@@ -10367,12 +10372,18 @@
           if (exitSent || !db || !visitorId) return;
           exitSent = true;
           const exitPath = window.location.pathname || '/';
-          db.collection('presence').doc(visitorId).set({
+                    db.collection('presence').doc(visitorId).set({
             lastExitPath: exitPath,
             isOffline: true,
             lastSeen: Date.now()
           }, { merge: true }).catch(() => {});
+          if (auth && auth.currentUser && auth.currentUser.uid) {
+            db.collection('users').doc(auth.currentUser.uid).set({
+              lastLoginAt: Date.now() - 120000
+            }, { merge: true }).catch(() => {});
+          }
         };
+
         window.addEventListener('pagehide', saveLastExitTab);
         window.addEventListener('beforeunload', saveLastExitTab);
 
@@ -11215,7 +11226,8 @@
                 let publicCount = 0;
         let todayPublicCount = 0;
         let lastSeenTs = Number(uData.lastLoginAt || regTs || 0);
-        let isOnlineNow = false;
+        const now = Date.now();
+        let isOnlineNow = Boolean(lastSeenTs && (now - lastSeenTs) <= 65 * 1000);
         const profDayStart = new Date();
         profDayStart.setHours(0, 0, 0, 0);
         const profDayStartTs = profDayStart.getTime();
@@ -11233,8 +11245,6 @@
               if (cTs >= profDayStartTs) todayPublicCount++;
             }
           });
-
-          const now = Date.now();
           if (presSnap && !presSnap.empty) {
             presSnap.forEach(d => {
               const p = d.data() || {};
@@ -11246,6 +11256,7 @@
             });
           }
         }
+
         const isGuestPreview = params.get('view') === 'guest';
         const isSelf = !isGuestPreview && Boolean(currentUser && resolvedUid && currentUser.uid === resolvedUid);
         const isLordmanViewer = !isGuestPreview && Boolean(currentUser && isAdmin(currentUser));
