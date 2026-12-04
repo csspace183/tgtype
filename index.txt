@@ -3858,7 +3858,23 @@
       </div>
     </div>
   </div>
+      <div id="extendPremModal" class="modal-bg">
+    <div class="modal-box" style="max-width:320px;">
+      <h3>Продлить Премиум</h3>
+      <div id="extendPremTarget" style="font-size:13px; color:var(--muted); margin-bottom:12px; word-break:break-word;"></div>
+      <form id="extendPremForm">
+        <input type="number" id="extendPremDaysInput" min="1" max="3650" value="30" placeholder="Количество дней (1–3650)">
+        <div id="extendPremErr" style="font-size:12px; color:#d9534f; margin-bottom:8px; min-height:16px;"></div>
+        <div class="modal-btns">
+          <button type="submit" class="btn-primary">Продлить</button>
+          <button type="button" id="cancelExtendPremBtn" class="btn-secondary">Отмена</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
            <div id="switchPassModal" class="modal-bg">
+
     <div class="modal-box" style="max-width:320px;">
 
       <h3 id="switchPassTitle">Переключение аккаунта</h3>
@@ -4180,10 +4196,57 @@
         days: days
       });
     });
-    document.getElementById('cancelBanModalBtn').addEventListener('click', () => closeBanModal(null));
+        document.getElementById('cancelBanModalBtn').addEventListener('click', () => closeBanModal(null));
     banModal.addEventListener('click', e => {
       if (e.target === banModal) closeBanModal(null);
     });
+
+    const extendPremModal = document.getElementById('extendPremModal');
+    const extendPremTarget = document.getElementById('extendPremTarget');
+    const extendPremForm = document.getElementById('extendPremForm');
+    const extendPremDaysInput = document.getElementById('extendPremDaysInput');
+    const extendPremErr = document.getElementById('extendPremErr');
+    let pendingExtendPremResolve = null;
+
+    function openExtendPremModal(loginName) {
+      return new Promise(resolve => {
+        pendingExtendPremResolve = resolve;
+        extendPremTarget.innerHTML = `Пользователь: <b style="color:#2f80ed;">${escapeHtml(loginName)}</b>`;
+        extendPremDaysInput.value = '30';
+        extendPremErr.textContent = '';
+        extendPremModal.style.display = 'flex';
+        setTimeout(() => {
+          extendPremDaysInput.focus();
+          extendPremDaysInput.select();
+        }, 30);
+      });
+    }
+
+    function closeExtendPremModal(daysVal = null) {
+      extendPremModal.style.display = 'none';
+      if (pendingExtendPremResolve) {
+        const fn = pendingExtendPremResolve;
+        pendingExtendPremResolve = null;
+        fn(daysVal);
+      }
+    }
+
+    extendPremForm.addEventListener('submit', e => {
+      e.preventDefault();
+      const days = parseInt(extendPremDaysInput.value, 10);
+      if (isNaN(days) || days < 1 || days > 3650) {
+        extendPremErr.textContent = 'Укажите число дней от 1 до 3650.';
+        extendPremDaysInput.focus();
+        return;
+      }
+      extendPremErr.textContent = '';
+      closeExtendPremModal(days);
+    });
+    document.getElementById('cancelExtendPremBtn').addEventListener('click', () => closeExtendPremModal(null));
+    extendPremModal.addEventListener('click', e => {
+      if (e.target === extendPremModal) closeExtendPremModal(null);
+    });
+
     const confirmModal = document.getElementById('confirmModal');
     const confirmModalTitle = document.getElementById('confirmModalTitle');
     const confirmModalText = document.getElementById('confirmModalText');
@@ -14337,14 +14400,9 @@
                   </div>
                 </td>
               `;
-              tr.querySelector('.extend-prem-row-btn').addEventListener('click', async e => {
-                const rawDays = prompt(`На сколько дней продлить Премиум для ${pLogin}?`, '30');
-                if (rawDays === null) return;
-                const addDays = parseInt(rawDays.trim(), 10);
-                if (isNaN(addDays) || addDays < 1 || addDays > 3650) {
-                  showToast('Укажите число дней от 1 до 3650', true);
-                  return;
-                }
+                            tr.querySelector('.extend-prem-row-btn').addEventListener('click', async e => {
+                const addDays = await openExtendPremModal(pLogin);
+                if (!addDays) return;
                 const btn = e.target;
                 btn.disabled = true;
                 try {
