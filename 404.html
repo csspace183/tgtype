@@ -1700,35 +1700,56 @@
       min-height: 0;
       overflow: hidden;
     }
-        .sms-threads-list {
+         .sms-scroll-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .sms-threads-list {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      padding-right: 3px;
+      padding-right: 6px;
+      scrollbar-width: none;
     }
     .sms-threads-list::-webkit-scrollbar,
     .sms-messages-box::-webkit-scrollbar {
-      width: 6px;
+      display: none;
     }
-    .sms-threads-list::-webkit-scrollbar-track,
-    .sms-messages-box::-webkit-scrollbar-track {
-      background: transparent;
+    .sms-custom-scrollbar {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      right: 1px;
+      width: 5px;
+      z-index: 15;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      pointer-events: none;
     }
-       .sms-threads-list::-webkit-scrollbar-thumb,
-    .sms-messages-box::-webkit-scrollbar-thumb {
-      background-color: rgba(150, 150, 150, 0.15);
+    .sms-scroll-wrap:hover .sms-custom-scrollbar.is-scrollable,
+    .sms-custom-scrollbar.is-visible.is-scrollable,
+    .sms-custom-scrollbar.is-dragging.is-scrollable {
+      opacity: 1;
+      pointer-events: auto;
+      transition: opacity 0.15s ease;
+    }
+    .sms-custom-thumb {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      min-height: 28px;
       border-radius: 999px;
+      background: rgba(155, 165, 180, 0.45);
+      cursor: pointer;
+      transition: background-color 0.15s ease;
     }
-    .sms-threads-card:hover .sms-threads-list::-webkit-scrollbar-thumb,
-    .sms-threads-list:hover::-webkit-scrollbar-thumb,
-    .sms-chat-card:hover .sms-messages-box::-webkit-scrollbar-thumb,
-    .sms-messages-box:hover::-webkit-scrollbar-thumb {
-      background-color: rgba(160, 170, 185, 0.55) !important;
-    }
-
-    .sms-threads-list::-webkit-scrollbar-thumb:hover,
-    .sms-messages-box::-webkit-scrollbar-thumb:hover {
-      background-color: rgba(160, 170, 185, 0.7);
+    .sms-custom-thumb:hover,
+    .sms-custom-scrollbar.is-dragging .sms-custom-thumb {
+      background: rgba(155, 165, 180, 0.78);
     }
 
        .sms-thread-item {
@@ -1805,14 +1826,15 @@
       text-align: center;
       flex-shrink: 0;
     }
-      .sms-messages-box {
+         .sms-messages-box {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      padding: 6px 4px 12px 2px;
+      padding: 6px 8px 12px 2px;
+      scrollbar-width: none;
     }
 
            .sms-chat-card {
@@ -13185,15 +13207,20 @@
       const layout = document.createElement('div');
       layout.className = 'sms-layout';
            layout.innerHTML = `
-               <div class="sms-threads-card">
+                      <div class="sms-threads-card">
           <div id="smsThreadsHeader" style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--muted); margin-bottom:10px;">Диалоги</div>
-          <div id="smsThreadsList" class="sms-threads-list"></div>
+          <div class="sms-scroll-wrap">
+            <div id="smsThreadsList" class="sms-threads-list"></div>
+          </div>
         </div>
 
-               <div class="sms-chat-card" id="smsChatCard">
+        <div class="sms-chat-card" id="smsChatCard">
           <div id="smsDropZoneOverlay" class="sms-drop-zone-overlay">Отпустите файл, чтобы прикрепить к сообщению</div>
           <div id="smsChatHeader" style="font-size:14px; font-weight:700; padding-bottom:8px; border-bottom:1px solid var(--border-light); margin-bottom:8px;">Выберите диалог</div>
-          <div id="smsMessagesBox" class="sms-messages-box"></div>
+          <div class="sms-scroll-wrap">
+            <div id="smsMessagesBox" class="sms-messages-box"></div>
+          </div>
+
                    <div id="smsComposerWrap" class="sms-composer-wrap" style="display:none;">
             <div id="smsEmojiPopover" class="sms-emoji-popover"></div>
             <div id="smsEditBanner" class="sms-edit-banner">
@@ -13226,10 +13253,87 @@
 
       `;
       storyEl.after(layout);
-
       const threadsListEl = layout.querySelector('#smsThreadsList');
       const chatHeaderEl = layout.querySelector('#smsChatHeader');
       const messagesBoxEl = layout.querySelector('#smsMessagesBox');
+
+      function attachTelegramScrollbar(scrollEl) {
+        const wrap = scrollEl?.parentElement;
+        if (!wrap) return;
+        const bar = document.createElement('div');
+        bar.className = 'sms-custom-scrollbar';
+        const thumb = document.createElement('div');
+        thumb.className = 'sms-custom-thumb';
+        bar.appendChild(thumb);
+        wrap.appendChild(bar);
+
+        let fadeTimer = null;
+        let isDragging = false;
+        let dragStartY = 0;
+        let dragStartScroll = 0;
+
+        const pokeFade = () => {
+          bar.classList.add('is-visible');
+          clearTimeout(fadeTimer);
+          fadeTimer = setTimeout(() => {
+            if (!isDragging) bar.classList.remove('is-visible');
+          }, 1000);
+        };
+
+        const sync = () => {
+          const { scrollTop, scrollHeight, clientHeight } = scrollEl;
+          if (scrollHeight <= clientHeight + 2) {
+            bar.classList.remove('is-scrollable');
+            return;
+          }
+          bar.classList.add('is-scrollable');
+          const trackH = bar.clientHeight || clientHeight;
+          const thumbH = Math.max(28, Math.round((clientHeight / scrollHeight) * trackH));
+          const maxScroll = scrollHeight - clientHeight;
+          const maxTop = Math.max(0, trackH - thumbH);
+          const top = maxScroll > 0 ? Math.round((scrollTop / maxScroll) * maxTop) : 0;
+          thumb.style.height = thumbH + 'px';
+          thumb.style.transform = `translateY(${top}px)`;
+        };
+
+        scrollEl.addEventListener('scroll', () => { sync(); pokeFade(); }, { passive: true });
+        wrap.addEventListener('mouseenter', () => { sync(); pokeFade(); });
+        new MutationObserver(sync).observe(scrollEl, { childList: true, subtree: true });
+        new ResizeObserver(sync).observe(scrollEl);
+
+        thumb.addEventListener('mousedown', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          isDragging = true;
+          dragStartY = e.clientY;
+          dragStartScroll = scrollEl.scrollTop;
+          bar.classList.add('is-dragging');
+          document.body.style.userSelect = 'none';
+        });
+
+        window.addEventListener('mousemove', e => {
+          if (!isDragging) return;
+          const trackH = bar.clientHeight || scrollEl.clientHeight;
+          const thumbH = thumb.offsetHeight || 28;
+          const maxTop = Math.max(1, trackH - thumbH);
+          const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+          scrollEl.scrollTop = dragStartScroll + ((e.clientY - dragStartY) / maxTop) * maxScroll;
+        });
+
+        window.addEventListener('mouseup', () => {
+          if (!isDragging) return;
+          isDragging = false;
+          bar.classList.remove('is-dragging');
+          document.body.style.userSelect = '';
+          pokeFade();
+        });
+
+        requestAnimationFrame(sync);
+      }
+
+      attachTelegramScrollbar(threadsListEl);
+      attachTelegramScrollbar(messagesBoxEl);
+
       const chatCardEl = layout.querySelector('#smsChatCard');
       const dropZoneOverlayEl = layout.querySelector('#smsDropZoneOverlay');
       const composerWrapEl = layout.querySelector('#smsComposerWrap');
