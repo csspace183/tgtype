@@ -11606,7 +11606,9 @@
               authProfileBtn.classList.toggle('is-role-premium', curIsPrem);
             }
           }
-          if (prevPremJson !== nextPremJson) {
+                   const isFirstGlobSync = !window.__tgGlobalPremSyncedOnce;
+          window.__tgGlobalPremSyncedOnce = true;
+          if (prevPremJson !== nextPremJson || isFirstGlobSync) {
             if (pathSlug === 'settings') loadSettingsPage();
             else if (pathSlug === 'premium') loadPremiumPage();
             else if (isUserProfileRoute) loadUserProfilePage();
@@ -12954,6 +12956,17 @@
 
         if (isSelf || isViewerSameLogin) isOnlineNow = true;
                // Определение роли: Админ / Премиум / Пользователь
+        if (!window.__tgGlobalPremSyncedOnce && db) {
+          try {
+            const freshGlob = await db.collection('settings').doc('global').get();
+            if (freshGlob.exists) {
+              const gCfg = freshGlob.data() || {};
+              globalPremiumUsers = (gCfg.premiumUsers && typeof gCfg.premiumUsers === 'object') ? { ...gCfg.premiumUsers } : {};
+              localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+              window.__tgGlobalPremSyncedOnce = true;
+            }
+          } catch (e) {}
+        }
         const premUntil = getUserPremiumUntil(displayLoginLow, Number(uData.premiumUntil || 0));
         const isTargetAdmin = displayLoginLow === ADMIN_LOGIN;
 
