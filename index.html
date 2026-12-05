@@ -12063,12 +12063,12 @@
                         if (!sessionStorage.getItem('tgtype_session_auth_at')) {
               sessionStorage.setItem('tgtype_session_auth_at', String(Date.now()));
             }
-                                 if (db) {
+                                           if (db) {
               db.collection('users').doc(user.uid).get().then(async uDoc => {
-                                              let uD = uDoc.exists ? (uDoc.data() || {}) : null;
-                const cachedUidPrem = Number(localStorage.getItem('tgtype_prem_until_' + user.uid) || 0);
-                let maxPremUntil = Math.max(Number(uD?.premiumUntil || 0), cachedUidPrem > Date.now() ? cachedUidPrem : 0);
-                                if ((!maxPremUntil || !uD?.nickEmoji) && login) {
+                let uD = uDoc.exists ? (uDoc.data() || {}) : null;
+                localStorage.removeItem('tgtype_prem_until_' + user.uid);
+                let maxPremUntil = adminFlag ? 0 : Number(uD?.premiumUntil || 0);
+                if (login) {
                   const qSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
                   if (qSnap && !qSnap.empty) {
                     qSnap.forEach(docItem => {
@@ -12079,10 +12079,10 @@
                     });
                   }
                 }
-                if (maxPremUntil > Date.now()) {
-                  localStorage.setItem('tgtype_prem_until_' + user.uid, String(maxPremUntil));
-                } else {
-                  localStorage.removeItem('tgtype_prem_until_' + user.uid);
+                if (!adminFlag && maxPremUntil > Date.now() && Number(uD?.premiumUntil || 0) !== maxPremUntil) {
+                  db.collection('users').doc(user.uid).set({ uid: user.uid, login, premiumUntil: maxPremUntil }, { merge: true }).catch(() => {});
+                }
+                if (maxPremUntil <= Date.now()) {
                   localStorage.setItem('tgtype_is_premium', '0');
                   if (!adminFlag) {
                     localStorage.removeItem('tgtype_nick_emoji_' + user.uid);
@@ -12811,11 +12811,8 @@
               }, { merge: true }).catch(() => {});
             }
           }
+          localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
 
-          const cachedSelfPrem = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
-          if (cachedSelfPrem > Number(uData.premiumUntil || 0)) {
-            uData.premiumUntil = cachedSelfPrem;
-          }
         }
         const regTs = Number(uData.createdAt || 0);
 
@@ -13514,33 +13511,22 @@
       }
             if (currentUser && db) {
         isAdminAcc = isAdmin(currentUser);
-        try {
-          let uData = null;
+               try {
+          localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
           const uSnap = await db.collection('users').doc(currentUser.uid).get();
-                             const cachedPremForUid = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
-          if (cachedPremForUid > Date.now()) {
-            premUntil = Math.max(premUntil, cachedPremForUid);
-          }
           if (uSnap.exists) {
-            uData = uSnap.data() || {};
-            premUntil = Math.max(premUntil, Number(uData.premiumUntil || 0));
+            premUntil = Math.max(premUntil, Number(uSnap.data()?.premiumUntil || 0));
           }
           const curLogin = getLoginName(currentUser);
-          if (curLogin && !premUntil) {
-            const qSnap = await db.collection('users').where('login', '==', curLogin).limit(1).get().catch(() => null);
+          if (curLogin) {
+            const qSnap = await db.collection('users').where('login', '==', curLogin).get().catch(() => null);
             if (qSnap && !qSnap.empty) {
-              const dt = qSnap.docs[0].data() || {};
-              premUntil = Math.max(premUntil, Number(dt.premiumUntil || 0));
+              qSnap.forEach(d => {
+                premUntil = Math.max(premUntil, Number(d.data()?.premiumUntil || 0));
+              });
             }
           }
-          if (premUntil > Date.now()) {
-            localStorage.setItem('tgtype_prem_until_' + currentUser.uid, String(premUntil));
-          } else {
-            localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
-          }
-
         } catch (e) {}
-      }
 
             const now = Date.now();
       const isPremActive = !isAdminAcc && premUntil > now;
@@ -13820,11 +13806,11 @@
       const allowDmInitial = cachedDm !== null ? (cachedDm !== '0') : (userDocData.allowDirectMessages !== false);
       const showActivityInitial = cachedAct !== null ? (cachedAct !== '0') : (userDocData.showLastActivity !== false);
       const autoAudioInitial = isAudioAutoplayEnabled();
+      localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
+      const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
+      const settingsPremUntil = Number(userDocData.premiumUntil || 0);
+      const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
 
-           const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
-      const cachedSettingsPrem = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
-      const settingsPremUntil = Math.max(Number(userDocData.premiumUntil || 0), cachedSettingsPrem > Date.now() ? cachedSettingsPrem : 0);
-            const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
       const settingsPremLeftLabel = isSettingsPremium ? formatPremiumTimeLeft(settingsPremUntil) : '';
 
       const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
@@ -17655,17 +17641,20 @@
         premStatusMsg.style.color = 'var(--muted)';
         premStatusMsg.textContent = 'Поиск пользователя...';
         try {
-          const uSnap = await db.collection('users').where('login', '==', targetLogin).limit(1).get();
+                    const uSnap = await db.collection('users').where('login', '==', targetLogin).get();
           if (uSnap.empty) {
             premStatusMsg.style.color = '#d9534f';
             premStatusMsg.textContent = `Пользователь «${targetLogin}» не найден.`;
             return;
           }
-          const doc = uSnap.docs[0];
+          const sortedDocs = [...uSnap.docs].sort((a, b) => (Number(b.data()?.lastLoginAt) || 0) - (Number(a.data()?.lastLoginAt) || 0));
+          const doc = sortedDocs[0];
           const data = doc.data() || {};
-          const uid = data.uid || doc.id;
+          const uid = doc.id;
           const loginName = data.login || targetLogin;
-          const premUntil = Number(data.premiumUntil || 0);
+          let premUntil = 0;
+          sortedDocs.forEach(d => { premUntil = Math.max(premUntil, Number(d.data()?.premiumUntil || 0)); });
+
           const isPremActive = premUntil > Date.now();
 
           foundPremUser = { uid, login: loginName, premiumUntil: premUntil };
