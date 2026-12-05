@@ -9905,9 +9905,25 @@
           playBtn.innerHTML = AP_PLAY_SVG;
           playBtn.title = 'Воспроизвести';
         });
-        audio.addEventListener('ended', () => {
+                audio.addEventListener('ended', () => {
           playBtn.innerHTML = AP_PLAY_SVG;
           playBtn.title = 'Воспроизвести';
+          if (storyEl.isContentEditable || !isAudioAutoplayEnabled()) return;
+          const allAudios = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio audio')).filter(a => a && a.src);
+          const curIdx = allAudios.indexOf(audio);
+          if (curIdx >= 0 && curIdx + 1 < allAudios.length) {
+            const nextAudio = allAudios[curIdx + 1];
+            nextAudio.currentTime = 0;
+            nextAudio.muted = false;
+            nextAudio.play().catch(() => {});
+            const nextCard = nextAudio.closest('.tg-cloud-media');
+            if (nextCard) {
+              const rect = nextCard.getBoundingClientRect();
+              if (rect.top < 20 || rect.bottom > window.innerHeight - 20) {
+                nextCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            }
+          }
         });
         audio.addEventListener('loadedmetadata', syncTimeUI);
         audio.addEventListener('timeupdate', syncTimeUI);
@@ -9947,18 +9963,18 @@
       initCustomVideoPlayers();
       syncAllAudioAutoButtons();
       const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
-                   if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'premium' && !isSmsRoute && !isUserProfileRoute && pathSlug !== 'changelog') {
+      if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'premium' && !isSmsRoute && !isUserProfileRoute && pathSlug !== 'changelog') {
         try {
           const map = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {};
-          if (audioCards.length === 1) {
-            map[pathSlug] = 1;
+          if (audioCards.length >= 1) {
+            map[pathSlug] = audioCards.length;
           } else {
             delete map[pathSlug];
           }
           localStorage.setItem('tgtype_audio_slugs_v1', JSON.stringify(map));
         } catch (e) {}
       }
-            if (isArticleReadContext && audioCards.length === 1 && isAudioAutoplayEnabled()) {
+      if (isArticleReadContext && audioCards.length >= 1 && isAudioAutoplayEnabled()) {
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
         if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
