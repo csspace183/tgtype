@@ -13825,19 +13825,9 @@
       const allowDmInitial = cachedDm !== null ? (cachedDm !== '0') : (userDocData.allowDirectMessages !== false);
       const showActivityInitial = cachedAct !== null ? (cachedAct !== '0') : (userDocData.showLastActivity !== false);
       const autoAudioInitial = isAudioAutoplayEnabled();
-      localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
+            localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
       const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
       const settingsPremUntil = Number(userDocData.premiumUntil || 0);
-
-      const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
-
-      if (!isSettingsAdmin && !isSettingsPremium) {
-        localStorage.setItem('tgtype_is_premium', '0');
-        localStorage.removeItem('tgtype_nick_emoji_' + currentUser.uid);
-        if (login) localStorage.removeItem('tgtype_nick_emoji_login_' + login);
-      }
-
-      const settingsPremLeftLabel = isSettingsPremium ? formatPremiumTimeLeft(settingsPremUntil) : '';
 
       const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
             const canUseNickEmoji = isSettingsAdmin || isSettingsPremium;
@@ -17720,11 +17710,11 @@
           allSameLoginDocs.forEach(d => {
             if (!existingEmoji && d.data()?.nickEmoji) existingEmoji = extractSingleEmoji(d.data().nickEmoji);
           });
-                    const defaultPremEmoji = existingEmoji || '⭐';
+                             const defaultPremEmoji = existingEmoji || '⭐';
           const grantPatch = { premiumUntil: nextUntil, nickEmoji: defaultPremEmoji, nickEmojiHidden: false };
-          await db.collection('users').doc(foundPremUser.uid).set(grantPatch, { merge: true });
+          await db.collection('users').doc(foundPremUser.uid).set({ uid: foundPremUser.uid, login: targetLoginLow, ...grantPatch }, { merge: true });
           if (allSameLoginDocs && !allSameLoginDocs.empty) {
-            await Promise.all(allSameLoginDocs.docs.map(d => d.id !== foundPremUser.uid ? d.ref.set(grantPatch, { merge: true }).catch(() => {}) : Promise.resolve()));
+            await Promise.all(allSameLoginDocs.docs.map(d => d.ref.set(grantPatch, { merge: true }).catch(() => {})));
           }
 
           const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', targetLoginLow).get().catch(() => null);
