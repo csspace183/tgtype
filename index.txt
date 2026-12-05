@@ -13915,10 +13915,14 @@
               </div>
               <button type="button" id="smsCancelReplyBtn" title="Отменить ответ" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:0 4px;">✕</button>
             </div>
-            <div id="smsAttachPreview" class="sms-attach-preview">
-              <span id="smsAttachPreviewText" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+                       <div id="smsAttachPreview" class="sms-attach-preview">
+              <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                <img id="smsAttachPreviewThumb" class="sms-banner-thumb" src="" alt="" style="display:none;">
+                <span id="smsAttachPreviewText" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+              </div>
               <button type="button" id="smsClearAttachBtn" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:0 4px;">✕</button>
             </div>
+
             <form id="smsSendForm" style="display:flex; align-items:center; gap:6px;">
               <button type="button" id="smsAttachBtn" class="sms-icon-btn" title="Прикрепить фото, аудио, видео или файл">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
@@ -14083,9 +14087,17 @@
       const attachBtnEl = layout.querySelector('#smsAttachBtn');
       const fileInputEl = layout.querySelector('#smsFileInput');
       const attachPreviewEl = layout.querySelector('#smsAttachPreview');
+            const attachPreviewThumbEl = layout.querySelector('#smsAttachPreviewThumb');
       const attachPreviewTextEl = layout.querySelector('#smsAttachPreviewText');
       const clearAttachBtnEl = layout.querySelector('#smsClearAttachBtn');
+      attachPreviewThumbEl?.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!attachPreviewThumbEl.src) return;
+        lightboxImg.src = attachPreviewThumbEl.src;
+        lightboxOverlay.classList.add('open');
+      });
                 const sendFormEl = layout.querySelector('#smsSendForm');
+
       const msgInputEl = layout.querySelector('#smsMsgInput');
       const sendBtnEl = layout.querySelector('#smsSendBtn');
 
@@ -14174,18 +14186,34 @@
       });
       emojiPopoverEl.addEventListener('click', e => e.stopPropagation());
       document.addEventListener('click', () => emojiPopoverEl.classList.remove('open'));
-
       let pendingAttachment = null;
       const setPendingAttachment = att => {
         pendingAttachment = att;
         if (!att) {
           attachPreviewEl.classList.remove('is-visible');
           attachPreviewTextEl.textContent = '';
+          if (attachPreviewThumbEl) {
+            attachPreviewThumbEl.src = '';
+            attachPreviewThumbEl.style.display = 'none';
+          }
         } else {
-          attachPreviewTextEl.textContent = `📎 ${att.name || 'Вложение'}`;
+          if (attachPreviewThumbEl) {
+            if (att.kind === 'image' && att.url) {
+              attachPreviewThumbEl.src = att.url;
+              attachPreviewThumbEl.style.display = 'block';
+              attachPreviewTextEl.textContent = att.name || 'Изображение';
+            } else {
+              attachPreviewThumbEl.src = '';
+              attachPreviewThumbEl.style.display = 'none';
+              attachPreviewTextEl.textContent = `📎 ${att.name || 'Вложение'}`;
+            }
+          } else {
+            attachPreviewTextEl.textContent = `📎 ${att.name || 'Вложение'}`;
+          }
           attachPreviewEl.classList.add('is-visible');
         }
       };
+
       clearAttachBtnEl.addEventListener('click', () => setPendingAttachment(null));
 
       const prepareSmsFileAttachment = async file => {
