@@ -10570,11 +10570,13 @@
         showToast('Войдите в аккаунт для загрузки аудио/видео', true);
         return;
       }
-      await ensureCloudinaryConfigReady();
-      if (!cloudinaryUploadEnabled || !cloudinaryCloudName || !cloudinaryUploadPreset) {
+            await ensureCloudinaryConfigReady();
+      const canUseCloudinary = cloudinaryUploadEnabled || isAdmin(currentUser);
+      if (!canUseCloudinary || !cloudinaryCloudName || !cloudinaryUploadPreset) {
         showToast('Загрузка аудио/видео сейчас недоступна', true);
         return;
       }
+
       if (file.size > 100 * 1024 * 1024) {
         showToast('Файл больше 100 МБ (лимит облака)', true);
         return;
@@ -14382,8 +14384,8 @@
         if (!file) return;
         const mime = (file.type || '').toLowerCase();
         const name = String(file.name || 'file').trim();
-               if (mime.startsWith('image/')) {
-          if (!imagesUploadAllowed && !allowImagesInSmsOnly) {
+                             if (mime.startsWith('image/')) {
+          if (!imagesUploadAllowed && !allowImagesInSmsOnly && !isAdmin(currentUser)) {
             showToast('Загрузка картинок отключена', true);
             return;
           }
@@ -14414,9 +14416,10 @@
           }
           return;
         }
-                if (isSupportedCloudMediaFile(file)) {
+                       if (isSupportedCloudMediaFile(file)) {
           await ensureCloudinaryConfigReady();
-          if ((!cloudinaryUploadEnabled && !allowCloudInSmsOnly) || !cloudinaryCloudName || !cloudinaryUploadPreset) {
+          const canCloudInSms = cloudinaryUploadEnabled || allowCloudInSmsOnly || isAdmin(currentUser);
+          if (!canCloudInSms || !cloudinaryCloudName || !cloudinaryUploadPreset) {
             showToast('Загрузка аудио/видео недоступна', true);
             return;
           }
