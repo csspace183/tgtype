@@ -6106,6 +6106,7 @@
         let currentArticleOwner = null;
     let currentAuthorRoleColor = '';
     let currentAuthorNickEmoji = '';
+    let pendingAuthorMetaSync = null;
 
     function renderArticleAuthorMeta(rawLogin, tailText, ownerUid = '') {
       const cleanLogin = String(rawLogin || '').replace(/[^\x20-\x7E]/g, '').trim();
@@ -6113,12 +6114,12 @@
         metaInfoEl.textContent = String(tailText || '').trim();
         return;
       }
-           const low = cleanLogin.toLowerCase();
+      const low = cleanLogin.toLowerCase();
       const canClick = Boolean((ownerUid || currentArticleOwner) && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
+      const cachedByLogin = extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_login_' + low) || '');
       const initColor = currentAuthorRoleColor || '';
-      const initEmoji = currentAuthorNickEmoji || '';
+      const initEmoji = currentAuthorNickEmoji || cachedByLogin || '';
       const styleAttr = initColor ? ` style="color:${initColor};"` : '';
-
 
       if (canClick) {
         metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(low)}" class="author-profile-link" contenteditable="false"${styleAttr} title="Открыть профиль автора">${escapeHtml(cleanLogin + initEmoji)}</a>${escapeHtml(tailText || '')}`;
@@ -6126,29 +6127,42 @@
         metaInfoEl.innerHTML = `<span class="author-role-name"${styleAttr}>${escapeHtml(cleanLogin + initEmoji)}</span>${escapeHtml(tailText || '')}`;
       }
 
-      if (!db) return;
-      const docPromise = (ownerUid || currentArticleOwner)
-        ? db.collection('users').doc(ownerUid || currentArticleOwner).get().then(s => (s.exists ? s.data() : null)).catch(() => null)
+      if (!db) {
+        pendingAuthorMetaSync = { rawLogin: cleanLogin, tailText, ownerUid };
+        return;
+      }
+      pendingAuthorMetaSync = null;
+
+      const resolvedTargetUid = ownerUid || currentArticleOwner || '';
+      const docPromise = resolvedTargetUid
+        ? db.collection('users').doc(resolvedTargetUid).get().then(s => (s.exists ? s.data() : null)).catch(() => null)
         : Promise.resolve(null);
 
       docPromise.then(async uDoc => {
         let premUntilVal = Number(uDoc?.premiumUntil || 0);
         let rawEm = extractSingleEmoji(uDoc?.nickEmoji || '');
         if (!premUntilVal || !rawEm) {
-          const qSnap = await db.collection('users').where('login', '==', low).limit(1).get().catch(() => null);
+          const qSnap = await db.collection('users').where('login', '==', low).get().catch(() => null);
           if (qSnap && !qSnap.empty) {
-            const qData = qSnap.docs[0].data() || {};
-            premUntilVal = Math.max(premUntilVal, Number(qData.premiumUntil || 0));
-            if (!rawEm) rawEm = extractSingleEmoji(qData.nickEmoji || '');
+            qSnap.forEach(dItem => {
+              const qData = dItem.data() || {};
+              premUntilVal = Math.max(premUntilVal, Number(qData.premiumUntil || 0));
+              if (!rawEm) rawEm = extractSingleEmoji(qData.nickEmoji || '');
+            });
           }
         }
-               const isAdm = low === ADMIN_LOGIN;
+        const isAdm = low === ADMIN_LOGIN;
         const isPrem = !isAdm && premUntilVal > Date.now();
         const finalColor = '';
         const finalEmoji = (isAdm || isPrem) ? rawEm : '';
 
         currentAuthorRoleColor = finalColor;
         currentAuthorNickEmoji = finalEmoji;
+        if (finalEmoji) {
+          localStorage.setItem('tgtype_nick_emoji_login_' + low, finalEmoji);
+        } else {
+          localStorage.removeItem('tgtype_nick_emoji_login_' + low);
+        }
 
         const targetEl = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
         if (targetEl) {
@@ -11298,8 +11312,14 @@
           messagingSenderId: "967552866716",
           appId: "1:967552866716:web:2d3dff00a96e83e151d059"
         });
-        db = firebase.firestore();
+                db = firebase.firestore();
         auth = firebase.auth();
+        if (pendingAuthorMetaSync) {
+          const pMeta = pendingAuthorMetaSync;
+          pendingAuthorMetaSync = null;
+          renderArticleAuthorMeta(pMeta.rawLogin, pMeta.tailText, pMeta.ownerUid);
+        }
+
                 // Подписка на глобальные настройки сайта (снежинка, техработы, версия и др.)
         db.collection('settings').doc('global').onSnapshot(doc => {
           const cfg = doc.exists ? doc.data() : {};
@@ -13861,8 +13881,11 @@
         if (saveNickEmojiBtn) saveNickEmojiBtn.disabled = true;
         if (clearNickEmojiBtn) clearNickEmojiBtn.disabled = true;
         try {
-          await updateAllUserDocsForLogin({ nickEmoji: cleanEmoji });
+                    await updateAllUserDocsForLogin({ nickEmoji: cleanEmoji });
           localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEmoji);
+          if (cleanEmoji) localStorage.setItem('tgtype_nick_emoji_login_' + login, cleanEmoji);
+          else localStorage.removeItem('tgtype_nick_emoji_login_' + login);
+
           syncNickEmojiPickerUI(cleanEmoji);
           nickPopover?.classList.remove('open');
           writeSiteLog(cleanEmoji
