@@ -4948,9 +4948,10 @@
   <script src="/firebase-firestore-compat.js" defer></script>
   <script>
         const ADMIN_LOGIN = 'lordman';
-    const SYSTEM_SECTION_SLUGS = new Set([
-      'blog', 'panel', 'settings', 'premium', 'sms', 'user', 'users', 'dev', 'login', 'admin', 'api'
+        const SYSTEM_SECTION_SLUGS = new Set([
+      'blog', 'panel', 'settings', 'premium', 'sms', 'u', 'user', 'users', 'dev', 'login', 'admin', 'api'
     ]);
+
     function normalizeCleanRoutePath(rawPath) {
       return String(rawPath || '/').toLowerCase().split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
     }
@@ -6126,7 +6127,7 @@
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
     }
     const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
-    const isUserProfileRoute = pathSlug === 'user' || pathSlug.startsWith('user/') || pathSlug === 'users' || pathSlug.startsWith('users/');
+    const isUserProfileRoute = pathSlug === 'user' || pathSlug.startsWith('user/') || pathSlug === 'users' || pathSlug.startsWith('users/') || pathSlug === 'u' || pathSlug.startsWith('u/');
 
     const isSmsRoute = pathSlug === 'sms' || pathSlug.startsWith('sms/');
 
@@ -12478,15 +12479,21 @@
       document.querySelector('.blog-search')?.remove();
       document.querySelector('.posts-list')?.remove();
       document.querySelector('.panel-wrap')?.remove();
-      document.querySelector('.sms-layout')?.remove();
-            const params = new URLSearchParams(window.location.search);
+            document.querySelector('.sms-layout')?.remove();
+      const params = new URLSearchParams(window.location.search);
+      const isAltProfilePrefix = pathSlug === 'users' || pathSlug.startsWith('users/') || pathSlug === 'u' || pathSlug.startsWith('u/');
       const pathLoginRaw = pathSlug.startsWith('users/')
         ? decodeURIComponent(pathSlug.slice(6)).trim()
-        : (pathSlug.startsWith('user/') ? decodeURIComponent(pathSlug.slice(5)).trim() : '');
+        : (pathSlug.startsWith('user/')
+          ? decodeURIComponent(pathSlug.slice(5)).trim()
+          : (pathSlug.startsWith('u/') ? decodeURIComponent(pathSlug.slice(2)).trim() : ''));
+      if (isAltProfilePrefix) {
+        const canonicalPath = pathLoginRaw ? `/user/${encodeURIComponent(pathLoginRaw.toLowerCase())}` : '/user';
+        window.history.replaceState({}, '', canonicalPath + window.location.search + window.location.hash);
+      }
       const targetUid = (params.get('u') || '').trim();
 
       const targetLoginParam = pathLoginRaw || (params.get('login') || '').trim();
-
       if (!targetUid && !targetLoginParam) {
         hideLoader();
         titleEl.style.display = '';
