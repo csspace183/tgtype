@@ -15325,17 +15325,20 @@
         watchedPeerUid = uid;
         if (peerPresenceUnsub) { try { peerPresenceUnsub(); } catch (e) {} peerPresenceUnsub = null; }
         if (!uid || !db) return;
-               let latestHideFlag = false;
+                let latestHideFlag = false;
         let latestMaxSeen = 0;
+        let latestUserDocShow = true;
+        let latestUserDocSeen = 0;
         const applyLivePeerState = () => {
           const cur = peerRoleCache.get(uid) || {};
-          const nextShow = !latestHideFlag;
-          if (latestMaxSeen !== (cur.lastLoginAt || 0) || nextShow !== (cur.showActivity !== false)) {
-            peerRoleCache.set(uid, { ...cur, showActivity: nextShow, lastLoginAt: latestMaxSeen, fetchedAt: Date.now() });
+          const nextShow = !latestHideFlag && latestUserDocShow;
+          const nextSeen = Math.max(latestMaxSeen, latestUserDocSeen);
+          if (nextSeen !== (cur.lastLoginAt || 0) || nextShow !== (cur.showActivity !== false)) {
+            peerRoleCache.set(uid, { ...cur, showActivity: nextShow, lastLoginAt: nextSeen, fetchedAt: Date.now() });
             renderChatAndThreads();
           }
         };
-        peerPresenceUnsub = db.collection('presence').where('uid', '==', uid).onSnapshot(snap => {
+        const unsubPres = db.collection('presence').where('uid', '==', uid).onSnapshot(snap => {
           let maxSeen = 0;
           let hideAct = false;
           snap.forEach(d => {
@@ -15349,6 +15352,21 @@
           latestHideFlag = hideAct;
           applyLivePeerState();
         }, () => {});
+        const unsubUserDoc = db.collection('users').doc(uid).onSnapshot(doc => {
+          if (!doc.exists) return;
+          const uData = doc.data() || {};
+          latestUserDocShow = uData.showLastActivity !== false;
+          latestUserDocSeen = Number(uData.lastLoginAt || 0);
+          applyLivePeerState();
+        }, () => {});
+        const statusTickId = setInterval(() => {
+          if (activePeerUid === uid) renderChatAndThreads();
+        }, 15000);
+        peerPresenceUnsub = () => {
+          try { unsubPres(); } catch (e) {}
+          try { unsubUserDoc(); } catch (e) {}
+          clearInterval(statusTickId);
+        };
 
       };
             const mergeAndRender = () => {
