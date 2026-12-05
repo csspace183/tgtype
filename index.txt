@@ -13392,7 +13392,9 @@
             const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
       let initialTargetUid = (urlParams.get('to') || '').trim();
       let initialTargetLogin = pathSmsLogin || (urlParams.get('login') || '').trim();
-      const prefillType = (urlParams.get('prefill') || '').trim();
+            const prefillType = (urlParams.get('prefill') || '').trim();
+      const prefillReportSlug = (urlParams.get('rep_slug') || '').trim();
+      const prefillReportReason = (urlParams.get('rep_reason') || '').trim();
       const prefillTextMap = {
         buy: 'Привет! Я хочу приобрести подписку Premium на 30 дней.',
         extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.'
@@ -13640,13 +13642,26 @@
       if (activePeerUid) {
         restoreSmsDraft();
       }
-      if (prefillTextMap[prefillType] && activePeerUid) {
+            if (prefillTextMap[prefillType] && activePeerUid) {
         msgInputEl.value = prefillTextMap[prefillType];
         saveSmsDraft();
         setTimeout(() => {
           msgInputEl.focus();
           msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
         }, 50);
+      }
+      if (prefillType === 'report' && activePeerUid && !isAdminInspectMode) {
+        const repRoute = prefillReportSlug ? `/${prefillReportSlug}` : '/';
+        const repSummary = `Жалоба (${repRoute}): ${prefillReportReason || 'Скриншот'}`.slice(0, 140);
+        replyingMsgObj = {
+          docId: '',
+          author: `Жалоба от ${activePeerLogin || 'пользователя'}`,
+          text: repSummary
+        };
+        replyBannerAuthorEl.textContent = `Ответ на жалобу (${repRoute})`;
+        replyBannerTextEl.textContent = prefillReportReason || 'Скриншот без текста';
+        replyBannerEl.classList.add('is-visible');
+        setTimeout(() => msgInputEl.focus(), 50);
       }
 
       const SMS_EMOJIS = ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤔','🤨','😐','🙄','😢','😭','😡','🤯','👍','👎','👏','🙏','🔥','❤️','💔','💯','🎉','✨','⚡','👀','🤝','✅','❌','🎵'];
@@ -18079,7 +18094,14 @@
               (repResolvedUid && liveState.bannedUsers.some(b => b.docId === repResolvedUid && isBanStillActive(b))) ||
               (senderLow && senderLow !== 'гость' && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === senderLow && isBanStillActive(b)))
             );
-                        const canBanSender = !isRepAdmin && Boolean((senderLow && senderLow !== 'гость') || (rep.ip && rep.ip !== 'не определён'));
+                                 const canBanSender = !isRepAdmin && Boolean((senderLow && senderLow !== 'гость') || (rep.ip && rep.ip !== 'не определён'));
+            const canReplySender = !isRepAdmin && Boolean(senderLow && senderLow !== 'гость');
+            const repReplyQuery = new URLSearchParams({
+              prefill: 'report',
+              rep_slug: rep.slug || '',
+              rep_reason: rawRepText || 'Скриншот без текста'
+            }).toString();
+            const repReplyHref = canReplySender ? `/sms/${encodeURIComponent(senderLow)}?${repReplyQuery}` : '';
             const repPrevBanned = String(rep.lastBannedAccount || '').trim();
             const repPrevLow = repPrevBanned.toLowerCase();
             const isRepPrevBannedActive = Boolean(
@@ -18098,12 +18120,12 @@
               </span>
 
               <span style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                ${canReplySender ? `<a href="${repReplyHref}" target="_blank" class="panel-online-btn" style="text-decoration:none;" title="Ответить отправителю в личные сообщения">Ответить</a>` : ''}
                 ${isRepAdmin ? '<span style="color:var(--subtle); font-size:11px;">Админ</span>' : (canBanSender ? '<button type="button" class="online-ban-btn rep-ban-btn" title="Забанить отправителя">Бан ▾</button>' : '')}
                 <span class="log-time">${formatRuDate(rep.at)}</span>
                 <button type="button" class="online-ban-btn rep-del-btn" title="Удалить эту жалобу" style="padding:2px 7px;">✕</button>
               </span>
             `;
-
             const shotImg = li.querySelector('.report-log-shot');
             if (shotImg) {
               shotImg.addEventListener('click', () => {
