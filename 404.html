@@ -14099,7 +14099,6 @@
         const closeDelModal = () => overlay.remove();
         overlay.addEventListener('click', e => { if (e.target === overlay) closeDelModal(); });
         overlay.querySelector('#smsDelCancelBtn').addEventListener('click', closeDelModal);
-
         overlay.querySelector('#smsDelConfirmBtn').addEventListener('click', async () => {
           const forAll = overlay.querySelector('#smsDelForAllCheck').checked;
           closeDelModal();
@@ -14108,17 +14107,31 @@
           try {
             if (forAll) {
               await db.collection('messages').doc(msgObj.docId).delete();
+              incomingCache = incomingCache.filter(x => x.docId !== msgObj.docId);
+              outgoingCache = outgoingCache.filter(x => x.docId !== msgObj.docId);
+              allMessages = allMessages.filter(x => x.docId !== msgObj.docId);
+              renderChatAndThreads();
               showToast('Удалено для всех');
             } else {
               await db.collection('messages').doc(msgObj.docId).update({
                 hiddenFor: firebase.firestore.FieldValue.arrayUnion(myUid)
               });
+              const markHidden = arr => arr.forEach(x => {
+                if (x.docId === msgObj.docId) {
+                  x.hiddenFor = Array.isArray(x.hiddenFor) ? [...x.hiddenFor, myUid] : [myUid];
+                }
+              });
+              markHidden(incomingCache);
+              markHidden(outgoingCache);
+              markHidden(allMessages);
+              renderChatAndThreads();
               showToast('Удалено у вас');
             }
           } catch (err) {
             showToast('Ошибка удаления: ' + err.message, true);
           }
         });
+
       };
             const openThreadDeleteDialog = (peerUid, peerLoginName) => {
         if (!peerUid) return;
