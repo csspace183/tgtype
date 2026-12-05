@@ -13002,10 +13002,13 @@
       updateViewsBadge();
       hideLoader();
     }
-
+    let isLoadingSettingsPage = false;
     async function loadSettingsPage() {
-
+      if (isLoadingSettingsPage) return;
+      isLoadingSettingsPage = true;
+      try {
       metaInfoEl.style.display = 'none';
+
       toolbarRow.style.display = 'none';
       storyEl.style.display = 'none';
       actionBtn.style.display = 'none';
@@ -13079,8 +13082,10 @@
           });
         } catch (e) {}
       }
-      const allowDmInitial = userDocData.allowDirectMessages !== false;
-      const showActivityInitial = userDocData.showLastActivity !== false;
+            const cachedDm = localStorage.getItem('tgtype_allow_dm_' + currentUser.uid);
+      const cachedAct = localStorage.getItem('tgtype_show_act_' + currentUser.uid);
+      const allowDmInitial = cachedDm !== null ? (cachedDm !== '0') : (userDocData.allowDirectMessages !== false);
+      const showActivityInitial = cachedAct !== null ? (cachedAct !== '0') : (userDocData.showLastActivity !== false);
       const autoAudioInitial = isAudioAutoplayEnabled();
 
            const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
@@ -13258,21 +13263,20 @@
         toggleSessionsBtn.textContent = sessionsExpanded ? 'Свернуть ▴' : 'Развернуть ▾';
       };
       sessionsHead.addEventListener('click', toggleSessionsCollapse);
-            const updateAllUserDocsForLogin = async (patchObj) => {
-        const tasks = [
-          db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login, ...patchObj }, { merge: true })
-        ];
-        if (login) {
-          try {
-            const dupSnap = await db.collection('users').where('login', '==', login).get();
-            dupSnap.forEach(d => {
-              if (d.id !== currentUser.uid) {
-                tasks.push(d.ref.set(patchObj, { merge: true }));
-              }
-            });
-          } catch (e) {}
+                  const updateAllUserDocsForLogin = async (patchObj) => {
+        if ('allowDirectMessages' in patchObj) {
+          localStorage.setItem('tgtype_allow_dm_' + currentUser.uid, patchObj.allowDirectMessages ? '1' : '0');
         }
-        await Promise.all(tasks);
+        if ('showLastActivity' in patchObj) {
+          localStorage.setItem('tgtype_show_act_' + currentUser.uid, patchObj.showLastActivity ? '1' : '0');
+        }
+        await db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login, ...patchObj }, { merge: true });
+        if (login) {
+          const dupSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
+          if (dupSnap && !dupSnap.empty) {
+            await Promise.all(dupSnap.docs.map(d => d.id !== currentUser.uid ? d.ref.set(patchObj, { merge: true }).catch(() => {}) : Promise.resolve()));
+          }
+        }
       };
 
       // 1. Переключатель личных сообщений
@@ -13717,12 +13721,15 @@
           }
         });
       }
-
-      hideLoader();
+      } finally {
+        isLoadingSettingsPage = false;
+        hideLoader();
+      }
     }
 
 
     async function loadSmsPage() {
+
       metaInfoEl.style.display = 'none';
       toolbarRow.style.display = 'none';
       storyEl.style.display = 'none';
