@@ -11611,12 +11611,21 @@
           updateSwitchAccButtonVisibility();
                    clickableAuthorsEnabled = cfg.clickableAuthorsEnabled !== false;
           localStorage.setItem('tgtype_clickable_authors', clickableAuthorsEnabled ? '1' : '0');
-          const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
-          globalAdminEmoji = extractSingleEmoji(cfg.adminEmoji || '');
-          localStorage.setItem('tgtype_admin_emoji', globalAdminEmoji);
-          globalPremiumUsers = (cfg.premiumUsers && typeof cfg.premiumUsers === 'object') ? { ...cfg.premiumUsers } : {};
+                    const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
+          const incomingAdminEm = extractSingleEmoji(cfg.adminEmoji || '');
+          if (incomingAdminEm || !snap.metadata?.fromCache) {
+            globalAdminEmoji = incomingAdminEm;
+            localStorage.setItem('tgtype_admin_emoji', globalAdminEmoji);
+          }
+          if (cfg.premiumUsers && typeof cfg.premiumUsers === 'object') {
+            globalPremiumUsers = { ...cfg.premiumUsers };
+            localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+          } else if (!snap.metadata?.fromCache) {
+            globalPremiumUsers = {};
+            localStorage.setItem('tgtype_prem_users_map', '{}');
+          }
           const nextPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
-          localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+
 
           if (currentUser) {
             const curLow = getLoginName(currentUser);
@@ -13937,7 +13946,20 @@
       const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
 
             const canUseNickEmoji = isSettingsAdmin || isSettingsPremium;
-           const currentNickEmoji = getUserNickEmoji(
+                if (!window.__tgGlobalPremSyncedOnce && db) {
+        try {
+          const freshGlob = await db.collection('settings').doc('global').get({ source: 'server' }).catch(() => db.collection('settings').doc('global').get());
+          if (freshGlob && freshGlob.exists) {
+            const gCfg = freshGlob.data() || {};
+            globalAdminEmoji = extractSingleEmoji(gCfg.adminEmoji || '');
+            localStorage.setItem('tgtype_admin_emoji', globalAdminEmoji);
+            globalPremiumUsers = (gCfg.premiumUsers && typeof gCfg.premiumUsers === 'object') ? { ...gCfg.premiumUsers } : {};
+            localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+            window.__tgGlobalPremSyncedOnce = true;
+          }
+        } catch (e) {}
+      }
+      const currentNickEmoji = getUserNickEmoji(
         login,
         userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '',
         Boolean(userDocData.nickEmojiHidden)
