@@ -12063,17 +12063,19 @@
                         if (!sessionStorage.getItem('tgtype_session_auth_at')) {
               sessionStorage.setItem('tgtype_session_auth_at', String(Date.now()));
             }
-                                           if (db) {
+                                                      if (db) {
+              localStorage.removeItem('tgtype_prem_until_' + user.uid);
               db.collection('users').doc(user.uid).get().then(async uDoc => {
                 let uD = uDoc.exists ? (uDoc.data() || {}) : null;
-                localStorage.removeItem('tgtype_prem_until_' + user.uid);
                 let maxPremUntil = adminFlag ? 0 : Number(uD?.premiumUntil || 0);
                 if (login) {
                   const qSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
                   if (qSnap && !qSnap.empty) {
                     qSnap.forEach(docItem => {
                       const dt = docItem.data() || {};
-                      if (!adminFlag) maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
+                      if (!adminFlag && docItem.id !== user.uid) {
+                        maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
+                      }
                       if (!uD) uD = { ...dt };
                       if (!uD.nickEmoji && dt.nickEmoji) uD.nickEmoji = dt.nickEmoji;
                     });
@@ -12087,11 +12089,13 @@
                   if (!adminFlag) {
                     localStorage.removeItem('tgtype_nick_emoji_' + user.uid);
                     if (login) localStorage.removeItem('tgtype_nick_emoji_login_' + login);
-                    if (uD && uD.nickEmoji) {
-                      db.collection('users').doc(user.uid).set({ nickEmoji: '' }, { merge: true }).catch(() => {});
+                    if (uD && (uD.nickEmoji || Number(uD.premiumUntil || 0) > 0)) {
+                      db.collection('users').doc(user.uid).set({ nickEmoji: '', premiumUntil: 0 }, { merge: true }).catch(() => {});
                     }
                   }
                 }
+
+
 
                                   if (uD || maxPremUntil > 0) {
                   const metaRegTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : 0;
@@ -13518,7 +13522,7 @@
             premUntil = Math.max(premUntil, Number(uSnap.data()?.premiumUntil || 0));
           }
           const curLogin = getLoginName(currentUser);
-          if (curLogin) {
+                   if (curLogin) {
             const qSnap = await db.collection('users').where('login', '==', curLogin).get().catch(() => null);
             if (qSnap && !qSnap.empty) {
               qSnap.forEach(d => {
@@ -13527,8 +13531,10 @@
             }
           }
         } catch (e) {}
+      }
 
-            const now = Date.now();
+      const now = Date.now();
+
       const isPremActive = !isAdminAcc && premUntil > now;
       const premLeftLabel = isPremActive ? formatPremiumTimeLeft(premUntil) : '';
       let statusBlockHtml = '';
@@ -13806,10 +13812,15 @@
       const allowDmInitial = cachedDm !== null ? (cachedDm !== '0') : (userDocData.allowDirectMessages !== false);
       const showActivityInitial = cachedAct !== null ? (cachedAct !== '0') : (userDocData.showLastActivity !== false);
       const autoAudioInitial = isAudioAutoplayEnabled();
-      localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
+            localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
       const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
       const settingsPremUntil = Number(userDocData.premiumUntil || 0);
       const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
+      if (!isSettingsAdmin && !isSettingsPremium) {
+        localStorage.setItem('tgtype_is_premium', '0');
+        localStorage.removeItem('tgtype_nick_emoji_' + currentUser.uid);
+        if (login) localStorage.removeItem('tgtype_nick_emoji_login_' + login);
+      }
 
       const settingsPremLeftLabel = isSettingsPremium ? formatPremiumTimeLeft(settingsPremUntil) : '';
 
