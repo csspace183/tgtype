@@ -6224,8 +6224,19 @@
           e.stopPropagation();
           const willOpen = !pop.classList.contains('open');
           document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
-          if (willOpen) pop.classList.add('open');
+          if (window.__tgAuthorEmojiAutoTimer) {
+            clearTimeout(window.__tgAuthorEmojiAutoTimer);
+            window.__tgAuthorEmojiAutoTimer = null;
+          }
+          if (willOpen) {
+            pop.classList.add('open');
+            window.__tgAuthorEmojiAutoTimer = setTimeout(() => {
+              pop.classList.remove('open');
+              window.__tgAuthorEmojiAutoTimer = null;
+            }, 2500);
+          }
         });
+
         pop.addEventListener('click', e => e.stopPropagation());
         if (!window.__tgAuthorEmojiDocCloseBound) {
           window.__tgAuthorEmojiDocCloseBound = true;
@@ -6541,10 +6552,11 @@
         const em = canHaveEm
           ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || localStorage.getItem('tgtype_nick_emoji_login_' + login) || '')
           : '';
-        const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
-        if (!isAdmin(currentUser) || !curClean || curClean === login) {
+               const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
+        if (!isAdmin(currentUser) || !curClean || curClean === login || curClean === initialSnapshot.meta.replace(/[^\x20-\x7E]/g, '').trim()) {
           metaInfoEl.textContent = login + em;
         }
+
       } else {
         metaInfoEl.textContent = '';
         metaInfoEl.style.display = 'none';
@@ -11645,10 +11657,10 @@
           }
           const isFirstGlobSync = !window.__tgGlobalPremSyncedOnce;
           window.__tgGlobalPremSyncedOnce = true;
-          if (prevPremJson !== nextPremJson || isFirstGlobSync) {
-            if (pathSlug === 'settings') loadSettingsPage();
-            else if (pathSlug === 'premium') loadPremiumPage();
-            else if (isUserProfileRoute) loadUserProfilePage();
+                    if (prevPremJson !== nextPremJson) {
+            if (pathSlug === 'settings' && !document.querySelector('.panel-wrap')) loadSettingsPage();
+            else if (pathSlug === 'premium' && !document.querySelector('.panel-wrap')) loadPremiumPage();
+            else if (isUserProfileRoute && !document.querySelector('.panel-wrap')) loadUserProfilePage();
           }
 
           const nextDevMode = Boolean(cfg.devMode);
@@ -12257,19 +12269,33 @@
                   }
                   const showAct = (uD?.showLastActivity) !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
-                                    const isPrem = !adminFlag && maxPremUntil > Date.now();
+                                                      const isPrem = !adminFlag && maxPremUntil > Date.now();
                   localStorage.setItem('tgtype_is_premium', isPrem ? '1' : '0');
-                  const rawSavedEmoji = extractSingleEmoji(uD?.nickEmoji || '');
+                  let rawSavedEmoji = extractSingleEmoji(uD?.nickEmoji || '');
+                  if (!rawSavedEmoji && login) {
+                    const dupEmSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
+                    if (dupEmSnap && !dupEmSnap.empty) {
+                      dupEmSnap.forEach(d => {
+                        if (!rawSavedEmoji && d.data()?.nickEmoji) {
+                          rawSavedEmoji = extractSingleEmoji(d.data().nickEmoji);
+                        }
+                      });
+                    }
+                  }
                   const isHiddenEm = Boolean(uD?.nickEmojiHidden);
+                  const cachedPrevEm = extractSingleEmoji(
+                    localStorage.getItem('tgtype_nick_emoji_' + user.uid) ||
+                    (login ? localStorage.getItem('tgtype_nick_emoji_login_' + login) : '') ||
+                    ''
+                  );
                   const activeEmoji = adminFlag
-                    ? rawSavedEmoji
-                    : (isPrem ? (rawSavedEmoji || (!isHiddenEm ? '⭐' : '')) : '');
+                    ? (rawSavedEmoji || (!isHiddenEm ? cachedPrevEm : ''))
+                    : (isPrem ? (rawSavedEmoji || (!isHiddenEm ? (cachedPrevEm || '⭐') : '')) : '');
                   localStorage.setItem('tgtype_nick_emoji_' + user.uid, activeEmoji);
                   if (login) {
                     if (activeEmoji) localStorage.setItem('tgtype_nick_emoji_login_' + login, activeEmoji);
                     else localStorage.removeItem('tgtype_nick_emoji_login_' + login);
                   }
-
                                    if (authProfileBtn) {
                     authProfileBtn.textContent = login;
                     authProfileBtn.classList.toggle('is-role-admin', adminFlag);
@@ -12899,42 +12925,59 @@
       setStatus('');
 
       try {
-        let uData = {};
+                let uData = {};
         let resolvedUid = targetUid;
+        let preloadedMetaDocs = null;
+        let preloadedPresDocs = null;
+
         if (targetUid) {
-          const uSnap = await db.collection('users').doc(targetUid).get();
+          const [uSnap, metaSnap, presSnap] = await Promise.all([
+            db.collection('users').doc(targetUid).get(),
+            db.collection('articles_meta').where('ownerUid', '==', targetUid).get().catch(() => null),
+            db.collection('presence').where('uid', '==', targetUid).get().catch(() => null)
+          ]);
           if (uSnap.exists) uData = uSnap.data() || {};
-                } else if (targetLoginParam) {
+          if (metaSnap) preloadedMetaDocs = metaSnap.docs;
+          if (presSnap) preloadedPresDocs = presSnap.docs;
+        } else if (targetLoginParam) {
           const lowTarget = targetLoginParam.toLowerCase();
-          const qSnap = await db.collection('users').where('login', '==', lowTarget).limit(1).get();
+          const [qSnap, metaByLoginSnap, presByLoginSnap] = await Promise.all([
+            db.collection('users').where('login', '==', lowTarget).limit(1).get(),
+            db.collection('articles_meta').where('ownerLogin', '==', lowTarget).get().catch(() => null),
+            db.collection('presence').where('user', '==', lowTarget).get().catch(() => null)
+          ]);
           if (!qSnap.empty) {
             resolvedUid = qSnap.docs[0].id;
             uData = qSnap.docs[0].data() || {};
           }
-          if (!resolvedUid) {
-            const artOwnerSnap = await db.collection('articles_meta').where('ownerLogin', '==', lowTarget).limit(1).get().catch(() => null);
-            if (artOwnerSnap && !artOwnerSnap.empty) {
-              resolvedUid = String(artOwnerSnap.docs[0].data()?.ownerUid || '').trim();
+          if (metaByLoginSnap) {
+            preloadedMetaDocs = metaByLoginSnap.docs;
+            if (!resolvedUid && !metaByLoginSnap.empty) {
+              resolvedUid = String(metaByLoginSnap.docs[0].data()?.ownerUid || '').trim();
               if (resolvedUid) {
                 const uByArtSnap = await db.collection('users').doc(resolvedUid).get().catch(() => null);
                 if (uByArtSnap && uByArtSnap.exists) uData = uByArtSnap.data() || {};
               }
             }
           }
+          if (presByLoginSnap) preloadedPresDocs = presByLoginSnap.docs;
         }
+
         const displayLogin = uData.login || targetLoginParam || 'Пользователь';
         const displayLoginLow = String(displayLogin).toLowerCase();
         const isViewerSameLogin = Boolean(currentUser && getLoginName(currentUser) === displayLoginLow);
         if (isViewerSameLogin && currentUser.uid) {
-          const selfDocSnap = await db.collection('users').doc(currentUser.uid).get().catch(() => null);
-          if (selfDocSnap && selfDocSnap.exists) {
-            const selfD = selfDocSnap.data() || {};
-            if (!uData.createdAt && selfD.createdAt) uData.createdAt = selfD.createdAt;
-            if (Number(selfD.premiumUntil || 0) > Number(uData.premiumUntil || 0)) {
-              uData.premiumUntil = selfD.premiumUntil;
+          if (resolvedUid !== currentUser.uid) {
+            const selfDocSnap = await db.collection('users').doc(currentUser.uid).get().catch(() => null);
+            if (selfDocSnap && selfDocSnap.exists) {
+              const selfD = selfDocSnap.data() || {};
+              if (!uData.createdAt && selfD.createdAt) uData.createdAt = selfD.createdAt;
+              if (Number(selfD.premiumUntil || 0) > Number(uData.premiumUntil || 0)) {
+                uData.premiumUntil = selfD.premiumUntil;
+              }
             }
           }
-                   if (!uData.createdAt && currentUser.metadata?.creationTime) {
+          if (!uData.createdAt && currentUser.metadata?.creationTime) {
             const parsedMetaReg = Date.parse(currentUser.metadata.creationTime) || 0;
             if (parsedMetaReg > 0) {
               uData.createdAt = parsedMetaReg;
@@ -12947,11 +12990,10 @@
             }
           }
           localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
-
         }
         const regTs = Number(uData.createdAt || 0);
 
-                let publicCount = 0;
+        let publicCount = 0;
         let todayPublicCount = 0;
         let lastSeenTs = Number(uData.lastLoginAt || regTs || 0);
         const now = Date.now();
@@ -12961,11 +13003,17 @@
         const profDayStartTs = profDayStart.getTime();
 
         if (resolvedUid) {
-          const [metaSnap, presSnap] = await Promise.all([
-            db.collection('articles_meta').where('ownerUid', '==', resolvedUid).get(),
-            db.collection('presence').where('uid', '==', resolvedUid).get().catch(() => null)
-          ]);
-          metaSnap.forEach(d => {
+          let metaDocs = preloadedMetaDocs;
+          let presDocs = preloadedPresDocs;
+          if (!metaDocs || !presDocs || (metaDocs.length === 0 && !targetUid)) {
+            const [metaSnap, presSnap] = await Promise.all([
+              (!metaDocs || metaDocs.length === 0) ? db.collection('articles_meta').where('ownerUid', '==', resolvedUid).get() : Promise.resolve({ docs: metaDocs }),
+              !presDocs ? db.collection('presence').where('uid', '==', resolvedUid).get().catch(() => null) : Promise.resolve({ docs: presDocs })
+            ]);
+            if (metaSnap) metaDocs = metaSnap.docs;
+            if (presSnap) presDocs = presSnap.docs;
+          }
+          (metaDocs || []).forEach(d => {
             const m = d.data() || {};
             if (!m.isPrivate) {
               publicCount++;
@@ -12973,19 +13021,17 @@
               if (cTs >= profDayStartTs) todayPublicCount++;
             }
           });
-                    if (presSnap && !presSnap.empty) {
-            presSnap.forEach(d => {
-              const p = d.data() || {};
-              if (p.hideActivity === true) uData.showLastActivity = false;
-              const seen = Number(p.lastSeen || 0);
-              if (seen > lastSeenTs) lastSeenTs = seen;
-              if (!p.isOffline && seen && (now - seen) <= 65 * 1000) {
-                isOnlineNow = true;
-              }
-            });
-          }
-
+          (presDocs || []).forEach(d => {
+            const p = d.data() || {};
+            if (p.hideActivity === true) uData.showLastActivity = false;
+            const seen = Number(p.lastSeen || 0);
+            if (seen > lastSeenTs) lastSeenTs = seen;
+            if (!p.isOffline && seen && (now - seen) <= 65 * 1000) {
+              isOnlineNow = true;
+            }
+          });
         }
+
         const isGuestPreview = params.get('view') === 'guest';
         const viewerLoginLow = currentUser ? getLoginName(currentUser) : '';
         const isSelf = !isGuestPreview && Boolean(
@@ -13646,10 +13692,14 @@
       let premGiftBannerEnabled = localStorage.getItem('tgtype_prem_gift_banner') === '1';
       let premUntil = 0;
       let isAdminAcc = false;
+           let preloadedPremArtData = null;
       if (db) {
         try {
-          const gSnap = await db.collection('settings').doc('global').get();
-          if (gSnap.exists) {
+          const [gSnap, premArtSnap] = await Promise.all([
+            db.collection('settings').doc('global').get().catch(() => null),
+            db.collection('articles').doc('premium').get().catch(() => null)
+          ]);
+          if (gSnap && gSnap.exists) {
             const gData = gSnap.data() || {};
             const pVal = Number(gData.premiumPriceRub);
             if (!isNaN(pVal) && pVal >= 1) {
@@ -13661,8 +13711,12 @@
               localStorage.setItem('tgtype_prem_gift_banner', premGiftBannerEnabled ? '1' : '0');
             }
           }
+          if (premArtSnap && premArtSnap.exists) {
+            preloadedPremArtData = premArtSnap.data() || {};
+          }
         } catch (e) {}
       }
+
            if (currentUser) {
         isAdminAcc = isAdmin(currentUser);
         premUntil = isAdminAcc ? 0 : getUserPremiumUntil(getLoginName(currentUser));
@@ -13763,13 +13817,8 @@
           loginInput.focus();
         });
       }
-
-      // Загружаем редактируемое описание страницы из articles/premium
-      let artData = null;
-      try {
-        const snap = await db.collection('articles').doc('premium').get();
-        if (snap.exists) artData = snap.data() || {};
-      } catch (e) {}
+      // Используем уже загруженное описание страницы из articles/premium
+      const artData = preloadedPremArtData;
 
       currentArticleOwner = artData?.ownerUid || (isAdminAcc ? currentUser.uid : null);
       currentArticleIsPrivate = false;
@@ -14802,10 +14851,26 @@
         }
       }
     }
+    let isLoadingSmsPage = false;
+    window.__needReloadSmsPage = false;
+    let smsLiveUnsubs = [];
+    function cleanupSmsListeners() {
+      smsLiveUnsubs.forEach(fn => { try { fn(); } catch (e) {} });
+      smsLiveUnsubs = [];
+    }
 
     async function loadSmsPage() {
+      if (isLoadingSmsPage) {
+        window.__needReloadSmsPage = true;
+        return;
+      }
+      isLoadingSmsPage = true;
+      window.__needReloadSmsPage = false;
+      cleanupSmsListeners();
+      try {
 
       metaInfoEl.style.display = 'none';
+
       toolbarRow.style.display = 'none';
       storyEl.style.display = 'none';
       actionBtn.style.display = 'none';
@@ -14818,7 +14883,6 @@
       document.querySelector('.posts-list')?.remove();
       document.querySelector('.panel-wrap')?.remove();
       document.querySelector('.sms-layout')?.remove();
-
       if (!currentUser) {
         if (isManualLogout) {
           window.location.href = '/';
@@ -14827,13 +14891,20 @@
         hideLoader();
         titleEl.textContent = 'Личные сообщения';
         document.title = 'Личные сообщения — tgtype';
-        setStatus('Войдите в аккаунт, чтобы открыть сообщения.', 'error');
+        setStatus('Войдите в аккаунт, чтобы открыть личные сообщения.', 'error');
         setAuthMode(false);
         authModal.style.display = 'flex';
+        if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
         return;
       }
-            const urlParams = new URLSearchParams(window.location.search);
+
+      let smsIncomingReady = false;
+      let smsOutgoingReady = false;
+      const layout = document.createElement('div');
+      const urlParams = new URLSearchParams(window.location.search);
+
       const inspectAsLogin = isAdmin(currentUser) ? cleanLogin(urlParams.get('as') || '') : '';
+
       let isAdminInspectMode = false;
       let myUid = currentUser.uid;
       let myLogin = getLoginName(currentUser);
@@ -14871,38 +14942,21 @@
       let activePeerLogin = initialTargetLogin || '';
       let editingMsgObj = null;
       let replyingMsgObj = null;
-
-      // 1. Сначала получаем прошлые сообщения, чтобы найти существующий диалог с адресатом
+      // 1. Быстро определяем UID адресата по логину (если открыт /sms/логин), не выкачивая дважды всю историю сообщений
       try {
-        const [inInitSnap, outInitSnap] = await Promise.all([
-          db.collection('messages').where('toUid', '==', myUid).get().catch(() => ({ docs: [] })),
-          db.collection('messages').where('fromUid', '==', myUid).get().catch(() => ({ docs: [] }))
-        ]);
-        const initAll = [
-          ...inInitSnap.docs.map(d => ({ docId: d.id, ...d.data() })),
-          ...outInitSnap.docs.map(d => ({ docId: d.id, ...d.data() }))
-        ];
-
         if (!activePeerUid && initialTargetLogin) {
           const lowPeer = initialTargetLogin.toLowerCase();
-          const foundInHistory = initAll.find(m => {
-            const pUid = m.toUid === myUid ? m.fromUid : m.toUid;
-            const pLog = String(m.toUid === myUid ? (m.fromLogin || '') : (m.toLogin || '')).toLowerCase();
-            return pUid && pUid !== myUid && pLog === lowPeer;
-          });
-
-          if (foundInHistory) {
-            activePeerUid = foundInHistory.toUid === myUid ? foundInHistory.fromUid : foundInHistory.toUid;
-            activePeerLogin = (foundInHistory.toUid === myUid ? foundInHistory.fromLogin : foundInHistory.toLogin) || initialTargetLogin;
-          } else if (lowPeer === ADMIN_LOGIN) {
+          if (lowPeer === ADMIN_LOGIN) {
             activePeerLogin = ADMIN_LOGIN;
-            const globSnap = await db.collection('settings').doc('global').get().catch(() => null);
+            const [globSnap, uAdm] = await Promise.all([
+              db.collection('settings').doc('global').get().catch(() => null),
+              db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null)
+            ]);
             if (globSnap && globSnap.exists && globSnap.data()?.adminUid) {
               activePeerUid = String(globSnap.data().adminUid).trim();
             }
-            if (!activePeerUid) {
-              const uAdm = await db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null);
-              if (uAdm && !uAdm.empty) activePeerUid = uAdm.docs[0].id;
+            if (!activePeerUid && uAdm && !uAdm.empty) {
+              activePeerUid = uAdm.docs[0].id;
             }
             if (!activePeerUid) activePeerUid = 'admin_lordman';
           } else {
@@ -14910,16 +14964,6 @@
             if (uPeer && !uPeer.empty) {
               activePeerUid = uPeer.docs[0].id;
               activePeerLogin = uPeer.docs[0].data()?.login || initialTargetLogin;
-            }
-            if (!activePeerUid) {
-              const allUsersSnap = await db.collection('users').get().catch(() => null);
-              if (allUsersSnap && !allUsersSnap.empty) {
-                const hit = allUsersSnap.docs.find(d => String(d.data()?.login || '').trim().toLowerCase() === lowPeer);
-                if (hit) {
-                  activePeerUid = hit.id;
-                  activePeerLogin = hit.data()?.login || initialTargetLogin;
-                }
-              }
             }
           }
         }
@@ -14938,13 +14982,12 @@
         statusEl.className = 'status';
         statusEl.innerHTML = `Режим просмотра от имени <b>${escapeHtml(myLogin)}</b> • <a href="/sms" style="color:var(--link); text-decoration:underline;">Мои сообщения</a>`;
       } else {
-        titleEl.textContent = 'Личные сообщения';
+               titleEl.textContent = 'Личные сообщения';
         document.title = 'Личные сообщения — tgtype';
         setStatus('');
       }
-      hideLoader();
-      const layout = document.createElement('div');
       layout.className = 'sms-layout';
+
       layout.innerHTML = `
         <div class="sms-threads-card">
           <div id="smsThreadsHeadRow" style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
@@ -15953,11 +15996,15 @@
         if (threadsHeaderEl) {
           threadsHeaderEl.textContent = totalUnread > 0 ? `Диалоги (${totalUnread})` : 'Диалоги';
         }
-
         threadsListEl.innerHTML = '';
         if (peers.length === 0) {
-          threadsListEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Диалогов пока нет. Нажмите на логин автора в любой статье, чтобы написать ему.</div>';
+          if (!smsIncomingReady || !smsOutgoingReady) {
+            threadsListEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Загрузка...</div>';
+          } else {
+            threadsListEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Диалогов пока нет. Нажмите на логин автора в любой статье, чтобы написать ему.</div>';
+          }
         } else {
+
           const todayStartMs = new Date().setHours(0, 0, 0, 0);
           peers.forEach(p => {
             const item = document.createElement('div');
@@ -16382,43 +16429,61 @@
         incomingCache = Array.from(m.values());
         mergeAndRender();
       };
-      const bindSmsLiveQueries = () => {
-        db.collection('messages').where('toUid', '==', myUid).onSnapshot({ includeMetadataChanges: false }, snap => {
-          incomingPrimary = snap.docs.map(d => {
-            const data = d.data() || {};
-            if (!isAdminInspectMode && !data.delivered) {
-              db.collection('messages').doc(d.id).update({ delivered: true }).catch(() => {});
-              data.delivered = true;
-            }
-            return { docId: d.id, ...data };
-          });
-          syncAllIncoming();
+               const checkSmsInitialReady = () => {
+        if (smsIncomingReady && smsOutgoingReady) {
           hideLoader();
-        }, () => {
-          hideLoader();
-          setTimeout(bindSmsLiveQueries, 3000);
-        });
+        }
+      };
 
-        if (!isAdminInspectMode && myLogin === ADMIN_LOGIN && myUid !== 'admin_lordman') {
-          db.collection('messages').where('toUid', '==', 'admin_lordman').onSnapshot({ includeMetadataChanges: false }, snap => {
-            incomingAdminFallback = snap.docs.map(d => {
+      const bindSmsLiveQueries = () => {
+        cleanupSmsListeners();
+        smsLiveUnsubs.push(
+          db.collection('messages').where('toUid', '==', myUid).onSnapshot({ includeMetadataChanges: false }, snap => {
+            incomingPrimary = snap.docs.map(d => {
               const data = d.data() || {};
-              if (!data.delivered) {
-                db.collection('messages').doc(d.id).update({ delivered: true, toUid: myUid }).catch(() => {});
+              if (!isAdminInspectMode && !data.delivered) {
+                db.collection('messages').doc(d.id).update({ delivered: true }).catch(() => {});
                 data.delivered = true;
               }
               return { docId: d.id, ...data };
             });
+            smsIncomingReady = true;
             syncAllIncoming();
-          }, () => {});
-        }
+            checkSmsInitialReady();
+          }, () => {
+            smsIncomingReady = true;
+            checkSmsInitialReady();
+            setTimeout(bindSmsLiveQueries, 3000);
+          })
+        );
 
-        db.collection('messages').where('fromUid', '==', myUid).onSnapshot({ includeMetadataChanges: false }, snap => {
-          outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
-          mergeAndRender();
-        }, () => {
-          setTimeout(bindSmsLiveQueries, 3000);
-        });
+        if (!isAdminInspectMode && myLogin === ADMIN_LOGIN && myUid !== 'admin_lordman') {
+          smsLiveUnsubs.push(
+            db.collection('messages').where('toUid', '==', 'admin_lordman').onSnapshot({ includeMetadataChanges: false }, snap => {
+              incomingAdminFallback = snap.docs.map(d => {
+                const data = d.data() || {};
+                if (!data.delivered) {
+                  db.collection('messages').doc(d.id).update({ delivered: true, toUid: myUid }).catch(() => {});
+                  data.delivered = true;
+                }
+                return { docId: d.id, ...data };
+              });
+              syncAllIncoming();
+            }, () => {})
+          );
+        }
+        smsLiveUnsubs.push(
+          db.collection('messages').where('fromUid', '==', myUid).onSnapshot({ includeMetadataChanges: false }, snap => {
+            outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+            smsOutgoingReady = true;
+            mergeAndRender();
+            checkSmsInitialReady();
+          }, () => {
+            smsOutgoingReady = true;
+            checkSmsInitialReady();
+            setTimeout(bindSmsLiveQueries, 3000);
+          })
+        );
       };
       bindSmsLiveQueries();
 
@@ -16542,16 +16607,22 @@
           }
           renderChatAndThreads();
           msgInputEl.focus();
-        } catch (err) {
+               } catch (err) {
           localPendingMsgs = localPendingMsgs.filter(x => x.docId !== tempId);
           renderChatAndThreads();
           alert('Ошибка отправки: ' + err.message);
-                } finally {
+        } finally {
           sendBtnEl.disabled = false;
         }
-
-
       });
+           } finally {
+        isLoadingSmsPage = false;
+        if (window.__needReloadSmsPage) {
+          window.__needReloadSmsPage = false;
+          loadSmsPage();
+        }
+      }
+
     }
 
     async function loadAdminPanel() {
@@ -21239,7 +21310,7 @@
           loadedFlags.bannedUas = true;
           renderLivePanel();
         }, () => { loadedFlags.bannedUas = true; renderLivePanel(); }),
-                       db.collection('logs').orderBy('at', 'desc').onSnapshot(snap => {
+                                              db.collection('logs').orderBy('at', 'desc').limit(500).onSnapshot(snap => {
           liveState.logs = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
           loadedFlags.logs = true;
           renderLivePanel();
@@ -21712,21 +21783,16 @@
         snap.forEach(doc => posts.push({ id: doc.id, ...doc.data() }));
 
         posts.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-        const bannedUidSet = new Set();
+               const bannedUidSet = new Set();
         const bannedIpSet = new Set();
         const bannedUaSet = new Set();
         if (adminMode) {
           try {
-            const [buSnap, biSnap, buaSnap] = await Promise.all([
-              db.collection('banned_users').get(),
-              db.collection('banned_ips').get(),
-              db.collection('banned_uas').get()
-            ]);
+            const buSnap = await db.collection('banned_users').get();
             buSnap.forEach(d => { if (isBanStillActive(d.data())) bannedUidSet.add(d.id); });
-            biSnap.forEach(d => { if (isBanStillActive(d.data())) bannedIpSet.add(d.id); });
-            buaSnap.forEach(d => { if (isBanStillActive(d.data())) bannedUaSet.add(d.id); });
           } catch (e) {}
         }
+
         const ul = document.createElement('ul');
 
         ul.className = 'posts-list';
