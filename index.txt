@@ -6393,9 +6393,17 @@
       if (user.email) return user.email.split('@').at(0).split('.').at(0).toLowerCase();
       return '';
     }
-    function isAdmin(user) {
+        function isAdmin(user) {
       return getLoginName(user) === ADMIN_LOGIN;
     }
+    function extractSingleEmoji(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const emojiRe = /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)/u;
+      const m = s.match(emojiRe);
+      return m ? m[0] : '';
+    }
+
        const isSpecialBlock = el => el && el.nodeType === 1 && (
       el.classList.contains('tg-code-block') ||
       el.classList.contains('tg-ymusic-embed') ||
@@ -11748,15 +11756,19 @@
                       db.collection('user_private').doc(user.uid).set({ regCreatedAt: metaRegTs }, { merge: true }).catch(() => {});
                     }
                   }
-
                   const showAct = (uD?.showLastActivity) !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
                   const isPrem = !adminFlag && maxPremUntil > Date.now();
                   localStorage.setItem('tgtype_is_premium', isPrem ? '1' : '0');
+                  const rawSavedEmoji = extractSingleEmoji(uD?.nickEmoji || '');
+                  const activeEmoji = (adminFlag || isPrem) ? rawSavedEmoji : '';
+                  localStorage.setItem('tgtype_nick_emoji_' + user.uid, activeEmoji);
                   if (authProfileBtn) {
+                    authProfileBtn.textContent = login + activeEmoji;
                     authProfileBtn.classList.toggle('is-role-admin', adminFlag);
                     authProfileBtn.classList.toggle('is-role-premium', isPrem);
                   }
+
                 } else if (adminFlag) {
                   const createdTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : Date.now();
                   db.collection('users').doc(user.uid).set({
@@ -11775,8 +11787,11 @@
               authBtn.classList.remove('is-logged-out', 'is-logged-in');
 
               authBtn.textContent = 'Выйти';
-              if (authUserWrap && authProfileBtn) {
-                authProfileBtn.textContent = login;
+                            if (authUserWrap && authProfileBtn) {
+                const cachedEmoji = (adminFlag || localStorage.getItem('tgtype_is_premium') === '1')
+                  ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + user.uid) || '')
+                  : '';
+                authProfileBtn.textContent = login + cachedEmoji;
                 authProfileBtn.classList.remove('is-role-admin', 'is-role-premium');
                 if (adminFlag) {
                   authProfileBtn.classList.add('is-role-admin');
@@ -11785,6 +11800,7 @@
                 }
                 authUserWrap.style.display = 'inline';
               }
+
             }
           } else if (!logoutMsgTimer) {
             authBtn.classList.remove('is-logged-out', 'is-logged-in');
@@ -12528,10 +12544,11 @@
               <div class="social-profile-avatar" aria-hidden="true">
                 <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
               </div>
-                            <div class="social-profile-name-row">
-                <span class="social-profile-login">${escapeHtml(displayLogin)}</span>
+                                          <div class="social-profile-name-row">
+                <span class="social-profile-login">${escapeHtml(displayLogin + ((isTargetAdmin || isTargetPremium) ? extractSingleEmoji(uData.nickEmoji || '') : ''))}</span>
                 ${roleHtml}
               </div>
+
               ${activityHtml ? `<div class="social-profile-activity">${activityHtml}</div>` : ''}
 
               <div class="social-profile-stats">
@@ -13280,7 +13297,9 @@
       const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
       const settingsPremDaysLeft = isSettingsPremium ? Math.max(1, Math.ceil((settingsPremUntil - Date.now()) / 86400000)) : 0;
       const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
-
+      const canUseNickEmoji = isSettingsAdmin || isSettingsPremium;
+      const savedNickEmojiRaw = extractSingleEmoji(userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '');
+      const currentNickEmoji = canUseNickEmoji ? savedNickEmojiRaw : '';
       const settingsLoginColor = isSettingsAdmin ? 'color:#ff3b30;' : (isSettingsPremium ? 'color:#58a6ff;' : '');
       const settingsRoleBadge = isSettingsAdmin
         ? '<span class="user-role-tag is-admin">Админ</span>'
@@ -13326,10 +13345,11 @@
           <div class="settings-avatar-circle" aria-hidden="true">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           </div>
-          <div class="social-profile-name-row" style="margin-top:2px;">
-            <span class="settings-profile-login" style="margin-top:0; ${settingsLoginColor}">${escapeHtml(login)}</span>
+                    <div class="social-profile-name-row" style="margin-top:2px;">
+            <span class="settings-profile-login" id="settingsHeroLoginSpan" style="margin-top:0; ${settingsLoginColor}">${escapeHtml(login + currentNickEmoji)}</span>
             ${settingsRoleBadge}
           </div>
+
                     <div class="social-profile-activity" id="settingsActivityStatusRow" style="${showActivityInitial ? '' : 'display:none;'}"><span class="social-online-dot"></span><span style="color:#28a745; font-weight:700;">Онлайн</span></div>
 
           <div class="settings-profile-reg">Дата регистрации: ${createdAtTs ? formatRuDate(createdAtTs) : '—'}</div>
@@ -13372,6 +13392,21 @@
                 <span class="tg-switch-slider"></span>
               </label>
             </li>
+                       <li class="panel-toggle-item" style="flex-wrap:wrap; gap:10px;">
+              <div style="min-width:190px; flex:1;">
+                <div class="panel-toggle-title">Эмодзи-статус после ника</div>
+                <div class="panel-toggle-desc">Любой 1 смайлик рядом с вашим логином (например: ${escapeHtml(login)}☀️)</div>
+              </div>
+              ${canUseNickEmoji ? `
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <input type="text" id="settingsNickEmojiInput" value="${escapeHtml(currentNickEmoji)}" placeholder="☀️" maxlength="12" style="width:48px; padding:5px 6px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:16px; text-align:center; outline:none;">
+                <button type="button" id="saveNickEmojiBtn" class="panel-online-btn">ОК</button>
+                <button type="button" id="clearNickEmojiBtn" class="panel-online-btn" title="Убрать смайлик">Сброс</button>
+              </div>
+              ` : `
+              <a href="/premium" class="panel-online-btn" style="padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none; flex-shrink:0;">Доступно с Премиум</a>
+              `}
+            </li>
             <li class="panel-toggle-item">
               <div>
                 <div class="panel-toggle-title">Публичный вид профиля</div>
@@ -13380,6 +13415,7 @@
               <a href="/user/${encodeURIComponent(login.toLowerCase())}?view=guest" target="_blank" class="panel-online-btn" style="padding:6px 12px; font-size:12px; text-decoration:none; flex-shrink:0;">Посмотреть</a>
             </li>
           </ul>
+
         </div>
 
 
@@ -13465,9 +13501,61 @@
           }
         }
       };
+      // 0. Эмодзи-статус после ника (Админ / Премиум)
+      const nickEmojiInput = wrap.querySelector('#settingsNickEmojiInput');
+      const saveNickEmojiBtn = wrap.querySelector('#saveNickEmojiBtn');
+      const clearNickEmojiBtn = wrap.querySelector('#clearNickEmojiBtn');
+      const heroLoginSpan = wrap.querySelector('#settingsHeroLoginSpan');
+
+      const applyNickEmojiSave = async (rawVal) => {
+        if (!canUseNickEmoji || !nickEmojiInput) return;
+        const cleanEmoji = extractSingleEmoji(rawVal);
+        if (String(rawVal || '').trim() && !cleanEmoji) {
+          showToast('Вставьте любой 1 смайлик (эмодзи)', true);
+          nickEmojiInput.focus();
+          return;
+        }
+        saveNickEmojiBtn.disabled = true;
+        clearNickEmojiBtn.disabled = true;
+        try {
+          await updateAllUserDocsForLogin({ nickEmoji: cleanEmoji });
+          localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEmoji);
+          nickEmojiInput.value = cleanEmoji;
+          if (heroLoginSpan) heroLoginSpan.textContent = login + cleanEmoji;
+          if (authProfileBtn) authProfileBtn.textContent = login + cleanEmoji;
+          writeSiteLog(cleanEmoji
+            ? `${login}: Установил эмодзи-статус после ника (${cleanEmoji})`
+            : `${login}: Сбросил эмодзи-статус после ника`);
+          showToast(cleanEmoji ? `Эмодзи установлен: ${login}${cleanEmoji}` : 'Эмодзи убран');
+        } catch (err) {
+          alert('Ошибка сохранения эмодзи: ' + err.message);
+        } finally {
+          saveNickEmojiBtn.disabled = false;
+          clearNickEmojiBtn.disabled = false;
+        }
+      };
+
+      if (nickEmojiInput && saveNickEmojiBtn && clearNickEmojiBtn) {
+        nickEmojiInput.addEventListener('input', () => {
+          const val = nickEmojiInput.value;
+          if (val.trim()) {
+            const firstEmoji = extractSingleEmoji(val);
+            if (firstEmoji) nickEmojiInput.value = firstEmoji;
+          }
+        });
+        saveNickEmojiBtn.addEventListener('click', () => applyNickEmojiSave(nickEmojiInput.value));
+        clearNickEmojiBtn.addEventListener('click', () => applyNickEmojiSave(''));
+        nickEmojiInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyNickEmojiSave(nickEmojiInput.value);
+          }
+        });
+      }
 
       // 1. Переключатель личных сообщений
       const allowDmToggle = wrap.querySelector('#settingsAllowDmToggle');
+
       if (allowDmToggle) allowDmToggle.addEventListener('change', async () => {
         const nextVal = allowDmToggle.checked;
         allowDmToggle.disabled = true;
@@ -14583,21 +14671,49 @@
         if (low === ADMIN_LOGIN) {
           if (uid && db && (!cached || (!cached.loading && Date.now() - (cached.fetchedAt || 0) > 25000))) {
             peerRoleCache.set(uid, { ...(cached || {}), isAdmin: true, isPrem: false, loading: true });
-                        db.collection('users').doc(uid).get().then(snap => {
+                                  db.collection('users').doc(uid).get().then(snap => {
               const uData = snap.exists ? (snap.data() || {}) : {};
-              peerRoleCache.set(uid, { isAdmin: true, isPrem: false, showActivity: uData.showLastActivity !== false, lastLoginAt: Number(uData.lastLoginAt || 0), fetchedAt: Date.now() });
+              peerRoleCache.set(uid, { isAdmin: true, isPrem: false, emoji: extractSingleEmoji(uData.nickEmoji || ''), showActivity: uData.showLastActivity !== false, lastLoginAt: Number(uData.lastLoginAt || 0), fetchedAt: Date.now() });
               renderChatAndThreads();
             }).catch(() => {});
           }
           const canSeeAdm = Boolean(currentUser && isAdmin(currentUser)) || (cached?.showActivity !== false);
-          return { color: '#ff3b30', lastLoginAt: canSeeAdm ? (cached?.lastLoginAt || 0) : 0 };
+          return { color: '#ff3b30', emoji: cached?.emoji || '', lastLoginAt: canSeeAdm ? (cached?.lastLoginAt || 0) : 0 };
         }
         if (cached && !cached.loading && Date.now() - (cached.fetchedAt || 0) <= 25000) {
           const canSee = Boolean(currentUser && isAdmin(currentUser)) || (cached.showActivity !== false);
           return {
             color: cached.isAdmin ? '#ff3b30' : (cached.isPrem ? '#58a6ff' : ''),
+            emoji: (cached.isAdmin || cached.isPrem) ? (cached.emoji || '') : '',
             lastLoginAt: canSee ? (cached.lastLoginAt || 0) : 0
           };
+        }
+        if (uid && db && (!cached || !cached.loading)) {
+          peerRoleCache.set(uid, { ...(cached || {}), loading: true });
+          db.collection('users').doc(uid).get().then(snap => {
+            const uData = snap.exists ? (snap.data() || {}) : {};
+            const uLow = String(uData.login || low).trim().toLowerCase();
+            const isAdm = uLow === ADMIN_LOGIN;
+            const isPrm = !isAdm && Number(uData.premiumUntil || 0) > Date.now();
+            peerRoleCache.set(uid, {
+              isAdmin: isAdm,
+              isPrem: isPrm,
+              emoji: (isAdm || isPrm) ? extractSingleEmoji(uData.nickEmoji || '') : '',
+              showActivity: uData.showLastActivity !== false,
+              login: uData.login || login,
+              lastLoginAt: Number(uData.lastLoginAt || 0),
+              fetchedAt: Date.now()
+            });
+            renderChatAndThreads();
+          }).catch(() => {});
+        }
+        const canSeeFallback = Boolean(currentUser && isAdmin(currentUser)) || (cached?.showActivity !== false);
+        return {
+          color: cached?.isAdmin ? '#ff3b30' : (cached?.isPrem ? '#58a6ff' : ''),
+          emoji: (cached?.isAdmin || cached?.isPrem) ? (cached?.emoji || '') : '',
+          lastLoginAt: canSeeFallback ? (cached?.lastLoginAt || 0) : 0
+        };
+
         }
         if (uid && db && (!cached || !cached.loading)) {
           peerRoleCache.set(uid, { ...(cached || {}), loading: true });
@@ -15089,13 +15205,14 @@
                 threadStatusHtml = `<span class="sms-check-icon is-gray" style="flex-shrink:0;" title="Отправлено">${CHECK_SINGLE_SVG}</span>`;
               }
             }
-            item.innerHTML = `
+                       item.innerHTML = `
               <div class="sms-thread-info">
                 <div class="sms-thread-top">
                   <span class="sms-thread-name-wrap">
-                    <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}</span>
+                    <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login + (peerInfo.emoji || ''))}</span>
                     ${isOnline ? '<span class="sms-thread-online-dot" title="В сети"></span>' : ''}
                   </span>
+
                   <span style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
                     ${threadStatusHtml}
                     ${timeLabel ? `<span class="sms-thread-time">${timeLabel}</span>` : ''}
@@ -15148,10 +15265,10 @@
         const activePeerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
         const headerColor = activePeerInfo.color || 'inherit';
         const isPeerOnlineNow = Boolean(activePeerInfo.lastLoginAt && (Date.now() - activePeerInfo.lastLoginAt) <= 75 * 1000);
-        const subStatusHtml = isPeerOnlineNow
+                const subStatusHtml = isPeerOnlineNow
           ? '<span style="font-size:11.5px; font-weight:600; color:#28a745; margin-left:8px;">в сети</span>'
           : (activePeerInfo.lastLoginAt ? `<span style="font-size:11.5px; font-weight:400; color:var(--muted); margin-left:8px;">был(а) ${formatRuDate(activePeerInfo.lastLoginAt)}</span>` : '');
-        chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:${headerColor}; text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>${subStatusHtml}`;
+        chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:${headerColor}; text-decoration:none;">${escapeHtml((activePeerLogin || 'Пользователем') + (activePeerInfo.emoji || ''))}</a>${subStatusHtml}`;
         composerWrapEl.style.display = 'block';
         attachBtnEl.style.display = '';
         emojiBtnEl.style.display = '';
