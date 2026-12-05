@@ -6126,23 +6126,23 @@
       } else {
         metaInfoEl.innerHTML = `<span class="author-role-name"${styleAttr}>${escapeHtml(cleanLogin + initEmoji)}</span>${escapeHtml(tailText || '')}`;
       }
-
-      if (!db) {
+      if (!db || !window.__tgAuthReady) {
         pendingAuthorMetaSync = { rawLogin: cleanLogin, tailText, ownerUid };
         return;
       }
       pendingAuthorMetaSync = null;
 
       const resolvedTargetUid = ownerUid || currentArticleOwner || '';
+      let hadReadError = false;
       const docPromise = resolvedTargetUid
-        ? db.collection('users').doc(resolvedTargetUid).get().then(s => (s.exists ? s.data() : null)).catch(() => null)
+        ? db.collection('users').doc(resolvedTargetUid).get().then(s => (s.exists ? s.data() : null)).catch(() => { hadReadError = true; return null; })
         : Promise.resolve(null);
 
       docPromise.then(async uDoc => {
         let premUntilVal = Number(uDoc?.premiumUntil || 0);
         let rawEm = extractSingleEmoji(uDoc?.nickEmoji || '');
         if (!premUntilVal || !rawEm) {
-          const qSnap = await db.collection('users').where('login', '==', low).get().catch(() => null);
+          const qSnap = await db.collection('users').where('login', '==', low).get().catch(() => { hadReadError = true; return null; });
           if (qSnap && !qSnap.empty) {
             qSnap.forEach(dItem => {
               const qData = dItem.data() || {};
@@ -6151,6 +6151,8 @@
             });
           }
         }
+        if (hadReadError && !rawEm) return;
+
         const isAdm = low === ADMIN_LOGIN;
         const isPrem = !isAdm && premUntilVal > Date.now();
         const finalColor = '';
@@ -6170,6 +6172,7 @@
           targetEl.textContent = cleanLogin + finalEmoji;
         }
       }).catch(() => {});
+
     }
 
     let currentArticleUpdatedAt = 0;
@@ -11820,9 +11823,15 @@
             enforceLiveBan();
           }
         });
-
                auth.onAuthStateChanged(user => {
           currentUser = user;
+          window.__tgAuthReady = true;
+          if (pendingAuthorMetaSync) {
+            const pMeta = pendingAuthorMetaSync;
+            pendingAuthorMetaSync = null;
+            renderArticleAuthorMeta(pMeta.rawLogin, pMeta.tailText, pMeta.ownerUid);
+          }
+
                    const login = getLoginName(user);
           const adminFlag = Boolean(user && isAdmin(user));
           document.body.classList.toggle('is-admin-user', adminFlag);
