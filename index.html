@@ -14359,18 +14359,20 @@
         if (low === ADMIN_LOGIN) {
           if (uid && db && (!cached || (!cached.loading && Date.now() - (cached.fetchedAt || 0) > 25000))) {
             peerRoleCache.set(uid, { ...(cached || {}), isAdmin: true, isPrem: false, loading: true });
-            db.collection('users').doc(uid).get().then(snap => {
+                        db.collection('users').doc(uid).get().then(snap => {
               const uData = snap.exists ? (snap.data() || {}) : {};
-              peerRoleCache.set(uid, { isAdmin: true, isPrem: false, lastLoginAt: Number(uData.lastLoginAt || 0), fetchedAt: Date.now() });
+              peerRoleCache.set(uid, { isAdmin: true, isPrem: false, showActivity: uData.showLastActivity !== false, lastLoginAt: Number(uData.lastLoginAt || 0), fetchedAt: Date.now() });
               renderChatAndThreads();
             }).catch(() => {});
           }
-          return { color: '#ff3b30', lastLoginAt: cached?.lastLoginAt || 0 };
+          const canSeeAdm = Boolean(currentUser && isAdmin(currentUser)) || (cached?.showActivity !== false);
+          return { color: '#ff3b30', lastLoginAt: canSeeAdm ? (cached?.lastLoginAt || 0) : 0 };
         }
         if (cached && !cached.loading && Date.now() - (cached.fetchedAt || 0) <= 25000) {
+          const canSee = Boolean(currentUser && isAdmin(currentUser)) || (cached.showActivity !== false);
           return {
             color: cached.isAdmin ? '#ff3b30' : (cached.isPrem ? '#58a6ff' : ''),
-            lastLoginAt: cached.lastLoginAt || 0
+            lastLoginAt: canSee ? (cached.lastLoginAt || 0) : 0
           };
         }
         if (uid && db && (!cached || !cached.loading)) {
@@ -14383,6 +14385,7 @@
             peerRoleCache.set(uid, {
               isAdmin: isAdm,
               isPrem: isPrm,
+              showActivity: uData.showLastActivity !== false,
               login: uData.login || login,
               lastLoginAt: Number(uData.lastLoginAt || 0),
               fetchedAt: Date.now()
@@ -14390,11 +14393,13 @@
             renderChatAndThreads();
           }).catch(() => {});
         }
+        const canSeeFallback = Boolean(currentUser && isAdmin(currentUser)) || (cached?.showActivity !== false);
         return {
           color: cached?.isAdmin ? '#ff3b30' : (cached?.isPrem ? '#58a6ff' : ''),
-          lastLoginAt: cached?.lastLoginAt || 0
+          lastLoginAt: canSeeFallback ? (cached?.lastLoginAt || 0) : 0
         };
       }
+
                   const editBannerEl = layout.querySelector('#smsEditBanner');
       const editBannerTextEl = layout.querySelector('#smsEditBannerText');
       const cancelEditMsgBtn = layout.querySelector('#smsCancelEditBtn');
