@@ -6673,14 +6673,7 @@
         b.classList.remove('is-edge-caret-before', 'is-edge-caret-after');
       });
     }
-        function getEdgeCaretState() {
-      const beforeEl = storyEl.querySelector('.tg-code-block.is-edge-caret-before, .tg-ymusic-embed.is-edge-caret-before, .tg-img-block.is-edge-caret-before, .tg-cloud-media.is-edge-caret-before');
-      if (beforeEl) return { block: beforeEl, side: 'before' };
-      const afterEl = storyEl.querySelector('.tg-code-block.is-edge-caret-after, .tg-ymusic-embed.is-edge-caret-after, .tg-img-block.is-edge-caret-after, .tg-cloud-media.is-edge-caret-after');
-      if (afterEl) return { block: afterEl, side: 'after' };
-      return null;
-    }
-    function getEdgeCaretState() {
+         function getEdgeCaretState() {
       const beforeEl = storyEl.querySelector('.tg-code-block.is-edge-caret-before, .tg-ymusic-embed.is-edge-caret-before, .tg-img-block.is-edge-caret-before, .tg-cloud-media.is-edge-caret-before');
       if (beforeEl) return { block: beforeEl, side: 'before' };
       const afterEl = storyEl.querySelector('.tg-code-block.is-edge-caret-after, .tg-ymusic-embed.is-edge-caret-after, .tg-img-block.is-edge-caret-after, .tg-cloud-media.is-edge-caret-after');
@@ -13044,10 +13037,11 @@
                 if (profArtsSnap && !profArtsSnap.empty) {
                   await Promise.all(profArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
                 }
-                curProfEmoji = cleanEm;
+                               curProfEmoji = cleanEm;
 
-                if (authProfileBtn) authProfileBtn.textContent = displayLoginLow + cleanEm;
-                               profEmojiPopover.classList.remove('open');
+                if (authProfileBtn) authProfileBtn.textContent = displayLoginLow;
+                profEmojiPopover.classList.remove('open');
+
                 profEmojiBtn.className = cleanEm ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger';
                 profEmojiBtn.textContent = cleanEm || '+';
                 profEmojiBtn.title = cleanEm ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника';
@@ -13810,9 +13804,11 @@
             const dt = d.data() || {};
             if (dt.allowDirectMessages === false) userDocData.allowDirectMessages = false;
             if (dt.showLastActivity === false) userDocData.showLastActivity = false;
-            if (!userDocData.createdAt && dt.createdAt) userDocData.createdAt = dt.createdAt;
+                        if (!userDocData.createdAt && dt.createdAt) userDocData.createdAt = dt.createdAt;
             if (!userDocData.nickEmoji && dt.nickEmoji) userDocData.nickEmoji = dt.nickEmoji;
+            if (dt.nickEmojiHidden === true) userDocData.nickEmojiHidden = true;
             if (Number(dt.premiumUntil || 0) > Number(userDocData.premiumUntil || 0)) {
+
               userDocData.premiumUntil = dt.premiumUntil;
             }
           });
@@ -14074,9 +14070,10 @@
         if (clearNickEmojiBtn) {
           clearNickEmojiBtn.style.display = emojiVal ? 'inline-block' : 'none';
         }
-        if (nickEmojiInput) nickEmojiInput.value = emojiVal;
-        if (authProfileBtn) authProfileBtn.textContent = login + emojiVal;
+                if (nickEmojiInput) nickEmojiInput.value = emojiVal;
+        if (authProfileBtn) authProfileBtn.textContent = login;
         nickGrid?.querySelectorAll('.nick-emoji-opt').forEach(btn => {
+
           if (btn.dataset.clearOpt === '1') {
             btn.classList.toggle('is-selected', !emojiVal);
           } else {
@@ -19567,11 +19564,17 @@
                 if (!addDays) return;
                 const btn = e.target;
                 btn.disabled = true;
-                try {
+                                try {
                   const baseTs = Math.max(Date.now(), untilTs);
                   const newUntil = baseTs + addDays * 86400000;
-                  await db.collection('users').doc(pUid).set({ premiumUntil: newUntil }, { merge: true });
+                  const pLoginLow = pLogin.toLowerCase();
+                  const sameDocs = await db.collection('users').where('login', '==', pLoginLow).get().catch(() => null);
+                  await Promise.all([
+                    db.collection('users').doc(pUid).set({ premiumUntil: newUntil }, { merge: true }),
+                    ...(sameDocs ? sameDocs.docs.map(d => d.ref.set({ premiumUntil: newUntil }, { merge: true })) : [])
+                  ]);
                   const adminActor = getLoginName(currentUser);
+
                   writeSiteLog(adminActor
                     ? `${adminActor}: Продлён Премиум пользователю ${pLogin} на ${addDays} дн.`
                     : `Продлён Премиум пользователю ${pLogin} на ${addDays} дн.`);
