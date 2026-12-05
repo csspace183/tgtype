@@ -5587,14 +5587,13 @@
     let clickableAuthorsEnabled = localStorage.getItem('tgtype_clickable_authors') !== '0';
     let globalPremiumUsers = {};
     try { globalPremiumUsers = JSON.parse(localStorage.getItem('tgtype_prem_users_map') || '{}') || {}; } catch (e) {}
-
     function getUserPremiumUntil(rawLogin, fallbackUntil = 0) {
       const low = String(rawLogin || '').trim().toLowerCase();
       if (!low || low === ADMIN_LOGIN) return 0;
       const entry = globalPremiumUsers[low];
-      const mapUntil = Number(typeof entry === 'object' ? (entry?.until || 0) : (entry || 0));
-      return Math.max(mapUntil, Number(fallbackUntil || 0));
+      return Number(typeof entry === 'object' ? (entry?.until || 0) : (entry || 0));
     }
+
     function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
@@ -17770,20 +17769,20 @@
         premStatusMsg.textContent = `Премиум снят с пользователя ${foundPremUser.login}.`;
         showToast(`Премиум забран у ${foundPremUser.login}`, true);
         renderLivePanel();
-
         try {
-          await db.collection('settings').doc('global').update({
-            [`premiumUsers.${revokeLoginLow}`]: firebase.firestore.FieldValue.delete()
-          });
-          matchedDocs.forEach(d => {
-            if (d.uid) {
+          await Promise.all([
+            db.collection('settings').doc('global').set({
+              premiumUsers: { [revokeLoginLow]: firebase.firestore.FieldValue.delete() }
+            }, { merge: true }),
+            ...matchedDocs.filter(d => d.uid).map(d =>
               db.collection('users').doc(d.uid).set({
                 premiumUntil: 0,
                 nickEmoji: '',
                 nickEmojiHidden: false
-              }, { merge: true }).catch(() => {});
-            }
-          });
+              }, { merge: true }).catch(() => {})
+            )
+          ]);
+
           syncArticlesOwnerEmojiBg(revokeLoginLow, '');
           const adminActor = getLoginName(currentUser);
           writeSiteLog(adminActor
@@ -19531,19 +19530,6 @@
           });
         });
 
-        liveState.userDocs.forEach(u => {
-          if (!u) return;
-          const lk = String(u.login || '').trim().toLowerCase();
-          const uUntil = Number(u.premiumUntil || 0);
-          if (!lk || lk === ADMIN_LOGIN || uUntil <= now) return;
-          if (!premEntriesMap.has(lk) || uUntil > premEntriesMap.get(lk).premiumUntil) {
-            premEntriesMap.set(lk, { login: u.login || lk, uid: u.uid || '', premiumUntil: uUntil });
-            db.collection('settings').doc('global').set({
-              premiumUsers: { [lk]: { until: uUntil, uid: u.uid || '' } }
-            }, { merge: true }).catch(() => {});
-          }
-        });
-
         const activePremUsers = Array.from(premEntriesMap.values())
           .sort((a, b) => b.premiumUntil - a.premiumUntil);
 
@@ -19606,21 +19592,24 @@
                   alert('Ошибка: ' + err.message);
                 }
               });
-              tr.querySelector('.revoke-prem-row-btn').addEventListener('click', async () => {
+                            tr.querySelector('.revoke-prem-row-btn').addEventListener('click', async () => {
                 delete globalPremiumUsers[pLoginLow];
+                if (liveState.cfg.premiumUsers) delete liveState.cfg.premiumUsers[pLoginLow];
                 localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
                 showToast(`Премиум забран у ${pLogin}`, true);
                 renderLivePanel();
 
                 try {
-                  await db.collection('settings').doc('global').update({
-                    [`premiumUsers.${pLoginLow}`]: firebase.firestore.FieldValue.delete()
-                  });
-                  liveState.userDocs.forEach(d => {
-                    if (d.uid && String(d.login || '').toLowerCase() === pLoginLow) {
-                      db.collection('users').doc(d.uid).set({ premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false }, { merge: true }).catch(() => {});
-                    }
-                  });
+                  const matchingUsers = liveState.userDocs.filter(d => d.uid && String(d.login || '').toLowerCase() === pLoginLow);
+                  await Promise.all([
+                    db.collection('settings').doc('global').set({
+                      premiumUsers: { [pLoginLow]: firebase.firestore.FieldValue.delete() }
+                    }, { merge: true }),
+                    ...matchingUsers.map(d =>
+                      db.collection('users').doc(d.uid).set({ premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false }, { merge: true }).catch(() => {})
+                    )
+                  ]);
+
                   syncArticlesOwnerEmojiBg(pLoginLow, '');
                   const adminActor = getLoginName(currentUser);
                   writeSiteLog(adminActor
