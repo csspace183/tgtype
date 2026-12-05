@@ -15214,18 +15214,37 @@
               sendBtnEl.disabled = false;
               return;
             }
-            const targetSnap = await db.collection('users').doc(activePeerUid).get();
+                        const targetSnap = await db.collection('users').doc(activePeerUid).get();
             const targetData = targetSnap.exists ? (targetSnap.data() || {}) : {};
-            if (targetData.allowDirectMessages === false) {
+            let peerAllowsDm = targetData.allowDirectMessages !== false;
+            let peerBlockedMe = Array.isArray(targetData.blockedUsers) && targetData.blockedUsers.includes(myUid);
+
+            const peerLoginLow = String(targetData.login || activePeerLogin || '').trim().toLowerCase();
+            if (peerLoginLow) {
+              const dupPeerSnap = await db.collection('users').where('login', '==', peerLoginLow).get().catch(() => null);
+              if (dupPeerSnap && !dupPeerSnap.empty) {
+                const sortedPeers = dupPeerSnap.docs
+                  .map(d => d.data() || {})
+                  .sort((a, b) => (Number(b.lastLoginAt) || 0) - (Number(a.lastLoginAt) || 0));
+                const latestDoc = sortedPeers[0];
+                if (latestDoc) {
+                  peerAllowsDm = latestDoc.allowDirectMessages !== false;
+                }
+                peerBlockedMe = sortedPeers.some(d => Array.isArray(d.blockedUsers) && d.blockedUsers.includes(myUid));
+              }
+            }
+
+            if (!peerAllowsDm) {
               showToast('Пользователь запретил отправлять ему сообщения', true);
               sendBtnEl.disabled = false;
               return;
             }
-            if (Array.isArray(targetData.blockedUsers) && targetData.blockedUsers.includes(myUid)) {
+            if (peerBlockedMe) {
               showToast('Этот пользователь заблокировал вас', true);
               sendBtnEl.disabled = false;
               return;
             }
+
           }
           localPendingMsgs.push({
             docId: tempId,
