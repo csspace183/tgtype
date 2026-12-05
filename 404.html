@@ -15273,9 +15273,20 @@
               const sec = Math.floor(s % 60);
               return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
             };
+                        window.__tgAudioDurCache = window.__tgAudioDurCache || {};
+            const audioSrcKey = audio.getAttribute('src') || '';
+            let knownDuration = window.__tgAudioDurCache[audioSrcKey] || 0;
+            if (knownDuration > 0) {
+              timeEl.textContent = fmtSec(knownDuration);
+            }
+
             const syncAudioDuration = () => {
-              if (audio.paused && isFinite(audio.duration) && audio.duration > 0) {
-                timeEl.textContent = fmtSec(audio.duration);
+              if (isFinite(audio.duration) && audio.duration > 0) {
+                knownDuration = audio.duration;
+                if (audioSrcKey) window.__tgAudioDurCache[audioSrcKey] = knownDuration;
+                if (audio.paused && (audio.currentTime || 0) === 0) {
+                  timeEl.textContent = fmtSec(knownDuration);
+                }
               }
             };
             audio.addEventListener('loadedmetadata', syncAudioDuration);
@@ -15283,10 +15294,18 @@
             if (audio.readyState >= 1) syncAudioDuration();
 
             audio.addEventListener('timeupdate', () => {
-              const dur = audio.duration || 0;
+              const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : knownDuration;
+              if (dur > 0 && !knownDuration) {
+                knownDuration = dur;
+                if (audioSrcKey) window.__tgAudioDurCache[audioSrcKey] = knownDuration;
+              }
               const cur = audio.currentTime || 0;
               if (fill && dur > 0) fill.style.width = `${Math.min(100, (cur / dur) * 100)}%`;
-              timeEl.textContent = audio.paused && cur === 0 ? fmtSec(dur) : fmtSec(cur);
+              if (audio.paused && cur === 0) {
+                if (dur > 0) timeEl.textContent = fmtSec(dur);
+              } else {
+                timeEl.textContent = fmtSec(cur);
+              }
             });
 
             audio.addEventListener('play', () => {
