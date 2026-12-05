@@ -1984,14 +1984,52 @@
     .sms-msg-media {
       margin-bottom: 5px;
     }
-    .sms-msg-media img {
+          .sms-msg-bubble.is-media-only {
+      padding: 2px;
+      overflow: hidden;
+    }
+    .sms-msg-bubble.is-media-only .sms-msg-media {
+      margin: 0;
+    }
+    .sms-msg-bubble.is-media-only .sms-msg-media img {
       display: block;
-      max-width: 240px;
-      max-height: 220px;
-      border-radius: 12px;
+      max-width: 280px;
+      max-height: 280px;
+      border-radius: 15px;
+      object-fit: cover;
+      cursor: zoom-in;
+    }
+    .sms-msg-bubble.is-media-only .sms-msg-media .tg-cloud-media.is-video,
+    .sms-msg-bubble.is-media-only .sms-msg-media video {
+      border-radius: 15px;
+      max-width: 280px;
+      max-height: 280px;
+    }
+    .sms-msg-bubble.is-media-only .sms-msg-meta {
+      position: absolute;
+      right: 9px;
+      bottom: 8px;
+      margin-top: 0;
+      padding: 2px 7px;
+      border-radius: 10px;
+      background: rgba(15, 15, 18, 0.62);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      color: #ffffff;
+      z-index: 2;
+    }
+    .sms-msg-bubble.is-media-only .sms-check-icon.is-blue {
+      color: #60a5fa;
+    }
+    .sms-msg-media img {
+      max-width: 260px;
+      max-height: 240px;
+      border-radius: 10px;
+      display: block;
       cursor: zoom-in;
       object-fit: cover;
     }
+
     .sms-msg-media video {
       display: block;
       max-width: 250px;
@@ -15149,9 +15187,10 @@
               : '';
 
             const editedPart = m.editedAt ? '<span class="sms-edited-tag">изменено</span>' : '';
-
+            const isVisualMediaOnly = !m.text && !m.replyTo && m.attachment && (m.attachment.kind === 'image' || m.attachment.kind === 'video');
             const div = document.createElement('div');
-            div.className = 'sms-msg-bubble' + (mine ? ' is-mine' : '');
+            div.className = 'sms-msg-bubble' + (mine ? ' is-mine' : '') + (isVisualMediaOnly ? ' is-media-only' : '');
+
             if (m.docId) div.dataset.msgId = m.docId;
             div.innerHTML = `${replyHtml}${mediaHtml}${textPart}<div class="sms-msg-meta">${editedPart}<span>${formatRuDate(m.at)}</span>${statusHtml}</div>`;
             div.querySelector('.sms-reply-quote')?.addEventListener('click', e => {
@@ -15208,12 +15247,14 @@
               const sec = Math.floor(s % 60);
               return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
             };
-
-            audio.addEventListener('loadedmetadata', () => {
-              if (audio.paused && isFinite(audio.duration)) {
+            const syncAudioDuration = () => {
+              if (audio.paused && isFinite(audio.duration) && audio.duration > 0) {
                 timeEl.textContent = fmtSec(audio.duration);
               }
-            });
+            };
+            audio.addEventListener('loadedmetadata', syncAudioDuration);
+            audio.addEventListener('durationchange', syncAudioDuration);
+            if (audio.readyState >= 1) syncAudioDuration();
 
             audio.addEventListener('timeupdate', () => {
               const dur = audio.duration || 0;
