@@ -11209,24 +11209,71 @@
                 showToast('Сеанс завершён в настройках безопасности', true);
               }
             }, () => {});
-                        unreadSmsUnsub = db.collection('messages')
+                                    let knownSmsIds = null;
+            let tabFlashTimer = null;
+            let savedBaseTitle = '';
+            const stopTabSmsFlash = () => {
+              if (tabFlashTimer) {
+                clearInterval(tabFlashTimer);
+                tabFlashTimer = null;
+              }
+              if (savedBaseTitle) {
+                document.title = savedBaseTitle;
+                savedBaseTitle = '';
+              }
+            };
+            const startTabSmsFlash = (newCount) => {
+              if (!document.hidden) return;
+              if (!savedBaseTitle) savedBaseTitle = document.title;
+              const alertTitle = newCount > 1
+                ? `💬 Новые сообщения (${newCount})`
+                : '💬 Новое сообщение!';
+              let showAlert = true;
+              document.title = alertTitle;
+              if (tabFlashTimer) clearInterval(tabFlashTimer);
+              tabFlashTimer = setInterval(() => {
+                if (!document.hidden) {
+                  stopTabSmsFlash();
+                  return;
+                }
+                showAlert = !showAlert;
+                document.title = showAlert ? alertTitle : savedBaseTitle;
+              }, 1100);
+            };
+            document.addEventListener('visibilitychange', () => {
+              if (!document.hidden) stopTabSmsFlash();
+            });
+
+            unreadSmsUnsub = db.collection('messages')
               .where('toUid', '==', u.uid)
               .onSnapshot(snap => {
                 let unreadCount = 0;
+                const currentIds = new Set();
+                let arrivedNewUnread = 0;
                 snap.forEach(d => {
+                  currentIds.add(d.id);
                   const m = d.data() || {};
-                  if (!m.read && (!Array.isArray(m.hiddenFor) || !m.hiddenFor.includes(u.uid))) {
+                  const isHidden = Array.isArray(m.hiddenFor) && m.hiddenFor.includes(u.uid);
+                  if (!m.read && !isHidden) {
                     unreadCount++;
+                    if (knownSmsIds !== null && !knownSmsIds.has(d.id)) {
+                      arrivedNewUnread++;
+                    }
                   }
                 });
+                knownSmsIds = currentIds;
                 const hasUnread = unreadCount > 0;
                 if (smsNavBtn) {
                   smsNavBtn.classList.toggle('is-visible', hasUnread);
                   smsNavBtn.dataset.unread = unreadCount > 99 ? '99+' : String(unreadCount);
                 }
                 document.body.classList.toggle('has-unread-sms', hasUnread);
+                if (arrivedNewUnread > 0 && document.hidden) {
+                  startTabSmsFlash(arrivedNewUnread);
+                } else if (!hasUnread) {
+                  stopTabSmsFlash();
+                }
               }, () => {});
-
           }
 
           if (u && !isAdmin(u)) {
