@@ -12984,8 +12984,15 @@
                 if (dupSnap && !dupSnap.empty) {
                   await Promise.all(dupSnap.docs.map(d => d.id !== currentUser.uid ? d.ref.set({ nickEmoji: cleanEm }, { merge: true }).catch(() => {}) : Promise.resolve()));
                 }
-                localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEm);
+                               localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEm);
+                if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + displayLoginLow, cleanEm);
+                else localStorage.removeItem('tgtype_nick_emoji_login_' + displayLoginLow);
+                const profArtsSnap = await db.collection('articles').where('ownerLogin', '==', displayLoginLow).get().catch(() => null);
+                if (profArtsSnap && !profArtsSnap.empty) {
+                  await Promise.all(profArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
+                }
                 curProfEmoji = cleanEm;
+
                 if (authProfileBtn) authProfileBtn.textContent = displayLoginLow + cleanEm;
                                profEmojiPopover.classList.remove('open');
                 profEmojiBtn.className = cleanEm ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger';
@@ -13972,12 +13979,19 @@
           localStorage.setItem('tgtype_show_act_' + currentUser.uid, patchObj.showLastActivity ? '1' : '0');
         }
         await db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login, ...patchObj }, { merge: true });
-        if (login) {
+               if (login) {
           const dupSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
           if (dupSnap && !dupSnap.empty) {
             await Promise.all(dupSnap.docs.map(d => d.id !== currentUser.uid ? d.ref.set(patchObj, { merge: true }).catch(() => {}) : Promise.resolve()));
           }
+          if ('nickEmoji' in patchObj) {
+            const myArtsSnap = await db.collection('articles').where('ownerLogin', '==', login).get().catch(() => null);
+            if (myArtsSnap && !myArtsSnap.empty) {
+              await Promise.all(myArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: patchObj.nickEmoji || '' }).catch(() => {})));
+            }
+          }
         }
+
       };
            // 0. Эмодзи-статус после ника (Админ / Премиум)
       const nickPickerWrap = wrap.querySelector('#nickEmojiPickerWrap');
