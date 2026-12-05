@@ -13614,8 +13614,11 @@
       layout.className = 'sms-layout';
 
            layout.innerHTML = `
-                      <div class="sms-threads-card">
-          <div id="smsThreadsHeader" style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--muted); margin-bottom:10px;">Диалоги</div>
+                              <div class="sms-threads-card">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+            <div id="smsThreadsHeader" style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--muted);">Диалоги</div>
+            <button type="button" id="smsNewDialogBtn" title="Написать новому пользователю" style="width:22px; height:22px; border-radius:50%; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:15px; font-weight:600; line-height:1; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; padding:0; flex-shrink:0;">+</button>
+          </div>
           <div class="sms-scroll-wrap">
             <div id="smsThreadsList" class="sms-threads-list"></div>
           </div>
@@ -14323,8 +14326,120 @@
           openSmsDeleteDialog(msgObj);
         });
       };
-
       const threadsHeaderEl = layout.querySelector('#smsThreadsHeader');
+      const newDialogBtnEl = layout.querySelector('#smsNewDialogBtn');
+      const openNewSmsDialogModal = () => {
+        document.getElementById('smsNewChatModalOverlay')?.remove();
+        const overlay = document.createElement('div');
+        overlay.id = 'smsNewChatModalOverlay';
+        overlay.className = 'modal-bg';
+        overlay.style.display = 'flex';
+        overlay.innerHTML = `
+          <div class="modal-box" style="max-width:320px;">
+            <h3>Новое сообщение</h3>
+            <div style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">Введите логин пользователя, которому хотите написать:</div>
+            <form id="smsNewChatForm">
+              <input type="text" id="smsNewChatLoginInput" placeholder="Логин пользователя..." autocomplete="off">
+              <div id="smsNewChatErr" style="font-size:12px; color:#d9534f; margin-bottom:8px; min-height:16px;"></div>
+              <div class="modal-btns">
+                <button type="submit" id="smsNewChatSubmitBtn" class="btn-primary">Написать</button>
+                <button type="button" id="smsNewChatCancelBtn" class="btn-secondary">Отмена</button>
+              </div>
+            </form>
+          </div>
+        `;
+        document.body.appendChild(overlay);
+
+        const closeNewModal = () => overlay.remove();
+        overlay.addEventListener('click', e => { if (e.target === overlay) closeNewModal(); });
+        overlay.querySelector('#smsNewChatCancelBtn').addEventListener('click', closeNewModal);
+
+        const formEl = overlay.querySelector('#smsNewChatForm');
+        const inpEl = overlay.querySelector('#smsNewChatLoginInput');
+        const errEl = overlay.querySelector('#smsNewChatErr');
+        const subBtn = overlay.querySelector('#smsNewChatSubmitBtn');
+        setTimeout(() => inpEl.focus(), 30);
+
+        formEl.addEventListener('submit', async e => {
+          e.preventDefault();
+          const targetLogin = cleanLogin(inpEl.value);
+          errEl.textContent = '';
+          if (!targetLogin) {
+            errEl.textContent = 'Введите логин пользователя.';
+            inpEl.focus();
+            return;
+          }
+          if (targetLogin === String(myLogin || '').toLowerCase()) {
+            errEl.textContent = 'Нельзя написать самому себе.';
+            inpEl.focus();
+            return;
+          }
+          subBtn.disabled = true;
+          try {
+            let foundUid = '';
+            let foundLogin = targetLogin;
+
+            const existingMsg = allMessages.find(m => {
+              const pLog = String(m.toUid === myUid ? (m.fromLogin || '') : (m.toLogin || '')).toLowerCase();
+              return pLog === targetLogin;
+            });
+            if (existingMsg) {
+              foundUid = existingMsg.toUid === myUid ? existingMsg.fromUid : existingMsg.toUid;
+              foundLogin = (existingMsg.toUid === myUid ? existingMsg.fromLogin : existingMsg.toLogin) || targetLogin;
+            } else if (targetLogin === ADMIN_LOGIN) {
+              foundLogin = ADMIN_LOGIN;
+              const globSnap = await db.collection('settings').doc('global').get().catch(() => null);
+              if (globSnap && globSnap.exists && globSnap.data()?.adminUid) {
+                foundUid = String(globSnap.data().adminUid).trim();
+              }
+              if (!foundUid) {
+                const uAdm = await db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null);
+                if (uAdm && !uAdm.empty) foundUid = uAdm.docs[0].id;
+              }
+              if (!foundUid) foundUid = 'admin_lordman';
+            } else {
+              const uSnap = await db.collection('users').where('login', '==', targetLogin).limit(1).get().catch(() => null);
+              if (uSnap && !uSnap.empty) {
+                foundUid = uSnap.docs[0].id;
+                foundLogin = uSnap.docs[0].data()?.login || targetLogin;
+              } else {
+                const allUSnap = await db.collection('users').get().catch(() => null);
+                if (allUSnap && !allUSnap.empty) {
+                  const hit = allUSnap.docs.find(d => String(d.data()?.login || '').trim().toLowerCase() === targetLogin);
+                  if (hit) {
+                    foundUid = hit.id;
+                    foundLogin = hit.data()?.login || targetLogin;
+                  }
+                }
+              }
+            }
+
+            if (!foundUid) {
+              errEl.textContent = `Пользователь «${targetLogin}» не найден.`;
+              subBtn.disabled = false;
+              inpEl.focus();
+              return;
+            }
+
+            closeNewModal();
+            stopEditingSms();
+            stopReplyingSms();
+            activePeerUid = foundUid;
+            activePeerLogin = foundLogin;
+            restoreSmsDraft();
+            syncPeerPresenceWatch(activePeerUid);
+            renderChatAndThreads();
+            setTimeout(() => msgInputEl.focus(), 40);
+          } catch (err) {
+            errEl.textContent = 'Ошибка поиска: ' + err.message;
+            subBtn.disabled = false;
+          }
+        });
+      };
+      if (newDialogBtnEl) {
+        newDialogBtnEl.addEventListener('click', openNewSmsDialogModal);
+      }
+
       function renderChatAndThreads() {
         if (activePeerUid === 'admin_lordman' && allMessages.length > 0) {
           const existingAdminMsg = allMessages.find(m =>
