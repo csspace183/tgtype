@@ -12112,13 +12112,18 @@
               db.collection('users').doc(user.uid).get().then(async uDoc => {
                                 let uD = uDoc.exists ? (uDoc.data() || {}) : null;
                 let maxPremUntil = adminFlag ? 0 : Number(uD?.premiumUntil || 0);
-                                if (login && adminFlag) {
+                                                               let uD = uDoc.exists ? (uDoc.data() || {}) : null;
+                let maxPremUntil = adminFlag ? 0 : Number(uD?.premiumUntil || 0);
+                if (login) {
                   const qSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
                   if (qSnap && !qSnap.empty) {
                     qSnap.forEach(docItem => {
                       const dt = docItem.data() || {};
                       if (!uD) uD = { ...dt };
                       if (!uD.nickEmoji && dt.nickEmoji) uD.nickEmoji = dt.nickEmoji;
+                      if (!adminFlag) {
+                        maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
+                      }
                     });
                   }
                 }
@@ -13803,7 +13808,7 @@
         });
       }
       userSessionsList.sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0));
-            if (login && isAdmin(currentUser)) {
+                 if (login) {
         try {
           const sameLoginSnap = await db.collection('users').where('login', '==', login).get();
           sameLoginSnap.forEach(d => {
@@ -13817,6 +13822,13 @@
               userDocData.premiumUntil = dt.premiumUntil;
             }
           });
+          if (Number(userDocData.premiumUntil || 0) > Date.now()) {
+            db.collection('users').doc(currentUser.uid).set({
+              uid: currentUser.uid,
+              login: login,
+              premiumUntil: Number(userDocData.premiumUntil)
+            }, { merge: true }).catch(() => {});
+          }
         } catch (e) {}
       }
 
@@ -17666,10 +17678,16 @@
             premStatusMsg.textContent = `Пользователь «${targetLogin}» не найден.`;
             return;
           }
-          const sortedDocs = [...uSnap.docs].sort((a, b) => (Number(b.data()?.lastLoginAt) || 0) - (Number(a.data()?.lastLoginAt) || 0));
+                    const sortedDocs = [...uSnap.docs].sort((a, b) => {
+            const aOwn = (a.data()?.uid && a.id === a.data().uid) ? 1 : 0;
+            const bOwn = (b.data()?.uid && b.id === b.data().uid) ? 1 : 0;
+            if (aOwn !== bOwn) return bOwn - aOwn;
+            return (Number(b.data()?.lastLoginAt) || 0) - (Number(a.data()?.lastLoginAt) || 0);
+          });
           const doc = sortedDocs[0];
           const data = doc.data() || {};
           const uid = doc.id;
+
           const loginName = data.login || targetLogin;
           let premUntil = 0;
           sortedDocs.forEach(d => { premUntil = Math.max(premUntil, Number(d.data()?.premiumUntil || 0)); });
