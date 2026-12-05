@@ -13650,7 +13650,10 @@
           msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
         }, 50);
       }
-      if (prefillType === 'report' && activePeerUid && !isAdminInspectMode) {
+            let pendingReportPrefill = (prefillType === 'report' && !isAdminInspectMode);
+      const applyReportPrefillBanner = () => {
+        if (!pendingReportPrefill || !activePeerUid) return;
+        pendingReportPrefill = false;
         const repRoute = prefillReportSlug ? `/${prefillReportSlug}` : '/';
         const repSummary = `Жалоба (${repRoute}): ${prefillReportReason || 'Скриншот'}`.slice(0, 140);
         replyingMsgObj = {
@@ -13662,6 +13665,9 @@
         replyBannerTextEl.textContent = prefillReportReason || 'Скриншот без текста';
         replyBannerEl.classList.add('is-visible');
         setTimeout(() => msgInputEl.focus(), 50);
+      };
+      if (pendingReportPrefill && activePeerUid) {
+        applyReportPrefillBanner();
       }
 
       const SMS_EMOJIS = ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤔','🤨','😐','🙄','😢','😭','😡','🤯','👍','👎','👏','🙏','🔥','❤️','💔','💯','🎉','✨','⚡','👀','🤝','✅','❌','🎵'];
@@ -14290,14 +14296,28 @@
           }
         }, () => {});
       };
-
       const mergeAndRender = () => {
-        if (activePeerUid) syncPeerPresenceWatch(activePeerUid);
         const map = new Map();
         [...incomingCache, ...outgoingCache].forEach(m => map.set(m.docId, m));
         allMessages = Array.from(map.values());
+        if (!activePeerUid && initialTargetLogin && allMessages.length > 0) {
+          const lowPeer = initialTargetLogin.toLowerCase();
+          const matched = allMessages.find(m => {
+            const pLog = String(m.toUid === myUid ? (m.fromLogin || '') : (m.toLogin || '')).toLowerCase();
+            return pLog === lowPeer;
+          });
+          if (matched) {
+            activePeerUid = matched.toUid === myUid ? matched.fromUid : matched.toUid;
+            activePeerLogin = (matched.toUid === myUid ? matched.fromLogin : matched.toLogin) || initialTargetLogin;
+          }
+        }
+        if (activePeerUid) {
+          syncPeerPresenceWatch(activePeerUid);
+          applyReportPrefillBanner();
+        }
         renderChatAndThreads();
       };
+
       let incomingPrimary = [];
       let incomingAdminFallback = [];
       const syncAllIncoming = () => {
@@ -18095,13 +18115,15 @@
               (senderLow && senderLow !== 'гость' && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === senderLow && isBanStillActive(b)))
             );
                                  const canBanSender = !isRepAdmin && Boolean((senderLow && senderLow !== 'гость') || (rep.ip && rep.ip !== 'не определён'));
-            const canReplySender = !isRepAdmin && Boolean(senderLow && senderLow !== 'гость');
-            const repReplyQuery = new URLSearchParams({
+                       const canReplySender = !isRepAdmin && Boolean(senderLow && senderLow !== 'гость');
+            const repReplyParams = new URLSearchParams({
               prefill: 'report',
               rep_slug: rep.slug || '',
               rep_reason: rawRepText || 'Скриншот без текста'
-            }).toString();
-            const repReplyHref = canReplySender ? `/sms/${encodeURIComponent(senderLow)}?${repReplyQuery}` : '';
+            });
+            if (repResolvedUid) repReplyParams.set('to', repResolvedUid);
+            const repReplyHref = canReplySender ? `/sms/${encodeURIComponent(senderLow)}?${repReplyParams.toString()}` : '';
+
             const repPrevBanned = String(rep.lastBannedAccount || '').trim();
             const repPrevLow = repPrevBanned.toLowerCase();
             const isRepPrevBannedActive = Boolean(
