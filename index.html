@@ -2243,9 +2243,34 @@
       0%, 100% { box-shadow: none; }
       30% { box-shadow: 0 0 0 2.5px #a78bfa; }
     }
-
     .sms-msg-bubble.is-jump-highlight {
       animation: smsJumpFlash 1.2s ease;
+    }
+    .sms-search-highlight {
+      background: rgba(245, 176, 20, 0.36);
+      color: inherit;
+      border-radius: 3px;
+      padding: 0 2px;
+    }
+    .sms-chat-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-light);
+      margin-bottom: 8px;
+    }
+    .sms-chat-search-bar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .sms-chat-search-bar.is-open {
+      display: flex;
     }
 
     .sms-attach-preview {
@@ -13679,10 +13704,23 @@
             <div id="smsThreadsList" class="sms-threads-list"></div>
           </div>
         </div>
-
         <div class="sms-chat-card" id="smsChatCard">
           <div id="smsDropZoneOverlay" class="sms-drop-zone-overlay">Отпустите файл, чтобы прикрепить к сообщению</div>
-          <div id="smsChatHeader" style="font-size:14px; font-weight:700; padding-bottom:8px; border-bottom:1px solid var(--border-light); margin-bottom:8px;">Выберите диалог</div>
+          <div class="sms-chat-head-row">
+            <div id="smsChatHeader" style="font-size:14px; font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Выберите диалог</div>
+            <button type="button" id="smsSearchToggleBtn" title="Поиск по сообщениям в диалоге" style="display:none; width:24px; height:24px; border-radius:50%; border:none; background:transparent; color:var(--muted); cursor:pointer; align-items:center; justify-content:center; padding:0; flex-shrink:0; transition:background-color 0.15s ease, color 0.15s ease;" onmouseover="this.style.background='var(--hover-bg)';this.style.color='var(--text)'" onmouseout="this.style.background='transparent';this.style.color='var(--muted)'">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </button>
+          </div>
+          <div id="smsChatSearchBar" class="sms-chat-search-bar">
+            <input type="text" id="smsChatSearchInput" placeholder="Поиск по сообщениям в этом чате..." autocomplete="off" style="flex:1; min-width:0; padding:6px 11px; border:1px solid var(--border); border-radius:14px; background:var(--bg); color:var(--text); font-size:12.5px; outline:none;">
+            <span id="smsChatSearchCount" style="font-size:11.5px; color:var(--muted); white-space:nowrap;"></span>
+            <button type="button" id="smsChatSearchCloseBtn" title="Закрыть поиск" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:2px 5px;">✕</button>
+          </div>
+          <div class="sms-scroll-wrap">
+            <div id="smsMessagesBox" class="sms-messages-box"></div>
+          </div>
+
           <div class="sms-scroll-wrap">
             <div id="smsMessagesBox" class="sms-messages-box"></div>
           </div>
@@ -13726,9 +13764,44 @@
 
       `;
       storyEl.after(layout);
-      const threadsListEl = layout.querySelector('#smsThreadsList');
+           const threadsListEl = layout.querySelector('#smsThreadsList');
       const chatHeaderEl = layout.querySelector('#smsChatHeader');
+      const searchToggleBtnEl = layout.querySelector('#smsSearchToggleBtn');
+      const chatSearchBarEl = layout.querySelector('#smsChatSearchBar');
+      const chatSearchInputEl = layout.querySelector('#smsChatSearchInput');
+      const chatSearchCountEl = layout.querySelector('#smsChatSearchCount');
+      const chatSearchCloseBtnEl = layout.querySelector('#smsChatSearchCloseBtn');
       const messagesBoxEl = layout.querySelector('#smsMessagesBox');
+
+      let chatSearchQuery = '';
+      const closeChatSearch = (shouldRender = true) => {
+        chatSearchQuery = '';
+        if (chatSearchInputEl) chatSearchInputEl.value = '';
+        if (chatSearchCountEl) chatSearchCountEl.textContent = '';
+        if (chatSearchBarEl) chatSearchBarEl.classList.remove('is-open');
+        if (shouldRender && typeof renderChatAndThreads === 'function') renderChatAndThreads();
+      };
+      searchToggleBtnEl?.addEventListener('click', () => {
+        if (!activePeerUid) return;
+        const willOpen = !chatSearchBarEl.classList.contains('is-open');
+        if (willOpen) {
+          chatSearchBarEl.classList.add('is-open');
+          setTimeout(() => chatSearchInputEl?.focus(), 30);
+        } else {
+          closeChatSearch(true);
+        }
+      });
+      chatSearchCloseBtnEl?.addEventListener('click', () => closeChatSearch(true));
+      chatSearchInputEl?.addEventListener('input', () => {
+        chatSearchQuery = chatSearchInputEl.value.trim().toLowerCase();
+        renderChatAndThreads();
+      });
+      chatSearchInputEl?.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeChatSearch(true);
+        }
+      });
 
       function attachTelegramScrollbar(scrollEl) {
         const wrap = scrollEl?.parentElement;
@@ -14596,10 +14669,11 @@
                 </div>
               </div>
             `;
-                                     item.addEventListener('click', () => {
+                         item.addEventListener('click', () => {
               if (activePeerUid !== p.uid) {
                 stopEditingSms();
                 stopReplyingSms();
+                closeChatSearch(false);
                 activePeerUid = p.uid;
                 activePeerLogin = p.login;
                 restoreSmsDraft();
@@ -14609,6 +14683,7 @@
               }
               renderChatAndThreads();
             });
+
                         item.addEventListener('contextmenu', e => {
               if (isAdminInspectMode && !isAdmin(currentUser)) return;
               e.preventDefault();
@@ -14619,13 +14694,15 @@
             threadsListEl.appendChild(item);
           });
         }
-
         if (!activePeerUid) {
           chatHeaderEl.textContent = 'Выберите диалог';
+          if (searchToggleBtnEl) searchToggleBtnEl.style.display = 'none';
+          closeChatSearch(false);
           messagesBoxEl.innerHTML = '';
           composerWrapEl.style.display = 'none';
           return;
         }
+        if (searchToggleBtnEl) searchToggleBtnEl.style.display = 'inline-flex';
         const resolvedPeer = peersMap.get(activePeerUid);
         if (resolvedPeer && resolvedPeer.login) activePeerLogin = resolvedPeer.login;
         const activePeerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
@@ -14635,17 +14712,27 @@
           ? '<span style="font-size:11.5px; font-weight:600; color:#28a745; margin-left:8px;">в сети</span>'
           : (activePeerInfo.lastLoginAt ? `<span style="font-size:11.5px; font-weight:400; color:var(--muted); margin-left:8px;">был(а) ${formatRuDate(activePeerInfo.lastLoginAt)}</span>` : '');
         chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:${headerColor}; text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>${subStatusHtml}`;
-                composerWrapEl.style.display = 'block';
+        composerWrapEl.style.display = 'block';
         attachBtnEl.style.display = '';
         emojiBtnEl.style.display = '';
 
-        const dialogMsgs = combinedMessages
+        const fullDialogMsgs = combinedMessages
           .filter(m => (m.fromUid === myUid && m.toUid === activePeerUid) || (m.fromUid === activePeerUid && m.toUid === myUid))
           .sort((a, b) => (a.at || 0) - (b.at || 0));
+        const dialogMsgs = chatSearchQuery
+          ? fullDialogMsgs.filter(m => String(m.text || '').toLowerCase().includes(chatSearchQuery))
+          : fullDialogMsgs;
+        if (chatSearchCountEl) {
+          chatSearchCountEl.textContent = chatSearchQuery ? `Найдено: ${dialogMsgs.length}` : '';
+        }
         messagesBoxEl.innerHTML = '';
         if (dialogMsgs.length === 0) {
-          messagesBoxEl.innerHTML = `<div style="font-size:12.5px; color:var(--muted); margin:auto;">${isAdminInspectMode ? 'В этом диалоге нет сообщений.' : 'Напишите первое сообщение...'}</div>`;
+          const emptyNote = chatSearchQuery
+            ? 'По вашему запросу сообщений не найдено.'
+            : (isAdminInspectMode ? 'В этом диалоге нет сообщений.' : 'Напишите первое сообщение...');
+          messagesBoxEl.innerHTML = `<div style="font-size:12.5px; color:var(--muted); margin:auto;">${emptyNote}</div>`;
         } else {
+
           dialogMsgs.forEach(m => {
             const mine = m.fromUid === myUid;
             if (!isAdminInspectMode && !mine && (!m.read || !m.delivered) && m.docId && !m.isPending) {
@@ -14691,10 +14778,17 @@
                 : '';
               replyHtml = `<div class="sms-reply-quote" data-reply-id="${escapeHtml(m.replyTo.docId || '')}">${rThumb}<div class="sms-reply-quote-main"><span class="sms-reply-quote-author">${escapeHtml(m.replyTo.author || 'Сообщение')}</span><span class="sms-reply-quote-text">${escapeHtml(m.replyTo.text)}</span></div></div>`;
             }
-
+            const highlightSearchText = (rawStr, qStr) => {
+              const safeFull = escapeHtml(rawStr);
+              if (!qStr) return safeFull;
+              const safeQ = escapeHtml(qStr).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              if (!safeQ) return safeFull;
+              return safeFull.replace(new RegExp(`(${safeQ})`, 'gi'), '<mark class="sms-search-highlight">$1</mark>');
+            };
             const textPart = m.text
-              ? `<div class="sms-msg-body">${escapeHtml(m.text)}</div>`
+              ? `<div class="sms-msg-body">${highlightSearchText(m.text, chatSearchQuery)}</div>`
               : '';
+
             const editedPart = m.editedAt ? '<span class="sms-edited-tag">изменено</span>' : '';
 
             const div = document.createElement('div');
@@ -15510,8 +15604,7 @@
 
             </div>
           </div>
-          <div id="premStatusMsg" style="font-size:12px; color:var(--muted); min-height:16px; margin-bottom:8px;"></div>
-                  <div id="premStatusMsg" style="font-size:12px; color:var(--muted); margin-bottom:10px; display:none;"></div>
+                    <div id="premStatusMsg" style="font-size:12px; color:var(--muted); margin-bottom:10px; display:none;"></div>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 12px; margin-bottom:10px; border:1px solid var(--border-light); border-radius:10px; background:var(--bg);">
             <div>
               <div style="font-size:13px; font-weight:600; color:var(--text);">Баннер «Дарим Премиум за активность» на /premium</div>
