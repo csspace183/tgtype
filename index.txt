@@ -15061,20 +15061,31 @@
         watchedPeerUid = uid;
         if (peerPresenceUnsub) { try { peerPresenceUnsub(); } catch (e) {} peerPresenceUnsub = null; }
         if (!uid || !db) return;
+               let latestHideFlag = false;
+        let latestMaxSeen = 0;
+        const applyLivePeerState = () => {
+          const cur = peerRoleCache.get(uid) || {};
+          const nextShow = !latestHideFlag;
+          if (latestMaxSeen !== (cur.lastLoginAt || 0) || nextShow !== (cur.showActivity !== false)) {
+            peerRoleCache.set(uid, { ...cur, showActivity: nextShow, lastLoginAt: latestMaxSeen, fetchedAt: Date.now() });
+            renderChatAndThreads();
+          }
+        };
         peerPresenceUnsub = db.collection('presence').where('uid', '==', uid).onSnapshot(snap => {
           let maxSeen = 0;
+          let hideAct = false;
           snap.forEach(d => {
             const p = d.data() || {};
+            if (p.hideActivity === true) hideAct = true;
             if (!p.isOffline && Number(p.lastSeen || 0) > maxSeen) {
               maxSeen = Number(p.lastSeen || 0);
             }
           });
-          const cur = peerRoleCache.get(uid) || {};
-          if (maxSeen !== (cur.lastLoginAt || 0)) {
-            peerRoleCache.set(uid, { ...cur, lastLoginAt: maxSeen, fetchedAt: Date.now() });
-            renderChatAndThreads();
-          }
+          latestMaxSeen = maxSeen;
+          latestHideFlag = hideAct;
+          applyLivePeerState();
         }, () => {});
+
       };
             const mergeAndRender = () => {
         const map = new Map();
