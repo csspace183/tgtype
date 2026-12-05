@@ -6549,11 +6549,26 @@
       saveDraftToLocal();
     });
     metaInfoEl.addEventListener('input', updatePublishState);
-    function formatRuDate(timestamp) {
+       function formatRuDate(timestamp) {
       if (!timestamp) return '—';
       return new Date(timestamp).toLocaleString('ru-RU', {
         day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
       });
+    }
+    function formatPremiumTimeLeft(untilTs) {
+      const diffMs = Math.max(0, Number(untilTs || 0) - Date.now());
+      if (diffMs <= 0) return 'истёк';
+      const totalMins = Math.max(1, Math.floor(diffMs / 60000));
+      const days = Math.floor(totalMins / 1440);
+      const hours = Math.floor((totalMins % 1440) / 60);
+      const mins = totalMins % 60;
+      if (days > 0) {
+        return hours > 0 ? `${days} дн. ${hours} ч.` : `${days} дн.`;
+      }
+      if (hours > 0) {
+        return mins > 0 ? `${hours} ч. ${mins} мин.` : `${hours} ч.`;
+      }
+      return `${mins} мин.`;
     }
 
     function renderMeta(login, timestamp) {
@@ -13516,9 +13531,9 @@
         } catch (e) {}
       }
 
-      const now = Date.now();
+            const now = Date.now();
       const isPremActive = !isAdminAcc && premUntil > now;
-      const daysLeft = isPremActive ? Math.max(1, Math.ceil((premUntil - now) / 86400000)) : 0;
+      const premLeftLabel = isPremActive ? formatPremiumTimeLeft(premUntil) : '';
       let statusBlockHtml = '';
       if (isAdminAcc) {
         statusBlockHtml = `
@@ -13536,8 +13551,9 @@
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
             <div>
               <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: <span style="color:#58a6ff;">Премиум активен</span></div>
-              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(premUntil)}</b> (осталось <b>${daysLeft} дн.</b>)</div>
+              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(premUntil)}</b> (осталось <b>${premLeftLabel}</b>)</div>
             </div>
+
                        <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=extend" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
           </div>
         `;
@@ -13795,8 +13811,9 @@
            const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
       const cachedSettingsPrem = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
       const settingsPremUntil = Math.max(Number(userDocData.premiumUntil || 0), cachedSettingsPrem > Date.now() ? cachedSettingsPrem : 0);
-      const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
-      const settingsPremDaysLeft = isSettingsPremium ? Math.max(1, Math.ceil((settingsPremUntil - Date.now()) / 86400000)) : 0;
+            const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
+      const settingsPremLeftLabel = isSettingsPremium ? formatPremiumTimeLeft(settingsPremUntil) : '';
+
       const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
       const canUseNickEmoji = isSettingsAdmin || isSettingsPremium;
       const savedNickEmojiRaw = extractSingleEmoji(userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '');
@@ -13819,13 +13836,14 @@
             <a href="/panel" class="panel-online-btn" style="padding:7px 14px; font-size:12px; text-decoration:none;">Открыть /panel</a>
           </div>
         `;
-      } else if (isSettingsPremium) {
+            } else if (isSettingsPremium) {
         settingsStatusCardHtml = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
             <div>
               <div style="font-size:14px; font-weight:700; color:var(--text);">Ваш статус: <span style="color:#58a6ff;">Премиум активен</span></div>
-              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(settingsPremUntil)}</b> (осталось <b>${settingsPremDaysLeft} дн.</b>)</div>
+              <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">Действует до <b>${formatRuDate(settingsPremUntil)}</b> (осталось <b>${settingsPremLeftLabel}</b>)</div>
             </div>
+
                        <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=extend" class="panel-online-btn" style="padding:7px 14px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none;">Продлить</a>
           </div>
         `;
@@ -19501,15 +19519,16 @@
             premListBody.innerHTML = '<tr><td colspan="4" style="color:var(--muted); padding:10px 7px;">Нет активных премиум-пользователей.</td></tr>';
           } else {
             activePremUsers.forEach(pu => {
-              const pLogin = pu.login || '—';
+                            const pLogin = pu.login || '—';
               const pUid = pu.uid || '';
               const untilTs = Number(pu.premiumUntil || 0);
-              const daysLeft = Math.max(1, Math.ceil((untilTs - now) / 86400000));
+              const timeLeftStr = formatPremiumTimeLeft(untilTs);
                             const tr = document.createElement('tr');
               tr.innerHTML = `
                                <td><a href="/user/${encodeURIComponent(pLogin.toLowerCase())}" target="_blank" style="color:#58a6ff; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a></td>
                 <td>${formatRuDate(untilTs)}</td>
-                <td>${daysLeft} дн.</td>
+                <td>${timeLeftStr}</td>
+
                                 <td style="width:1%; white-space:nowrap;">
                   <div style="display:inline-flex; align-items:center; gap:6px;">
                     <button type="button" class="panel-online-btn extend-prem-row-btn" style="border-color:#58a6ff; color:#58a6ff;">Продлить</button>
