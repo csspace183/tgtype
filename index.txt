@@ -6152,21 +6152,20 @@
           }
         }
         if (hadReadError && !rawEm) return;
-
         const isAdm = low === ADMIN_LOGIN;
         const isPrem = !isAdm && premUntilVal > Date.now();
         const finalColor = '';
-        const finalEmoji = (isAdm || isPrem) ? rawEm : '';
+        const finalEmoji = (isAdm || isPrem) ? (rawEm || currentAuthorNickEmoji || '') : '';
+
         currentAuthorRoleColor = finalColor;
         currentAuthorNickEmoji = finalEmoji;
         if (finalEmoji) {
           localStorage.setItem('tgtype_nick_emoji_login_' + low, finalEmoji);
-        } else {
-          localStorage.removeItem('tgtype_nick_emoji_login_' + low);
+          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
+            db.collection('articles').doc(currentSlug).update({ ownerEmoji: finalEmoji }).catch(() => {});
+          }
         }
-        if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
-          db.collection('articles').doc(currentSlug).update({ ownerEmoji: finalEmoji }).catch(() => {});
-        }
+
         const targetEl = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
         if (targetEl) {
           targetEl.style.color = finalColor || '';
@@ -20807,16 +20806,20 @@
             if (list.length <= 1) return;
             list.sort((a, b) => (Number(b.lastLoginAt) || 0) - (Number(a.lastLoginAt) || 0));
             const primary = list[0];
-            let bestPrem = 0;
+                        let bestPrem = 0;
             let bestReg = 0;
+            let bestEmoji = extractSingleEmoji(primary.nickEmoji || '');
             list.forEach(item => {
               bestPrem = Math.max(bestPrem, Number(item.premiumUntil || 0));
               const r = Number(item.createdAt || 0);
               if (r > 0 && (!bestReg || r < bestReg)) bestReg = r;
+              if (!bestEmoji && item.nickEmoji) bestEmoji = extractSingleEmoji(item.nickEmoji);
             });
             const mergePatch = {};
             if (bestPrem > Number(primary.premiumUntil || 0)) mergePatch.premiumUntil = bestPrem;
             if (bestReg > 0 && !Number(primary.createdAt || 0)) mergePatch.createdAt = bestReg;
+            if (bestEmoji && !primary.nickEmoji) mergePatch.nickEmoji = bestEmoji;
+
             if (Object.keys(mergePatch).length > 0) {
               db.collection('users').doc(primary._docId).set(mergePatch, { merge: true }).catch(() => {});
             }
@@ -22370,12 +22373,25 @@
 
               syncCodeEditableState();
               currentArticleUpdatedAt = freshTs;
-              if (fresh.customMeta !== undefined) {
-                metaInfoEl.textContent = fresh.customMeta;
-              } else {
-                const rawAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
-                renderMeta(rawAuthor, freshTs);
-              }
+                      const rawSyncAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
+        if (fresh.ownerEmoji) currentAuthorNickEmoji = extractSingleEmoji(fresh.ownerEmoji);
+        if (fresh.customMeta !== undefined && String(fresh.customMeta).trim() !== '') {
+          const customStr = String(fresh.customMeta);
+          const cleanBaseAuthor = rawSyncAuthor.replace(/[^\x20-\x7E]/g, '').trim();
+          if (cleanBaseAuthor && customStr.startsWith(cleanBaseAuthor)) {
+            const afterLogin = customStr.slice(cleanBaseAuthor.length);
+            const dotPos = afterLogin.indexOf(' • ');
+            const tailPart = dotPos > -1 ? afterLogin.slice(dotPos) : '';
+            renderArticleAuthorMeta(cleanBaseAuthor, tailPart, fresh.ownerUid || '');
+          } else {
+            metaInfoEl.textContent = customStr;
+          }
+        } else if (rawSyncAuthor) {
+          renderArticleAuthorMeta(rawSyncAuthor, ` • ${formatRuDate(freshTs)}`, fresh.ownerUid || '');
+        } else {
+          renderMeta(rawSyncAuthor, freshTs);
+        }
+
               document.title = titleEl.innerText || 'tgtype';
               captureInitialSnapshot();
               setStatus('Загружена более новая версия статьи из другой вкладки.', 'ok');
