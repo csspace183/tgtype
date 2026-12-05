@@ -11561,11 +11561,12 @@
               authProfileBtn.classList.toggle('is-role-premium', curIsPrem);
             }
           }
-          if (prevPremJson !== nextPremJson) {
+                    if (window.__tgGlobalPremSyncedOnce && prevPremJson !== nextPremJson) {
             if (pathSlug === 'settings') loadSettingsPage();
             else if (pathSlug === 'premium') loadPremiumPage();
             else if (isUserProfileRoute) loadUserProfilePage();
           }
+          window.__tgGlobalPremSyncedOnce = true;
 
           const nextDevMode = Boolean(cfg.devMode);
           localStorage.setItem('tgtype_dev_mode', nextDevMode ? '1' : '0');
@@ -12763,9 +12764,11 @@
         window.location.href = `/panel?${params.toString()}`;
       }
     }
-
-      async function loadUserProfilePage() {
-
+    let isLoadingUserProfilePage = false;
+    async function loadUserProfilePage() {
+      if (isLoadingUserProfilePage) return;
+      isLoadingUserProfilePage = true;
+      try {
       metaInfoEl.style.display = 'none';
       toolbarRow.style.display = 'none';
       storyEl.style.display = 'none';
@@ -12776,10 +12779,8 @@
       updateFixedHeader();
       updateTitleSideLabel();
 
-      document.querySelector('.blog-search')?.remove();
-      document.querySelector('.posts-list')?.remove();
-      document.querySelector('.panel-wrap')?.remove();
-            document.querySelector('.sms-layout')?.remove();
+      document.querySelectorAll('.blog-search, .posts-list, .panel-wrap, .sms-layout').forEach(el => el.remove());
+
       const params = new URLSearchParams(window.location.search);
       const isAltProfilePrefix = pathSlug === 'users' || pathSlug.startsWith('users/') || pathSlug === 'u' || pathSlug.startsWith('u/');
       const pathLoginRaw = pathSlug.startsWith('users/')
@@ -13031,8 +13032,10 @@
             </div>
           </div>
         `;
-                storyEl.after(wrap);
+                       document.querySelectorAll('.panel-wrap').forEach(el => el.remove());
+        storyEl.after(wrap);
         const profEmojiWrap = wrap.querySelector('#profNickEmojiWrap');
+
         const profEmojiBtn = wrap.querySelector('#profNickEmojiBtn');
         const profEmojiPopover = wrap.querySelector('#profNickEmojiPopover');
         if (profEmojiWrap && profEmojiBtn && profEmojiPopover) {
@@ -13505,14 +13508,15 @@
             }
           });
         }
-
       } catch (err) {
         setStatus('Ошибка загрузки профиля: ' + err.message, 'error');
       } finally {
+        isLoadingUserProfilePage = false;
         hideLoader();
       }
     }
       async function loadPremiumPage() {
+
       metaInfoEl.style.display = 'none';
       titleEl.style.display = '';
       titleEl.contentEditable = false;
@@ -13635,8 +13639,10 @@
         </div>
         ${giftBannerHtml}
       `;
+           document.querySelectorAll('.panel-wrap, .premium-editor-card').forEach(el => el.remove());
       editorHeader.after(wrap);
       const storyCard = document.createElement('div');
+
       storyCard.className = 'premium-editor-card';
       wrap.after(storyCard);
       storyCard.appendChild(storyEl);
