@@ -13065,9 +13065,24 @@
         });
       }
       userSessionsList.sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0));
-            const allowDmInitial = userDocData.allowDirectMessages !== false;
+            if (login) {
+        try {
+          const sameLoginSnap = await db.collection('users').where('login', '==', login).get();
+          sameLoginSnap.forEach(d => {
+            const dt = d.data() || {};
+            if (dt.allowDirectMessages === false) userDocData.allowDirectMessages = false;
+            if (dt.showLastActivity === false) userDocData.showLastActivity = false;
+            if (!userDocData.createdAt && dt.createdAt) userDocData.createdAt = dt.createdAt;
+            if (Number(dt.premiumUntil || 0) > Number(userDocData.premiumUntil || 0)) {
+              userDocData.premiumUntil = dt.premiumUntil;
+            }
+          });
+        } catch (e) {}
+      }
+      const allowDmInitial = userDocData.allowDirectMessages !== false;
       const showActivityInitial = userDocData.showLastActivity !== false;
       const autoAudioInitial = isAudioAutoplayEnabled();
+
            const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
       const cachedSettingsPrem = Number(localStorage.getItem('tgtype_prem_until_' + currentUser.uid) || 0);
       const settingsPremUntil = Math.max(Number(userDocData.premiumUntil || 0), cachedSettingsPrem > Date.now() ? cachedSettingsPrem : 0);
@@ -13243,16 +13258,30 @@
         toggleSessionsBtn.textContent = sessionsExpanded ? 'Свернуть ▴' : 'Развернуть ▾';
       };
       sessionsHead.addEventListener('click', toggleSessionsCollapse);
+            const updateAllUserDocsForLogin = async (patchObj) => {
+        const tasks = [
+          db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login, ...patchObj }, { merge: true })
+        ];
+        if (login) {
+          try {
+            const dupSnap = await db.collection('users').where('login', '==', login).get();
+            dupSnap.forEach(d => {
+              if (d.id !== currentUser.uid) {
+                tasks.push(d.ref.set(patchObj, { merge: true }));
+              }
+            });
+          } catch (e) {}
+        }
+        await Promise.all(tasks);
+      };
+
       // 1. Переключатель личных сообщений
       const allowDmToggle = wrap.querySelector('#settingsAllowDmToggle');
       if (allowDmToggle) allowDmToggle.addEventListener('change', async () => {
-
         const nextVal = allowDmToggle.checked;
         allowDmToggle.disabled = true;
         try {
-          await db.collection('users').doc(currentUser.uid).set({
-            allowDirectMessages: nextVal
-          }, { merge: true });
+          await updateAllUserDocsForLogin({ allowDirectMessages: nextVal });
           writeSiteLog(`${login}: ${nextVal ? 'Разрешил' : 'Запретил'} отправку личных сообщений`);
           showToast(nextVal ? 'Личные сообщения разрешены' : 'Личные сообщения отключены');
         } catch (err) {
@@ -13262,6 +13291,7 @@
           allowDmToggle.disabled = false;
         }
       });
+
       // 1.5. Переключатель отображения последней активности
       const showActivityToggle = wrap.querySelector('#settingsShowActivityToggle');
       if (showActivityToggle) {
@@ -13269,9 +13299,7 @@
           const nextVal = showActivityToggle.checked;
           showActivityToggle.disabled = true;
           try {
-            await db.collection('users').doc(currentUser.uid).set({
-              showLastActivity: nextVal
-            }, { merge: true });
+            await updateAllUserDocsForLogin({ showLastActivity: nextVal });
             localStorage.setItem('tgtype_hide_activity', nextVal ? '0' : '1');
             if (window.triggerPresenceUpdate) window.triggerPresenceUpdate();
             writeSiteLog(`${login}: ${nextVal ? 'Включил' : 'Скрыл'} отображение последней активности`);
@@ -13284,7 +13312,6 @@
           }
         });
       }
-
       // 2. Переключатель автовоспроизведения аудио (синхронно с плеером)
       const autoAudioToggle = wrap.querySelector('#settingsAutoAudioToggle');
 
