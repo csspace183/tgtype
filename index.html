@@ -1999,11 +1999,47 @@
       border-radius: 12px;
       background: #000;
     }
-    .sms-msg-media audio {
-      width: 220px;
-      height: 34px;
-      display: block;
+       .sms-msg-media audio {
+      display: none !important;
     }
+    .sms-msg-media .tg-cloud-media {
+      margin: 0;
+      width: 290px;
+      max-width: 100%;
+    }
+    .sms-msg-media .tg-cloud-media.is-audio {
+      padding: 10px 12px;
+      border-radius: 12px;
+    }
+    .sms-msg-media .tg-cloud-media.is-audio .tg-cloud-audio-head {
+      margin-bottom: 8px;
+    }
+    .sms-msg-media .tg-cloud-media.is-audio .tg-cloud-audio-title {
+      max-width: 100%;
+      font-size: 12.5px;
+    }
+    .sms-msg-media .tg-cloud-media.is-audio .tg-ap-auto-btn {
+      display: none !important;
+    }
+    .sms-msg-media .tg-cloud-media.is-audio .tg-ap-controls {
+      gap: 8px;
+    }
+    .sms-msg-media .tg-cloud-media.is-audio .tg-ap-play-btn {
+      width: 30px;
+      height: 30px;
+    }
+    .sms-msg-media .tg-cloud-media.is-audio .tg-ap-vol {
+      width: 44px;
+    }
+    .sms-msg-media .tg-cloud-media.is-video {
+      width: 270px;
+      border-radius: 12px;
+    }
+    .sms-msg-media .tg-cloud-media.is-video video {
+      max-height: 240px;
+      border-radius: 11px;
+    }
+
     .sms-msg-file-card {
       display: inline-flex;
       align-items: center;
@@ -9939,10 +9975,11 @@
       });
     }
     let autoplayedAudioEl = null;
-
-    function initCustomAudioPlayers() {
-      const audioCards = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio')).filter(c => c.querySelector('audio'));
+    function initCustomAudioPlayers(rootEl = storyEl) {
+      const scopeEl = rootEl || storyEl;
+      const audioCards = Array.from(scopeEl.querySelectorAll('.tg-cloud-media.is-audio')).filter(c => c.querySelector('audio'));
       audioCards.forEach(card => {
+
         const audio = card.querySelector('audio');
         if (!audio) return;
         card.querySelectorAll('.tg-ap-controls, .tg-ap-auto-btn').forEach(old => old.remove());
@@ -10085,11 +10122,13 @@
           muteBtn.innerHTML = v === 0 ? AP_VOL_OFF_SVG : AP_VOL_ON_SVG;
           paintRangeFill(volEl, v * 100);
         });
-                audio.after(ui);
+                       audio.after(ui);
       });
-      initCustomVideoPlayers();
+      initCustomVideoPlayers(scopeEl);
+      if (scopeEl !== storyEl) return;
       syncAllAudioAutoButtons();
       const isArticleReadContext = Boolean(pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && !storyEl.isContentEditable);
+
       if (pathSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'premium' && !isSmsRoute && !isUserProfileRoute && pathSlug !== 'changelog') {
         try {
           const map = JSON.parse(localStorage.getItem('tgtype_audio_slugs_v1') || '{}') || {};
@@ -10175,9 +10214,10 @@
     const VP_PLAY_BIG_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>';
     const VP_PAUSE_BIG_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>';
     const VP_FS_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+    function initCustomVideoPlayers(rootEl = storyEl) {
+      const scopeEl = rootEl || storyEl;
+      scopeEl.querySelectorAll('.tg-cloud-media.is-video').forEach(card => {
 
-    function initCustomVideoPlayers() {
-      storyEl.querySelectorAll('.tg-cloud-media.is-video').forEach(card => {
         const video = card.querySelector('video');
         if (!video) return;
         video.controls = false;
@@ -15005,11 +15045,13 @@
             if (att && att.url) {
               if (att.kind === 'image') {
                 mediaHtml = `<div class="sms-msg-media"><img src="${escapeHtml(att.url)}" alt="Фото"></div>`;
-              } else if (att.kind === 'video') {
-                mediaHtml = `<div class="sms-msg-media"><video controls playsinline preload="metadata" src="${escapeHtml(att.url)}"></video></div>`;
+                            } else if (att.kind === 'video') {
+                mediaHtml = `<div class="sms-msg-media"><div class="tg-cloud-media is-video"><video playsinline preload="metadata" src="${escapeHtml(att.url)}"></video></div></div>`;
               } else if (att.kind === 'audio') {
-                mediaHtml = `<div class="sms-msg-media"><audio controls preload="metadata" src="${escapeHtml(att.url)}"></audio></div>`;
+                const trackTitle = escapeHtml(att.name || 'Аудиозапись');
+                mediaHtml = `<div class="sms-msg-media"><div class="tg-cloud-media is-audio"><div class="tg-cloud-audio-title">${trackTitle}</div><audio preload="metadata" src="${escapeHtml(att.url)}"></audio></div></div>`;
               } else if (att.kind === 'embed') {
+
                 mediaHtml = `<div class="sms-msg-embed"><iframe src="${escapeHtml(att.url)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
               } else {
                 mediaHtml = `<div class="sms-msg-media"><a class="sms-msg-file-card" href="${escapeHtml(att.url)}" download="${escapeHtml(att.name || 'file')}" target="_blank">📎 ${escapeHtml(att.name || 'Файл')}</a></div>`;
@@ -15074,10 +15116,12 @@
                 lightboxOverlay.classList.add('open');
               });
             });
-            messagesBoxEl.appendChild(div);
+                        messagesBoxEl.appendChild(div);
           });
+          initCustomAudioPlayers(messagesBoxEl);
           messagesBoxEl.scrollTop = messagesBoxEl.scrollHeight;
         }
+
       }
 
       let incomingCache = [];
