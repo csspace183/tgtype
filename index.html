@@ -15117,13 +15117,21 @@
         const fullDialogMsgs = combinedMessages
           .filter(m => (m.fromUid === myUid && m.toUid === activePeerUid) || (m.fromUid === activePeerUid && m.toUid === myUid))
           .sort((a, b) => (a.at || 0) - (b.at || 0));
-        const dialogMsgs = chatSearchQuery
+               const dialogMsgs = chatSearchQuery
           ? fullDialogMsgs.filter(m => String(m.text || '').toLowerCase().includes(chatSearchQuery))
           : fullDialogMsgs;
         if (chatSearchCountEl) {
           chatSearchCountEl.textContent = chatSearchQuery ? `Найдено: ${dialogMsgs.length}` : '';
         }
+        const prevScrollTop = messagesBoxEl.scrollTop;
+        const wasNearBottom = (messagesBoxEl.scrollHeight - messagesBoxEl.scrollTop - messagesBoxEl.clientHeight) < 80;
+        const lastMsgKey = dialogMsgs.length ? `${dialogMsgs[dialogMsgs.length - 1].docId || ''}_${dialogMsgs[dialogMsgs.length - 1].at || 0}` : '';
+        const peerChanged = messagesBoxEl.dataset.renderedPeer !== activePeerUid;
+        const hasNewBottomMsg = messagesBoxEl.dataset.lastMsgKey !== lastMsgKey;
+        messagesBoxEl.dataset.renderedPeer = activePeerUid;
+        messagesBoxEl.dataset.lastMsgKey = lastMsgKey;
         messagesBoxEl.innerHTML = '';
+
         if (dialogMsgs.length === 0) {
           const emptyNote = chatSearchQuery
             ? 'По вашему запросу сообщений не найдено.'
@@ -15314,7 +15322,11 @@
               });
             }
           });
-          messagesBoxEl.scrollTop = messagesBoxEl.scrollHeight;
+                   if (peerChanged || wasNearBottom || hasNewBottomMsg) {
+            messagesBoxEl.scrollTop = messagesBoxEl.scrollHeight;
+          } else {
+            messagesBoxEl.scrollTop = prevScrollTop;
+          }
 
         }
 
