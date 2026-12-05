@@ -1415,10 +1415,32 @@
       cursor: pointer;
       font-weight: 600;
     }
-    .author-profile-link:hover {
+        .author-profile-link:hover {
       text-decoration: underline;
     }
-
+    .author-emoji-info-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      margin-left: 2px;
+      vertical-align: baseline;
+    }
+    .author-emoji-info-btn {
+      background: none;
+      border: none;
+      padding: 0 2px;
+      font: inherit;
+      font-size: 14px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.14s ease;
+    }
+    .author-emoji-info-btn:hover {
+      transform: scale(1.18);
+    }
 
         .settings-profile-hero {
       display: flex;
@@ -6175,12 +6197,30 @@
       const initColor = currentAuthorRoleColor || '';
       const initEmoji = currentAuthorNickEmoji || cachedByLogin || '';
       const styleAttr = initColor ? ` style="color:${initColor};"` : '';
+      const buildAuthorEmojiBadgeHtml = (emStr) => {
+        if (!emStr) return '';
+        return `<span class="author-emoji-info-wrap" contenteditable="false"><button type="button" class="author-emoji-info-btn" title="Эмодзи-статус Премиум">${escapeHtml(emStr)}</button><div class="nick-emoji-popover" style="width:220px;"><div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div></div></span>`;
+      };
+      const bindAuthorEmojiPopover = () => {
+        const wrap = metaInfoEl.querySelector('.author-emoji-info-wrap');
+        const btn = wrap?.querySelector('.author-emoji-info-btn');
+        const pop = wrap?.querySelector('.nick-emoji-popover');
+        if (!wrap || !btn || !pop) return;
+        btn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          pop.classList.toggle('open');
+        });
+        pop.addEventListener('click', e => e.stopPropagation());
+      };
 
       if (canClick) {
-        metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(low)}" class="author-profile-link" contenteditable="false"${styleAttr} title="Открыть профиль автора">${escapeHtml(cleanLogin + initEmoji)}</a>${escapeHtml(tailText || '')}`;
+        metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(low)}" class="author-profile-link" contenteditable="false"${styleAttr} title="Открыть профиль автора">${escapeHtml(cleanLogin)}</a>${buildAuthorEmojiBadgeHtml(initEmoji)}${escapeHtml(tailText || '')}`;
       } else {
-        metaInfoEl.innerHTML = `<span class="author-role-name"${styleAttr}>${escapeHtml(cleanLogin + initEmoji)}</span>${escapeHtml(tailText || '')}`;
+        metaInfoEl.innerHTML = `<span class="author-role-name"${styleAttr}>${escapeHtml(cleanLogin)}</span>${buildAuthorEmojiBadgeHtml(initEmoji)}${escapeHtml(tailText || '')}`;
       }
+      bindAuthorEmojiPopover();
+
       if (!db || !window.__tgAuthReady) {
         pendingAuthorMetaSync = { rawLogin: cleanLogin, tailText, ownerUid };
         return;
@@ -6230,12 +6270,18 @@
             db.collection('articles').doc(currentSlug).update({ ownerEmoji: '' }).catch(() => {});
           }
         }
-
         const targetEl = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
         if (targetEl) {
           targetEl.style.color = finalColor || '';
-          targetEl.textContent = cleanLogin + finalEmoji;
+          targetEl.textContent = cleanLogin;
+          const oldWrap = metaInfoEl.querySelector('.author-emoji-info-wrap');
+          if (oldWrap) oldWrap.remove();
+          if (finalEmoji) {
+            targetEl.insertAdjacentHTML('afterend', buildAuthorEmojiBadgeHtml(finalEmoji));
+            bindAuthorEmojiPopover();
+          }
         }
+
       }).catch(() => {});
 
     }
