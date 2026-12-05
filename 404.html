@@ -14773,9 +14773,11 @@
           if (!peerUid || peerUid === myUid) return;
           const prev = peersMap.get(peerUid) || { uid: peerUid, login: peerLogin, lastAt: 0, lastPreview: '', lastMine: false, unread: 0 };
           if (peerLogin && peerLogin !== 'Пользователь') prev.login = peerLogin;
-          if ((m.at || 0) >= prev.lastAt) {
+                    if ((m.at || 0) >= prev.lastAt) {
             prev.lastAt = m.at || 0;
             prev.lastMine = !isIncoming;
+            prev.lastRead = Boolean(m.read);
+            prev.lastDelivered = Boolean(m.delivered);
             const attLabels = { image: '📷 Фото', video: '🎬 Видео', audio: '🎵 Аудио', embed: '🎵 Виджет', file: '📎 Файл' };
             const rawPreview = (m.text || '').trim() || (m.attachment ? (attLabels[m.attachment.kind] || '📎 Вложение') : '');
             prev.lastPreview = rawPreview;
@@ -14812,6 +14814,16 @@
 
             const previewPrefix = p.lastPreview ? (p.lastMine ? 'Вы: ' : '') : '';
             const previewStr = p.lastPreview ? `${previewPrefix}${p.lastPreview}` : 'Нет сообщений';
+            let threadStatusHtml = '';
+            if (p.lastPreview && p.lastMine) {
+              if (p.lastRead) {
+                threadStatusHtml = `<span class="sms-check-icon is-blue" style="flex-shrink:0;" title="Прочитано">${CHECK_DOUBLE_SVG}</span>`;
+              } else if (p.lastDelivered || isOnline) {
+                threadStatusHtml = `<span class="sms-check-icon is-gray" style="flex-shrink:0;" title="Доставлено">${CHECK_DOUBLE_SVG}</span>`;
+              } else {
+                threadStatusHtml = `<span class="sms-check-icon is-gray" style="flex-shrink:0;" title="Отправлено">${CHECK_SINGLE_SVG}</span>`;
+              }
+            }
 
             item.innerHTML = `
               <div class="sms-thread-info">
@@ -14824,10 +14836,12 @@
                 </div>
                 <div class="sms-thread-bottom">
                   <span class="sms-thread-preview">${escapeHtml(previewStr)}</span>
+                  ${threadStatusHtml}
                   ${p.unread > 0 ? `<span class="sms-unread-badge">${p.unread}</span>` : ''}
                 </div>
               </div>
             `;
+
                          item.addEventListener('click', () => {
               if (activePeerUid !== p.uid) {
                 stopEditingSms();
