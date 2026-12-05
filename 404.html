@@ -6103,9 +6103,12 @@
                 setTimeout(() => { pageLoader.style.display = 'none'; }, 150);
       }
     }
-    let currentArticleOwner = null;
+        let currentArticleOwner = null;
+    let currentAuthorRoleColor = '';
+    let currentAuthorNickEmoji = '';
 
     let currentArticleUpdatedAt = 0;
+
     let currentArticleViews = 0;
     let currentArticleViewsLog = [];
     let currentArticleIsPrivate = false;
@@ -21840,11 +21843,14 @@
                   if (!rawEm) rawEm = extractSingleEmoji(qData.nickEmoji || '');
                 }
               }
-              const isAdmAuth = authorLow === ADMIN_LOGIN;
+                            const isAdmAuth = authorLow === ADMIN_LOGIN;
               const isPremAuth = !isAdmAuth && premUntilVal > Date.now();
               const finalColor = isAdmAuth ? '#ff3b30' : (isPremAuth ? '#58a6ff' : '');
               const finalEmoji = (isAdmAuth || isPremAuth) ? rawEm : '';
+              currentAuthorRoleColor = finalColor;
+              currentAuthorNickEmoji = finalEmoji;
               if (finalColor || finalEmoji) applyAuthorRoleAndEmoji(finalColor, finalEmoji);
+
             }).catch(() => {});
           }
 
@@ -21909,22 +21915,26 @@
         const dotIdx = metaRaw.indexOf(' • ');
         const authorPart = dotIdx > -1 ? metaRaw.slice(0, dotIdx).trim() : metaRaw.trim();
         const tailPart = dotIdx > -1 ? metaRaw.slice(dotIdx) : '';
-                const authorPartLow = authorPart.toLowerCase();
+                 const cleanAuthorLogin = authorPart.replace(/[^\x20-\x7E]/g, '').trim() || authorPart;
+        const authorPartLow = cleanAuthorLogin.toLowerCase();
         const isSelfRestored = Boolean(currentUser && getLoginName(currentUser) === authorPartLow);
         const cachedSelfPrem = isSelfRestored && localStorage.getItem('tgtype_is_premium') === '1';
-        const restoredColor = authorPartLow === ADMIN_LOGIN ? '#ff3b30' : (cachedSelfPrem ? '#58a6ff' : '');
+        const restoredColor = authorPartLow === ADMIN_LOGIN
+          ? '#ff3b30'
+          : (cachedSelfPrem ? '#58a6ff' : (currentAuthorRoleColor || ''));
         const restoredEmoji = (isSelfRestored && (authorPartLow === ADMIN_LOGIN || cachedSelfPrem))
           ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '')
-          : '';
+          : (currentAuthorNickEmoji || '');
         const restoredStyle = restoredColor ? ` style="color:${restoredColor};"` : '';
-        const canLink = Boolean(authorPart && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
+        const canLink = Boolean(cleanAuthorLogin && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
         if (canLink) {
-          metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(authorPartLow)}" class="author-profile-link"${restoredStyle} title="Открыть профиль автора">${escapeHtml(authorPart + restoredEmoji)}</a>${escapeHtml(tailPart)}`;
-        } else if (authorPart) {
-          metaInfoEl.innerHTML = `<span class="author-role-name"${restoredStyle}>${escapeHtml(authorPart + restoredEmoji)}</span>${escapeHtml(tailPart)}`;
+          metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(authorPartLow)}" class="author-profile-link" contenteditable="false"${restoredStyle} title="Открыть профиль автора">${escapeHtml(cleanAuthorLogin + restoredEmoji)}</a>${escapeHtml(tailPart)}`;
+        } else if (cleanAuthorLogin) {
+          metaInfoEl.innerHTML = `<span class="author-role-name"${restoredStyle}>${escapeHtml(cleanAuthorLogin + restoredEmoji)}</span>${escapeHtml(tailPart)}`;
         } else {
           metaInfoEl.textContent = metaRaw;
         }
+
 
 
       }
