@@ -12599,17 +12599,23 @@
       titleEl.innerHTML = 'tgtype <span style="color:#58a6ff;">Премиум</span>';
       document.title = 'Премиум — tgtype';
       setStatus('');
-      let premPriceRub = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
+            let premPriceRub = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
+      let premGiftBannerEnabled = localStorage.getItem('tgtype_prem_gift_banner') === '1';
       let premUntil = 0;
       let isAdminAcc = false;
       if (db) {
         try {
           const gSnap = await db.collection('settings').doc('global').get();
           if (gSnap.exists) {
-            const pVal = Number(gSnap.data()?.premiumPriceRub);
+            const gData = gSnap.data() || {};
+            const pVal = Number(gData.premiumPriceRub);
             if (!isNaN(pVal) && pVal >= 1) {
               premPriceRub = Math.round(pVal);
               localStorage.setItem('tgtype_prem_price', String(premPriceRub));
+            }
+            if (gData.premiumGiftBannerEnabled !== undefined) {
+              premGiftBannerEnabled = Boolean(gData.premiumGiftBannerEnabled);
+              localStorage.setItem('tgtype_prem_gift_banner', premGiftBannerEnabled ? '1' : '0');
             }
           }
         } catch (e) {}
@@ -12689,18 +12695,38 @@
           </div>
         `;
       }
-            const wrap = document.createElement('div');
+            const showGiftCard = premGiftBannerEnabled && !isAdminAcc && !isPremActive;
+      const giftBannerHtml = showGiftCard ? `
+        <div class="panel-section" style="border-color: rgba(88, 166, 255, 0.35);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
+            <div style="flex:1; min-width:220px;">
+              <div style="font-size:14px; font-weight:700; color:var(--text);">Дарим <span style="color:#58a6ff;">Премиум</span> за активность</div>
+              <div style="font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45;">Помогайте развивать tgtype: присылайте найденные баги и идеи по улучшению через кнопку <b style="color:var(--text);">«флажок»</b> (в правом нижнем углу любой страницы). Активным участникам выдаём Премиум бесплатно.</div>
+            </div>
+            <button type="button" id="premGiftOpenReportBtn" class="panel-online-btn" style="padding:7px 13px; font-size:12px; display:inline-flex; align-items:center; gap:6px; border-color:rgba(88, 166, 255, 0.5); color:#58a6ff; flex-shrink:0;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+              <span>Отправить баг / идею</span>
+            </button>
+          </div>
+        </div>
+      ` : '';
+      const wrap = document.createElement('div');
       wrap.className = 'panel-wrap';
       wrap.innerHTML = `
         <div class="panel-section">
           ${statusBlockHtml}
         </div>
+        ${giftBannerHtml}
       `;
       editorHeader.after(wrap);
       const storyCard = document.createElement('div');
       storyCard.className = 'premium-editor-card';
       wrap.after(storyCard);
       storyCard.appendChild(storyEl);
+
+      wrap.querySelector('#premGiftOpenReportBtn')?.addEventListener('click', () => {
+        reportArticleBtn?.click();
+      });
 
       const loginBtn = wrap.querySelector('#premPageLoginBtn');
       if (loginBtn) {
@@ -15457,8 +15483,18 @@
             </div>
           </div>
           <div id="premStatusMsg" style="font-size:12px; color:var(--muted); min-height:16px; margin-bottom:8px;"></div>
+                    <div id="premStatusMsg" style="font-size:12px; color:var(--muted); min-height:16px; margin-bottom:8px;"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 12px; margin-bottom:10px; border:1px solid var(--border-light); border-radius:10px; background:var(--bg);">
+            <div>
+              <div style="font-size:13px; font-weight:600; color:var(--text);">Баннер «Дарим Премиум за активность» на /premium</div>
+              <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">Показывает обычным пользователям и гостям блок с призывом присылать баги и идеи через флажок</div>
+            </div>
+            <label class="tg-switch">
+              <input type="checkbox" id="togglePremGiftBanner">
+              <span class="tg-switch-slider"></span>
+            </label>
+          </div>
           <div class="online-box is-collapsed" id="premListBox" style="margin-top:4px;">
-            <div class="online-box-head" id="premListHead" style="cursor:pointer; user-select:none;">
               <span id="premListTitle">Премиум-пользователи (0)</span>
               <button type="button" id="togglePremListBtn" class="panel-online-btn">Развернуть ▾</button>
             </div>
@@ -16062,8 +16098,31 @@
         window.removeEventListener('online', onNetStatusChange);
         window.removeEventListener('offline', onNetStatusChange);
       };
-      const premPriceInput = wrap.querySelector('#premPriceInput');
+            const premPriceInput = wrap.querySelector('#premPriceInput');
       const savePremPriceBtn = wrap.querySelector('#savePremPriceBtn');
+      const togglePremGiftBanner = wrap.querySelector('#togglePremGiftBanner');
+      if (togglePremGiftBanner) {
+        togglePremGiftBanner.checked = localStorage.getItem('tgtype_prem_gift_banner') === '1';
+        togglePremGiftBanner.addEventListener('change', async () => {
+          const val = togglePremGiftBanner.checked;
+          togglePremGiftBanner.disabled = true;
+          try {
+            await db.collection('settings').doc('global').set({
+              premiumGiftBannerEnabled: val
+            }, { merge: true });
+            localStorage.setItem('tgtype_prem_gift_banner', val ? '1' : '0');
+            const adminActor = getLoginName(currentUser);
+            const msg = val ? 'Включён баннер «Дарим Премиум за активность» на /premium' : 'Выключен баннер «Дарим Премиум за активность» на /premium';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(val ? 'Баннер на /premium включён' : 'Баннер на /premium выключен');
+          } catch (err) {
+            togglePremGiftBanner.checked = !val;
+            alert('Ошибка сохранения настройки: ' + err.message);
+          } finally {
+            togglePremGiftBanner.disabled = false;
+          }
+        });
+      }
       const premSearchLoginInput = wrap.querySelector('#premSearchLoginInput');
       const premSearchBtn = wrap.querySelector('#premSearchBtn');
       const premResultBox = wrap.querySelector('#premResultBox');
@@ -17889,8 +17948,10 @@
           premPriceInput.value = String(resolvedPrice);
           localStorage.setItem('tgtype_prem_price', String(resolvedPrice));
         }
+                if (togglePremGiftBanner && !togglePremGiftBanner.disabled) {
+          togglePremGiftBanner.checked = Boolean(liveState.cfg.premiumGiftBannerEnabled);
+        }
         if (premListTitle) premListTitle.textContent = `Премиум-пользователи (${activePremUsers.length})`;
-
         if (premListBody) {
           premListBody.innerHTML = '';
           if (activePremUsers.length === 0) {
