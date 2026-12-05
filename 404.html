@@ -5615,11 +5615,24 @@
       const entry = globalPremiumUsers[low];
       return Number(typeof entry === 'object' ? (entry?.until || 0) : (entry || 0));
     }
-
     function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
-
+    let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
+    function getUserNickEmoji(rawLogin, fallbackEmoji = '', fallbackHidden = false) {
+      const low = String(rawLogin || '').trim().toLowerCase();
+      if (!low) return '';
+      if (low === ADMIN_LOGIN) {
+        return extractSingleEmoji(globalAdminEmoji || fallbackEmoji || '');
+      }
+      if (!isLoginPremiumNow(low)) return '';
+      const entry = globalPremiumUsers[low];
+      if (entry && typeof entry === 'object' && 'emoji' in entry) {
+        return extractSingleEmoji(entry.emoji || '');
+      }
+      const cleanFb = extractSingleEmoji(fallbackEmoji || '');
+      return cleanFb || (!fallbackHidden ? '⭐' : '');
+    }
 
     let pendingSwitchTarget = null;
     let isQuickSwitching = false;
@@ -11598,23 +11611,30 @@
           updateSwitchAccButtonVisibility();
                    clickableAuthorsEnabled = cfg.clickableAuthorsEnabled !== false;
           localStorage.setItem('tgtype_clickable_authors', clickableAuthorsEnabled ? '1' : '0');
-
-          const prevPremJson = JSON.stringify(globalPremiumUsers);
+          const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
+          globalAdminEmoji = extractSingleEmoji(cfg.adminEmoji || '');
+          localStorage.setItem('tgtype_admin_emoji', globalAdminEmoji);
           globalPremiumUsers = (cfg.premiumUsers && typeof cfg.premiumUsers === 'object') ? { ...cfg.premiumUsers } : {};
-          const nextPremJson = JSON.stringify(globalPremiumUsers);
-          localStorage.setItem('tgtype_prem_users_map', nextPremJson);
+          const nextPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
+          localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
 
           if (currentUser) {
             const curLow = getLoginName(currentUser);
             const curIsAdmin = isAdmin(currentUser);
             const curIsPrem = !curIsAdmin && isLoginPremiumNow(curLow);
             localStorage.setItem('tgtype_is_premium', curIsPrem ? '1' : '0');
+            const curEm = getUserNickEmoji(curLow);
+            localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, curEm);
+            if (curLow) {
+              if (curEm) localStorage.setItem('tgtype_nick_emoji_login_' + curLow, curEm);
+              else localStorage.removeItem('tgtype_nick_emoji_login_' + curLow);
+            }
             if (authProfileBtn) {
               authProfileBtn.classList.toggle('is-role-admin', curIsAdmin);
               authProfileBtn.classList.toggle('is-role-premium', curIsPrem);
             }
           }
-                   const isFirstGlobSync = !window.__tgGlobalPremSyncedOnce;
+          const isFirstGlobSync = !window.__tgGlobalPremSyncedOnce;
           window.__tgGlobalPremSyncedOnce = true;
           if (prevPremJson !== nextPremJson || isFirstGlobSync) {
             if (pathSlug === 'settings') loadSettingsPage();
@@ -13829,10 +13849,16 @@
       updateViewsBadge();
       hideLoader();
     }
-    let isLoadingSettingsPage = false;
+        let isLoadingSettingsPage = false;
+    window.__needReloadSettingsPage = false;
     async function loadSettingsPage() {
-      if (isLoadingSettingsPage) return;
+      if (isLoadingSettingsPage) {
+        window.__needReloadSettingsPage = true;
+        return;
+      }
       isLoadingSettingsPage = true;
+      window.__needReloadSettingsPage = false;
+
       try {
       metaInfoEl.style.display = 'none';
 
@@ -13911,11 +13937,11 @@
       const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
 
             const canUseNickEmoji = isSettingsAdmin || isSettingsPremium;
-      const savedNickEmojiRaw = extractSingleEmoji(userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '');
-      const isSettingsEmojiHidden = Boolean(userDocData.nickEmojiHidden);
-      const currentNickEmoji = isSettingsAdmin
-        ? savedNickEmojiRaw
-        : (isSettingsPremium ? (savedNickEmojiRaw || (!isSettingsEmojiHidden ? '⭐' : '')) : '');
+           const currentNickEmoji = getUserNickEmoji(
+        login,
+        userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '',
+        Boolean(userDocData.nickEmojiHidden)
+      );
 
       const settingsLoginColor = isSettingsAdmin ? 'color:#ff3b30;' : (isSettingsPremium ? 'color:#58a6ff;' : '');
       const settingsRoleBadge = isSettingsAdmin
@@ -14175,7 +14201,22 @@
         if (saveNickEmojiBtn) saveNickEmojiBtn.disabled = true;
         if (clearNickEmojiBtn) clearNickEmojiBtn.disabled = true;
                try {
-                    await updateAllUserDocsForLogin({ nickEmoji: cleanEmoji, nickEmojiHidden: !cleanEmoji });
+                             const lowLogin = login.toLowerCase();
+          if (lowLogin === ADMIN_LOGIN) {
+            globalAdminEmoji = cleanEmoji;
+            localStorage.setItem('tgtype_admin_emoji', cleanEmoji);
+            await db.collection('settings').doc('global').set({ adminEmoji: cleanEmoji }, { merge: true });
+          } else {
+            const curEntry = (globalPremiumUsers[lowLogin] && typeof globalPremiumUsers[lowLogin] === 'object')
+              ? globalPremiumUsers[lowLogin]
+              : { until: getUserPremiumUntil(lowLogin), uid: currentUser.uid };
+            globalPremiumUsers[lowLogin] = { ...curEntry, emoji: cleanEmoji };
+            localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+            await db.collection('settings').doc('global').set({
+              premiumUsers: { [lowLogin]: { emoji: cleanEmoji } }
+            }, { merge: true });
+          }
+          await updateAllUserDocsForLogin({ nickEmoji: cleanEmoji, nickEmojiHidden: !cleanEmoji });
           localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEmoji);
 
           if (cleanEmoji) localStorage.setItem('tgtype_nick_emoji_login_' + login, cleanEmoji);
@@ -14712,12 +14753,15 @@
           }
         });
       }
-      } finally {
+            } finally {
         isLoadingSettingsPage = false;
         hideLoader();
+        if (window.__needReloadSettingsPage) {
+          window.__needReloadSettingsPage = false;
+          loadSettingsPage();
+        }
       }
     }
-
 
     async function loadSmsPage() {
 
