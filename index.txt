@@ -1659,9 +1659,20 @@
       color: var(--subtle);
       pointer-events: none;
     }
+        #story .prem-item-actions,
+    .prem-item-actions {
+      display: none !important;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    body.is-admin-user #story[contenteditable="true"] .prem-item-actions {
+      display: inline-flex !important;
+    }
+    #story .prem-move-row-btn,
+    .prem-move-row-btn,
     #story .prem-del-row-btn,
     .prem-del-row-btn {
-      display: none !important;
       width: 24px;
       height: 24px;
       border-radius: 50%;
@@ -1671,19 +1682,27 @@
       font-size: 12px;
       line-height: 1;
       cursor: pointer;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       padding: 0;
       flex-shrink: 0;
-      transition: border-color 0.15s ease, color 0.15s ease;
+      transition: border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+    }
+    .prem-move-row-btn:hover {
+      border-color: #58a6ff;
+      color: #58a6ff;
+    }
+    .prem-feature-item:first-child .prem-move-row-btn[data-dir="up"],
+    .prem-feature-item:last-child .prem-move-row-btn[data-dir="down"] {
+      opacity: 0.32;
+      pointer-events: none;
     }
     .prem-del-row-btn:hover {
       border-color: #d9534f;
       color: #d9534f;
     }
-    body.is-admin-user #story[contenteditable="true"] .prem-del-row-btn {
-      display: inline-flex !important;
-    }
+
     #story .prem-add-row-wrap,
     .prem-add-row-wrap {
       display: none !important;
@@ -8707,10 +8726,37 @@
         saveDraftToLocal();
         return;
       }
+            const buildPremActionsHtml = () => `
+        <div class="prem-item-actions" contenteditable="false">
+          <button type="button" class="prem-move-row-btn" data-dir="up" title="Переместить выше">↑</button>
+          <button type="button" class="prem-move-row-btn" data-dir="down" title="Переместить ниже">↓</button>
+          <button type="button" class="prem-del-row-btn" title="Удалить пункт">✕</button>
+        </div>
+      `;
+
+      const premMoveBtn = e.target.closest('.prem-move-row-btn');
+      if (premMoveBtn && storyEl.contains(premMoveBtn)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isViewMode) return;
+        const item = premMoveBtn.closest('.prem-feature-item');
+        if (!item) return;
+        const dir = premMoveBtn.dataset.dir;
+        if (dir === 'up' && item.previousElementSibling) {
+          item.previousElementSibling.before(item);
+          updatePublishState();
+        } else if (dir === 'down' && item.nextElementSibling) {
+          item.nextElementSibling.after(item);
+          updatePublishState();
+        }
+        return;
+      }
+
       const premDelBtn = e.target.closest('.prem-del-row-btn');
       if (premDelBtn && storyEl.contains(premDelBtn)) {
         e.preventDefault();
         e.stopPropagation();
+        if (isViewMode) return;
         const item = premDelBtn.closest('.prem-feature-item');
         const list = item?.parentElement;
         if (item) item.remove();
@@ -8723,7 +8769,7 @@
               <div class="prem-feature-title" contenteditable="true"></div>
               <div class="prem-feature-desc" contenteditable="true"></div>
             </div>
-            <button type="button" class="prem-del-row-btn" title="Удалить пункт">✕</button>
+            ${buildPremActionsHtml()}
           `;
           list.appendChild(emptyLi);
         }
@@ -8735,6 +8781,7 @@
       if (premAddBtn && storyEl.contains(premAddBtn)) {
         e.preventDefault();
         e.stopPropagation();
+        if (isViewMode) return;
         let list = storyEl.querySelector('.prem-features-list');
         if (!list) {
           list = document.createElement('ul');
@@ -8749,7 +8796,7 @@
             <div class="prem-feature-title" contenteditable="true"></div>
             <div class="prem-feature-desc" contenteditable="true"></div>
           </div>
-          <button type="button" class="prem-del-row-btn" title="Удалить пункт">✕</button>
+          ${buildPremActionsHtml()}
         `;
         list.appendChild(li);
         syncCodeEditableState();
@@ -9487,19 +9534,26 @@
         if (!allowedTags.has(tag)) {
           return frag;
         }
-        if (tag === 'BUTTON' && (!node.classList || (!node.classList.contains('prem-del-row-btn') && !node.classList.contains('prem-add-row-btn')))) {
+                if (tag === 'BUTTON' && (!node.classList || (!node.classList.contains('prem-del-row-btn') && !node.classList.contains('prem-add-row-btn') && !node.classList.contains('prem-move-row-btn')))) {
           return frag;
         }
+
                let targetTag = tag.toLowerCase();
         if (['H1', 'H2', 'H4', 'H5', 'H6'].includes(tag)) targetTag = 'h3';
         if (tag === 'FONT') targetTag = 'span';
         const el = document.createElement(targetTag);
 
         if (node.classList) {
-          const keepPremClasses = ['prem-card-head', 'prem-features-list', 'prem-feature-item', 'prem-feature-content', 'prem-feature-title', 'prem-feature-desc', 'prem-del-row-btn', 'prem-add-row-wrap', 'prem-add-row-btn'];
+                    const keepPremClasses = ['prem-card-head', 'prem-features-list', 'prem-feature-item', 'prem-feature-content', 'prem-feature-title', 'prem-feature-desc', 'prem-item-actions', 'prem-move-row-btn', 'prem-del-row-btn', 'prem-add-row-wrap', 'prem-add-row-btn'];
           keepPremClasses.forEach(cls => {
             if (node.classList.contains(cls)) el.classList.add(cls);
           });
+          if (node.classList.contains('prem-move-row-btn')) {
+            el.type = 'button';
+            const dir = node.dataset?.dir === 'down' ? 'down' : 'up';
+            el.dataset.dir = dir;
+            el.title = dir === 'up' ? 'Переместить выше' : 'Переместить ниже';
+          }
           if (node.classList.contains('prem-del-row-btn')) {
             el.type = 'button';
             el.title = 'Удалить пункт';
@@ -9508,9 +9562,10 @@
             el.type = 'button';
             el.title = 'Добавить новый пункт';
           }
-          if (node.classList.contains('prem-feature-item') || node.classList.contains('prem-add-row-wrap')) {
+          if (node.classList.contains('prem-feature-item') || node.classList.contains('prem-item-actions') || node.classList.contains('prem-add-row-wrap')) {
             el.setAttribute('contenteditable', 'false');
           }
+
         }
 
         if (['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'BLOCKQUOTE'].includes(tag)) {
@@ -12812,20 +12867,26 @@
       const cleanedSavedHtml = fullStoryHtml ? sanitizePastedHtml(fullStoryHtml) : '';
       const hasSavedPremStructure = Boolean(cleanedSavedHtml && cleanedSavedHtml.includes('prem-features-list'));
             storyEl.innerHTML = hasSavedPremStructure ? cleanedSavedHtml : defaultPremCardsHtml;
-      storyEl.querySelectorAll('.prem-feature-item').forEach(li => {
+            storyEl.querySelectorAll('.prem-feature-item').forEach(li => {
         li.setAttribute('contenteditable', 'false');
-        if (!li.querySelector('.prem-del-row-btn')) {
-          Array.from(li.childNodes).forEach(n => {
-            if (n.nodeType === 3 && n.textContent.trim() === '✕') n.remove();
-          });
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'prem-del-row-btn';
-          delBtn.title = 'Удалить пункт';
-          delBtn.textContent = '✕';
-          li.appendChild(delBtn);
+        Array.from(li.childNodes).forEach(n => {
+          if (n.nodeType === 3 && ['✕', '↑', '↓'].includes(n.textContent.trim())) n.remove();
+        });
+        li.querySelector('.prem-del-row-btn')?.remove();
+        let actionsBox = li.querySelector('.prem-item-actions');
+        if (!actionsBox) {
+          actionsBox = document.createElement('div');
+          actionsBox.className = 'prem-item-actions';
+          actionsBox.setAttribute('contenteditable', 'false');
+          li.appendChild(actionsBox);
         }
+        actionsBox.innerHTML = `
+          <button type="button" class="prem-move-row-btn" data-dir="up" title="Переместить выше">↑</button>
+          <button type="button" class="prem-move-row-btn" data-dir="down" title="Переместить ниже">↓</button>
+          <button type="button" class="prem-del-row-btn" title="Удалить пункт">✕</button>
+        `;
       });
+
       let addWrap = storyEl.querySelector('.prem-add-row-wrap');
       if (!addWrap) {
         addWrap = document.createElement('div');
