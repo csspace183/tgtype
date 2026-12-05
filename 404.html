@@ -12925,42 +12925,59 @@
       setStatus('');
 
       try {
-        let uData = {};
+                let uData = {};
         let resolvedUid = targetUid;
+        let preloadedMetaDocs = null;
+        let preloadedPresDocs = null;
+
         if (targetUid) {
-          const uSnap = await db.collection('users').doc(targetUid).get();
+          const [uSnap, metaSnap, presSnap] = await Promise.all([
+            db.collection('users').doc(targetUid).get(),
+            db.collection('articles_meta').where('ownerUid', '==', targetUid).get().catch(() => null),
+            db.collection('presence').where('uid', '==', targetUid).get().catch(() => null)
+          ]);
           if (uSnap.exists) uData = uSnap.data() || {};
-                } else if (targetLoginParam) {
+          if (metaSnap) preloadedMetaDocs = metaSnap.docs;
+          if (presSnap) preloadedPresDocs = presSnap.docs;
+        } else if (targetLoginParam) {
           const lowTarget = targetLoginParam.toLowerCase();
-          const qSnap = await db.collection('users').where('login', '==', lowTarget).limit(1).get();
+          const [qSnap, metaByLoginSnap, presByLoginSnap] = await Promise.all([
+            db.collection('users').where('login', '==', lowTarget).limit(1).get(),
+            db.collection('articles_meta').where('ownerLogin', '==', lowTarget).get().catch(() => null),
+            db.collection('presence').where('user', '==', lowTarget).get().catch(() => null)
+          ]);
           if (!qSnap.empty) {
             resolvedUid = qSnap.docs[0].id;
             uData = qSnap.docs[0].data() || {};
           }
-          if (!resolvedUid) {
-            const artOwnerSnap = await db.collection('articles_meta').where('ownerLogin', '==', lowTarget).limit(1).get().catch(() => null);
-            if (artOwnerSnap && !artOwnerSnap.empty) {
-              resolvedUid = String(artOwnerSnap.docs[0].data()?.ownerUid || '').trim();
+          if (metaByLoginSnap) {
+            preloadedMetaDocs = metaByLoginSnap.docs;
+            if (!resolvedUid && !metaByLoginSnap.empty) {
+              resolvedUid = String(metaByLoginSnap.docs[0].data()?.ownerUid || '').trim();
               if (resolvedUid) {
                 const uByArtSnap = await db.collection('users').doc(resolvedUid).get().catch(() => null);
                 if (uByArtSnap && uByArtSnap.exists) uData = uByArtSnap.data() || {};
               }
             }
           }
+          if (presByLoginSnap) preloadedPresDocs = presByLoginSnap.docs;
         }
+
         const displayLogin = uData.login || targetLoginParam || 'Пользователь';
         const displayLoginLow = String(displayLogin).toLowerCase();
         const isViewerSameLogin = Boolean(currentUser && getLoginName(currentUser) === displayLoginLow);
         if (isViewerSameLogin && currentUser.uid) {
-          const selfDocSnap = await db.collection('users').doc(currentUser.uid).get().catch(() => null);
-          if (selfDocSnap && selfDocSnap.exists) {
-            const selfD = selfDocSnap.data() || {};
-            if (!uData.createdAt && selfD.createdAt) uData.createdAt = selfD.createdAt;
-            if (Number(selfD.premiumUntil || 0) > Number(uData.premiumUntil || 0)) {
-              uData.premiumUntil = selfD.premiumUntil;
+          if (resolvedUid !== currentUser.uid) {
+            const selfDocSnap = await db.collection('users').doc(currentUser.uid).get().catch(() => null);
+            if (selfDocSnap && selfDocSnap.exists) {
+              const selfD = selfDocSnap.data() || {};
+              if (!uData.createdAt && selfD.createdAt) uData.createdAt = selfD.createdAt;
+              if (Number(selfD.premiumUntil || 0) > Number(uData.premiumUntil || 0)) {
+                uData.premiumUntil = selfD.premiumUntil;
+              }
             }
           }
-                   if (!uData.createdAt && currentUser.metadata?.creationTime) {
+          if (!uData.createdAt && currentUser.metadata?.creationTime) {
             const parsedMetaReg = Date.parse(currentUser.metadata.creationTime) || 0;
             if (parsedMetaReg > 0) {
               uData.createdAt = parsedMetaReg;
@@ -12973,11 +12990,10 @@
             }
           }
           localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
-
         }
         const regTs = Number(uData.createdAt || 0);
 
-                let publicCount = 0;
+        let publicCount = 0;
         let todayPublicCount = 0;
         let lastSeenTs = Number(uData.lastLoginAt || regTs || 0);
         const now = Date.now();
@@ -12987,11 +13003,17 @@
         const profDayStartTs = profDayStart.getTime();
 
         if (resolvedUid) {
-          const [metaSnap, presSnap] = await Promise.all([
-            db.collection('articles_meta').where('ownerUid', '==', resolvedUid).get(),
-            db.collection('presence').where('uid', '==', resolvedUid).get().catch(() => null)
-          ]);
-          metaSnap.forEach(d => {
+          let metaDocs = preloadedMetaDocs;
+          let presDocs = preloadedPresDocs;
+          if (!metaDocs || !presDocs || (metaDocs.length === 0 && !targetUid)) {
+            const [metaSnap, presSnap] = await Promise.all([
+              (!metaDocs || metaDocs.length === 0) ? db.collection('articles_meta').where('ownerUid', '==', resolvedUid).get() : Promise.resolve({ docs: metaDocs }),
+              !presDocs ? db.collection('presence').where('uid', '==', resolvedUid).get().catch(() => null) : Promise.resolve({ docs: presDocs })
+            ]);
+            if (metaSnap) metaDocs = metaSnap.docs;
+            if (presSnap) presDocs = presSnap.docs;
+          }
+          (metaDocs || []).forEach(d => {
             const m = d.data() || {};
             if (!m.isPrivate) {
               publicCount++;
@@ -12999,19 +13021,17 @@
               if (cTs >= profDayStartTs) todayPublicCount++;
             }
           });
-                    if (presSnap && !presSnap.empty) {
-            presSnap.forEach(d => {
-              const p = d.data() || {};
-              if (p.hideActivity === true) uData.showLastActivity = false;
-              const seen = Number(p.lastSeen || 0);
-              if (seen > lastSeenTs) lastSeenTs = seen;
-              if (!p.isOffline && seen && (now - seen) <= 65 * 1000) {
-                isOnlineNow = true;
-              }
-            });
-          }
-
+          (presDocs || []).forEach(d => {
+            const p = d.data() || {};
+            if (p.hideActivity === true) uData.showLastActivity = false;
+            const seen = Number(p.lastSeen || 0);
+            if (seen > lastSeenTs) lastSeenTs = seen;
+            if (!p.isOffline && seen && (now - seen) <= 65 * 1000) {
+              isOnlineNow = true;
+            }
+          });
         }
+
         const isGuestPreview = params.get('view') === 'guest';
         const viewerLoginLow = currentUser ? getLoginName(currentUser) : '';
         const isSelf = !isGuestPreview && Boolean(
