@@ -17793,6 +17793,50 @@
           premStatusMsg.textContent = 'Ошибка снятия премиума: ' + err.message;
         }
       };
+      premSearchBtn.addEventListener('click', handlePremSearch);
+      premSearchLoginInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handlePremSearch();
+        }
+      });
+      premGrantBtn.addEventListener('click', handlePremGrant);
+      premDaysInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handlePremGrant();
+        }
+      });
+      premRevokeBtn.addEventListener('click', handlePremRevoke);
+
+      const handleSavePremPrice = async () => {
+        const rawP = parseInt(premPriceInput.value, 10);
+        const validPrice = (!isNaN(rawP) && rawP >= 1) ? Math.min(100000, rawP) : 199;
+        premPriceInput.value = String(validPrice);
+        savePremPriceBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            premiumPriceRub: validPrice
+          }, { merge: true });
+          localStorage.setItem('tgtype_prem_price', String(validPrice));
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: Изменена цена Премиума (${validPrice} ₽/мес.)`
+            : `Изменена цена Премиума (${validPrice} ₽/мес.)`);
+          showToast(`Цена Премиума: ${validPrice} ₽/мес.`);
+        } catch (err) {
+          alert('Ошибка сохранения цены: ' + err.message);
+        } finally {
+          savePremPriceBtn.disabled = false;
+        }
+      };
+      savePremPriceBtn.addEventListener('click', handleSavePremPrice);
+      premPriceInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleSavePremPrice();
+        }
+      });
 
       const transferSlugInput = wrap.querySelector('#transferSlugInput');
 
