@@ -13395,9 +13395,11 @@
             const prefillType = (urlParams.get('prefill') || '').trim();
       const prefillReportSlug = (urlParams.get('rep_slug') || '').trim();
       const prefillReportReason = (urlParams.get('rep_reason') || '').trim();
+      const repRouteLabel = prefillReportSlug ? `/${prefillReportSlug}` : '/';
       const prefillTextMap = {
         buy: 'Привет! Я хочу приобрести подписку Premium на 30 дней.',
-        extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.'
+        extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.',
+        report: `Ответ по жалобе (${repRouteLabel}${prefillReportReason && prefillReportReason !== 'Скриншот без текста' ? ` — «${prefillReportReason}»` : ''}): `
       };
       const SMS_DRAFT_PREFIX = 'tgtype_sms_draft_v1_';
       let activePeerUid = initialTargetUid || '';
@@ -13418,7 +13420,6 @@
 
         if (!activePeerUid && initialTargetLogin) {
           const lowPeer = initialTargetLogin.toLowerCase();
-          // Проверяем, был ли уже диалог с этим пользователем в истории сообщений
           const foundInHistory = initAll.find(m => {
             const pUid = m.toUid === myUid ? m.fromUid : m.toUid;
             const pLog = String(m.toUid === myUid ? (m.fromLogin || '') : (m.toLogin || '')).toLowerCase();
@@ -13428,29 +13429,37 @@
           if (foundInHistory) {
             activePeerUid = foundInHistory.toUid === myUid ? foundInHistory.fromUid : foundInHistory.toUid;
             activePeerLogin = (foundInHistory.toUid === myUid ? foundInHistory.fromLogin : foundInHistory.toLogin) || initialTargetLogin;
+          } else if (lowPeer === ADMIN_LOGIN) {
+            activePeerLogin = ADMIN_LOGIN;
+            const globSnap = await db.collection('settings').doc('global').get().catch(() => null);
+            if (globSnap && globSnap.exists && globSnap.data()?.adminUid) {
+              activePeerUid = String(globSnap.data().adminUid).trim();
+            }
+            if (!activePeerUid) {
+              const uAdm = await db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null);
+              if (uAdm && !uAdm.empty) activePeerUid = uAdm.docs[0].id;
+            }
+            if (!activePeerUid) activePeerUid = 'admin_lordman';
           } else {
-            // Если диалога ещё не было — находим UID пользователя и создаём новый диалог
-            if (lowPeer === ADMIN_LOGIN) {
-              activePeerLogin = ADMIN_LOGIN;
-              const globSnap = await db.collection('settings').doc('global').get().catch(() => null);
-              if (globSnap && globSnap.exists && globSnap.data()?.adminUid) {
-                activePeerUid = String(globSnap.data().adminUid).trim();
-              }
-              if (!activePeerUid) {
-                const uAdm = await db.collection('users').where('login', '==', ADMIN_LOGIN).limit(1).get().catch(() => null);
-                if (uAdm && !uAdm.empty) activePeerUid = uAdm.docs[0].id;
-              }
-              if (!activePeerUid) activePeerUid = 'admin_lordman';
-            } else {
-              const uPeer = await db.collection('users').where('login', '==', lowPeer).limit(1).get().catch(() => null);
-              if (uPeer && !uPeer.empty) {
-                activePeerUid = uPeer.docs[0].id;
-                activePeerLogin = uPeer.docs[0].data()?.login || initialTargetLogin;
+            const uPeer = await db.collection('users').where('login', '==', lowPeer).limit(1).get().catch(() => null);
+            if (uPeer && !uPeer.empty) {
+              activePeerUid = uPeer.docs[0].id;
+              activePeerLogin = uPeer.docs[0].data()?.login || initialTargetLogin;
+            }
+            if (!activePeerUid) {
+              const allUsersSnap = await db.collection('users').get().catch(() => null);
+              if (allUsersSnap && !allUsersSnap.empty) {
+                const hit = allUsersSnap.docs.find(d => String(d.data()?.login || '').trim().toLowerCase() === lowPeer);
+                if (hit) {
+                  activePeerUid = hit.id;
+                  activePeerLogin = hit.data()?.login || initialTargetLogin;
+                }
               }
             }
           }
         }
       } catch (e) {}
+
       const CHECK_SINGLE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
       const CHECK_DOUBLE_SVG = '<svg width="16" height="13" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="19 6 8 17 3 12"/><polyline points="26 6 15 17 12.5 14.5"/></svg>';
       let allMessages = [];
@@ -13650,26 +13659,7 @@
           msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
         }, 50);
       }
-            let pendingReportPrefill = (prefillType === 'report' && !isAdminInspectMode);
-      const applyReportPrefillBanner = () => {
-        if (!pendingReportPrefill || !activePeerUid) return;
-        pendingReportPrefill = false;
-        const repRoute = prefillReportSlug ? `/${prefillReportSlug}` : '/';
-        const repSummary = `Жалоба (${repRoute}): ${prefillReportReason || 'Скриншот'}`.slice(0, 140);
-        replyingMsgObj = {
-          docId: '',
-          author: `Жалоба от ${activePeerLogin || 'пользователя'}`,
-          text: repSummary
-        };
-        replyBannerAuthorEl.textContent = `Ответ на жалобу (${repRoute})`;
-        replyBannerTextEl.textContent = prefillReportReason || 'Скриншот без текста';
-        replyBannerEl.classList.add('is-visible');
-        setTimeout(() => msgInputEl.focus(), 50);
-      };
-      if (pendingReportPrefill && activePeerUid) {
-        applyReportPrefillBanner();
-      }
-
+      const applyReportPrefillBanner = () => {};
       const SMS_EMOJIS = ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤔','🤨','😐','🙄','😢','😭','😡','🤯','👍','👎','👏','🙏','🔥','❤️','💔','💯','🎉','✨','⚡','👀','🤝','✅','❌','🎵'];
       SMS_EMOJIS.forEach(em => {
         const b = document.createElement('button');
