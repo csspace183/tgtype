@@ -2163,10 +2163,28 @@
     .sms-edit-banner.is-visible {
       display: flex;
     }
+        .sms-banner-thumb {
+      width: 34px;
+      height: 34px;
+      border-radius: 6px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+      cursor: zoom-in;
+    }
+    .sms-reply-quote-thumb {
+      width: 32px;
+      height: 32px;
+      border-radius: 5px;
+      object-fit: cover;
+      flex-shrink: 0;
+      cursor: zoom-in;
+    }
     .sms-reply-quote {
       display: flex;
-      flex-direction: column;
-      gap: 1px;
+      flex-direction: row;
+      align-items: center;
+      gap: 7px;
       padding: 4px 8px;
       margin-bottom: 5px;
       border-left: 2.5px solid #8b72d6;
@@ -2176,6 +2194,13 @@
       line-height: 1.3;
       cursor: pointer;
     }
+    .sms-reply-quote-main {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
     .sms-msg-bubble.is-mine .sms-reply-quote {
       border-left-color: #7c3aed;
       background: rgba(124, 58, 237, 0.12);
@@ -13528,7 +13553,8 @@
               </div>
               <button type="button" id="smsCancelEditBtn" title="Отменить редактирование" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:0 4px;">✕</button>
             </div>
-            <div id="smsReplyBanner" class="sms-edit-banner">
+                      <div id="smsReplyBanner" class="sms-edit-banner">
+              <img id="smsReplyBannerThumb" class="sms-banner-thumb" src="" alt="" style="display:none;">
               <div style="min-width:0; flex:1;">
                 <div id="smsReplyBannerAuthor" style="font-weight:700; color:#a78bfa; font-size:11.5px;">Ответ</div>
                 <div id="smsReplyBannerText" style="color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></div>
@@ -13682,11 +13708,11 @@
           msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
         }, 50);
       }
-            if (prefillType === 'report' && prefillReportId && activePeerUid && !isAdminInspectMode) {
+                  if (prefillType === 'report' && prefillReportId && activePeerUid && !isAdminInspectMode) {
         db.collection('reports').doc(prefillReportId).get().then(repSnap => {
           if (!repSnap.exists) return;
           const rData = repSnap.data() || {};
-                    const numTag = rData.reportNum ? `Жалоба #${Number(rData.reportNum)}` : 'Жалоба';
+          const numTag = rData.reportNum ? `Жалоба #${Number(rData.reportNum)}` : 'Жалоба';
           const routeTag = rData.slug ? `/${rData.slug}` : 'Главная';
           const timeTag = rData.at ? formatRuDate(rData.at) : '';
           const rawReason = String(rData.reason || '').trim();
@@ -13697,24 +13723,24 @@
           replyingMsgObj = {
             docId: '',
             author: quoteAuthor,
-            text: cleanReason.slice(0, 180)
+            text: cleanReason.slice(0, 180),
+            thumbUrl: hasShot ? rData.screenshot : ''
           };
           replyBannerAuthorEl.textContent = `Ответ на ${quoteAuthor}`;
           replyBannerTextEl.textContent = cleanReason;
-          replyBannerEl.classList.add('is-visible');
-
-          if (hasShot) {
-            setPendingAttachment({
-              kind: 'image',
-              url: rData.screenshot,
-              name: `${numTag} (Страница: ${routeTag})`
-            });
+          if (replyBannerThumbEl) {
+            if (hasShot) {
+              replyBannerThumbEl.src = rData.screenshot;
+              replyBannerThumbEl.style.display = 'block';
+            } else {
+              replyBannerThumbEl.src = '';
+              replyBannerThumbEl.style.display = 'none';
+            }
           }
-
+          replyBannerEl.classList.add('is-visible');
           setTimeout(() => msgInputEl.focus(), 50);
         }).catch(() => {});
       }
-
 
       const SMS_EMOJIS = ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤔','🤨','😐','🙄','😢','😭','😡','🤯','👍','👎','👏','🙏','🔥','❤️','💔','💯','🎉','✨','⚡','👀','🤝','✅','❌','🎵'];
       SMS_EMOJIS.forEach(em => {
@@ -13961,10 +13987,18 @@
                   const editBannerEl = layout.querySelector('#smsEditBanner');
       const editBannerTextEl = layout.querySelector('#smsEditBannerText');
       const cancelEditMsgBtn = layout.querySelector('#smsCancelEditBtn');
-      const replyBannerEl = layout.querySelector('#smsReplyBanner');
+            const replyBannerEl = layout.querySelector('#smsReplyBanner');
+      const replyBannerThumbEl = layout.querySelector('#smsReplyBannerThumb');
       const replyBannerAuthorEl = layout.querySelector('#smsReplyBannerAuthor');
       const replyBannerTextEl = layout.querySelector('#smsReplyBannerText');
-    const cancelReplyMsgBtn = layout.querySelector('#smsCancelReplyBtn');
+      const cancelReplyMsgBtn = layout.querySelector('#smsCancelReplyBtn');
+      replyBannerThumbEl?.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!replyBannerThumbEl.src) return;
+        lightboxImg.src = replyBannerThumbEl.src;
+        lightboxOverlay.classList.add('open');
+      });
+
       const getMsgShortSummary = (m) => {
         const attLabels = { image: '📷 Фото', video: '🎬 Видео', audio: '🎵 Аудио', embed: '🎵 Виджет', file: '📎 Файл' };
         return (m.text || '').trim() || (m.attachment ? (attLabels[m.attachment.kind] || '📎 Вложение') : 'Сообщение');
@@ -13987,12 +14021,15 @@
         if (editBannerTextEl) editBannerTextEl.textContent = '';
         sendBtnEl.textContent = 'Отправить';
       };
-
       const stopReplyingSms = () => {
         replyingMsgObj = null;
         if (replyBannerEl) replyBannerEl.classList.remove('is-visible');
         if (replyBannerAuthorEl) replyBannerAuthorEl.textContent = 'Ответ';
         if (replyBannerTextEl) replyBannerTextEl.textContent = '';
+        if (replyBannerThumbEl) {
+          replyBannerThumbEl.src = '';
+          replyBannerThumbEl.style.display = 'none';
+        }
       };
 
       cancelEditMsgBtn?.addEventListener('click', () => {
@@ -14270,9 +14307,12 @@
                 mediaHtml = `<div class="sms-msg-media"><a class="sms-msg-file-card" href="${escapeHtml(att.url)}" download="${escapeHtml(att.name || 'file')}" target="_blank">📎 ${escapeHtml(att.name || 'Файл')}</a></div>`;
               }
             }
-            let replyHtml = '';
+                       let replyHtml = '';
             if (m.replyTo && m.replyTo.text) {
-              replyHtml = `<div class="sms-reply-quote" data-reply-id="${escapeHtml(m.replyTo.docId || '')}"><span class="sms-reply-quote-author">${escapeHtml(m.replyTo.author || 'Сообщение')}</span><span class="sms-reply-quote-text">${escapeHtml(m.replyTo.text)}</span></div>`;
+              const rThumb = (m.replyTo.thumbUrl && /^(data:image\/|https?:\/\/)/i.test(m.replyTo.thumbUrl))
+                ? `<img class="sms-reply-quote-thumb" src="${escapeHtml(m.replyTo.thumbUrl)}" alt="Скриншот">`
+                : '';
+              replyHtml = `<div class="sms-reply-quote" data-reply-id="${escapeHtml(m.replyTo.docId || '')}">${rThumb}<div class="sms-reply-quote-main"><span class="sms-reply-quote-author">${escapeHtml(m.replyTo.author || 'Сообщение')}</span><span class="sms-reply-quote-text">${escapeHtml(m.replyTo.text)}</span></div></div>`;
             }
 
             const textPart = m.text
@@ -18158,8 +18198,8 @@
             const li = document.createElement('li');
             li.className = 'log-item';
             li.style.alignItems = 'flex-start';
-            const slugSafe = encodeURIComponent(rep.slug || '');
-            const slugLabel = escapeHtml(rep.slug || '—');
+                        const slugSafe = encodeURIComponent(rep.slug || '');
+            const slugLabel = rep.slug ? `/${escapeHtml(rep.slug)}` : 'Главная';
             const senderLabel = escapeHtml(rep.sender || 'Гость');
                         const ipPart = rep.ip && rep.ip !== 'не определён' ? ` • IP: ${escapeHtml(rep.ip)}` : '';
             const hasRepShot = Boolean(rep.screenshot && /^data:image\//i.test(rep.screenshot));
@@ -18204,7 +18244,8 @@
 
             li.innerHTML = `
               <span class="log-msg" style="min-width:0; flex:1; word-break:break-word;">
-                <span style="color:var(--muted); font-weight:700; margin-right:6px;">${escapeHtml(repNumLabel)}</span><span class="${isRepSenderBanned ? 'banned-author-tag' : ''}"><b>${senderLabel}</b></span>${repPrevSuffixHtml}${ipPart} → <a href="/${slugSafe}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">/${slugLabel}</a>: ${reasonLabel}
+                <span style="color:var(--muted); font-weight:700; margin-right:6px;">${escapeHtml(repNumLabel)}</span><span class="${isRepSenderBanned ? 'banned-author-tag' : ''}"><b>${senderLabel}</b></span>${repPrevSuffixHtml}${ipPart} → <a href="/${slugSafe}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">${slugLabel}</a>: ${reasonLabel}
+
                 ${shotHtml}
               </span>
 
@@ -18410,11 +18451,10 @@
                 liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === firstLow && isBanStillActive(b));
               return `${prefix} <span class="${isFirstBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(first)}</b></span>${buildBanTagsSuffix(parts)}`;
             });
-                                    if (!/Удалена статья/.test(rawText)) {
-              msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]*)(?=[),])/gi, '(<a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть страницу в новой вкладке">/$1</a>');
-              msgHtml = msgHtml.replace(/→ \/([a-z0-9_-]*):/gi, '→ <a href="/$1" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть страницу в новой вкладке">/$1</a>:');
+              if (!/Удалена статья/.test(rawText)) {
+              msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]*)(?=[),])/gi, (_, s) => `(<a href="/${s}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть страницу в новой вкладке">${s ? '/' + s : 'Главная'}</a>`);
+              msgHtml = msgHtml.replace(/→ \/([a-z0-9_-]*):/gi, (_, s) => `→ <a href="/${s}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть страницу в новой вкладке">${s ? '/' + s : 'Главная'}</a>:`);
             }
-
             const logTs = Number(item.at) || 0;
             let logPrefixTime = '—';
             if (logTs > 0) {
@@ -18651,8 +18691,8 @@
               const curTag = v.isCurrent
                 ? ' <span style="color:#28a745; font-weight:700;">• сейчас на странице</span>'
                 : '';
-
-              li.innerHTML = `<span class="log-msg"><span style="color:var(--subtle); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; margin-right:6px;" title="${formatRuDate(vTs)}">${prefixTime}</span>${userHtml}: Открыл страницу <a href="${escapeHtml(v.path)}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">${escapeHtml(v.path)}</a> <span style="color:var(--muted);">(${escapeHtml(durStr)}${visitsTag}${curTag})</span></span>`;
+              const displayVisitPath = v.path === '/' ? 'Главная' : v.path;
+              li.innerHTML = `<span class="log-msg"><span style="color:var(--subtle); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; margin-right:6px;" title="${formatRuDate(vTs)}">${prefixTime}</span>${userHtml}: Открыл страницу <a href="${escapeHtml(v.path)}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">${escapeHtml(displayVisitPath)}</a> <span style="color:var(--muted);">(${escapeHtml(durStr)}${visitsTag}${curTag})</span></span>`;
 
               ulAct.appendChild(li);
             });
