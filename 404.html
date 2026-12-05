@@ -12961,10 +12961,10 @@
 
         if (isSelf || isViewerSameLogin) isOnlineNow = true;
                // Определение роли: Админ / Премиум / Пользователь
-        if (!window.__tgGlobalPremSyncedOnce && db) {
+               if (!window.__tgGlobalPremSyncedOnce && db) {
           try {
-            const freshGlob = await db.collection('settings').doc('global').get();
-            if (freshGlob.exists) {
+            const freshGlob = await db.collection('settings').doc('global').get({ source: 'server' }).catch(() => db.collection('settings').doc('global').get());
+            if (freshGlob && freshGlob.exists) {
               const gCfg = freshGlob.data() || {};
               globalPremiumUsers = (gCfg.premiumUsers && typeof gCfg.premiumUsers === 'object') ? { ...gCfg.premiumUsers } : {};
               localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
@@ -12972,6 +12972,7 @@
             }
           } catch (e) {}
         }
+
         const premUntil = getUserPremiumUntil(displayLoginLow, Number(uData.premiumUntil || 0));
         const isTargetAdmin = displayLoginLow === ADMIN_LOGIN;
 
@@ -13575,12 +13576,15 @@
         }
       } catch (err) {
         setStatus('Ошибка загрузки профиля: ' + err.message, 'error');
-      } finally {
+           } finally {
         isLoadingUserProfilePage = false;
         hideLoader();
+        if (window.__needReloadUserProfile) {
+          window.__needReloadUserProfile = false;
+          loadUserProfilePage();
+        }
       }
     }
-
       async function loadPremiumPage() {
       metaInfoEl.style.display = 'none';
       titleEl.style.display = '';
