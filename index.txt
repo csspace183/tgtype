@@ -14890,14 +14890,14 @@
           return;
         }
         hideLoader();
-        titleEl.textContent = 'Личные сообщения';
+                titleEl.textContent = 'Личные сообщения';
         document.title = 'Личные сообщения — tgtype';
-        setStatus('Войдите в аккаунт, чтобы открыть сообщения.', 'error');
-        setAuthMode(false);
-        authModal.style.display = 'flex';
-        return;
+        setStatus('');
       }
-            const urlParams = new URLSearchParams(window.location.search);
+      let smsIncomingReady = false;
+      let smsOutgoingReady = false;
+      const layout = document.createElement('div');
+
       const inspectAsLogin = isAdmin(currentUser) ? cleanLogin(urlParams.get('as') || '') : '';
       let isAdminInspectMode = false;
       let myUid = currentUser.uid;
@@ -15991,11 +15991,15 @@
         if (threadsHeaderEl) {
           threadsHeaderEl.textContent = totalUnread > 0 ? `Диалоги (${totalUnread})` : 'Диалоги';
         }
-
         threadsListEl.innerHTML = '';
         if (peers.length === 0) {
-          threadsListEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Диалогов пока нет. Нажмите на логин автора в любой статье, чтобы написать ему.</div>';
+          if (!smsIncomingReady || !smsOutgoingReady) {
+            threadsListEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Загрузка...</div>';
+          } else {
+            threadsListEl.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Диалогов пока нет. Нажмите на логин автора в любой статье, чтобы написать ему.</div>';
+          }
         } else {
+
           const todayStartMs = new Date().setHours(0, 0, 0, 0);
           peers.forEach(p => {
             const item = document.createElement('div');
@@ -16420,7 +16424,13 @@
         incomingCache = Array.from(m.values());
         mergeAndRender();
       };
-            const bindSmsLiveQueries = () => {
+               const checkSmsInitialReady = () => {
+        if (smsIncomingReady && smsOutgoingReady) {
+          hideLoader();
+        }
+      };
+
+      const bindSmsLiveQueries = () => {
         cleanupSmsListeners();
         smsLiveUnsubs.push(
           db.collection('messages').where('toUid', '==', myUid).onSnapshot({ includeMetadataChanges: false }, snap => {
@@ -16432,10 +16442,12 @@
               }
               return { docId: d.id, ...data };
             });
+            smsIncomingReady = true;
             syncAllIncoming();
-            hideLoader();
+            checkSmsInitialReady();
           }, () => {
-            hideLoader();
+            smsIncomingReady = true;
+            checkSmsInitialReady();
             setTimeout(bindSmsLiveQueries, 3000);
           })
         );
@@ -16455,18 +16467,20 @@
             }, () => {})
           );
         }
-
         smsLiveUnsubs.push(
           db.collection('messages').where('fromUid', '==', myUid).onSnapshot({ includeMetadataChanges: false }, snap => {
             outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+            smsOutgoingReady = true;
             mergeAndRender();
+            checkSmsInitialReady();
           }, () => {
+            smsOutgoingReady = true;
+            checkSmsInitialReady();
             setTimeout(bindSmsLiveQueries, 3000);
           })
         );
       };
       bindSmsLiveQueries();
-
 
       sendFormEl.addEventListener('submit', async e => {
         e.preventDefault();
@@ -16596,14 +16610,14 @@
           sendBtnEl.disabled = false;
         }
       });
-      } finally {
+           } finally {
         isLoadingSmsPage = false;
-        hideLoader();
         if (window.__needReloadSmsPage) {
           window.__needReloadSmsPage = false;
           loadSmsPage();
         }
       }
+
     }
 
     async function loadAdminPanel() {
