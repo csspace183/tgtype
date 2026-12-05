@@ -1442,16 +1442,99 @@
       justify-content: center;
       user-select: none;
     }
-    .settings-profile-login {
+        .settings-profile-login {
       font-size: 16px;
       font-weight: 700;
       color: var(--text);
       margin-top: 2px;
     }
+    .nick-emoji-picker-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .nick-emoji-trigger {
+      min-width: 22px;
+      height: 22px;
+      padding: 0 5px;
+      border-radius: 999px;
+      border: 1px dashed var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.15s ease, color 0.15s ease, transform 0.14s ease, background-color 0.15s ease;
+    }
+    .nick-emoji-trigger:hover {
+      border-color: var(--text);
+      color: var(--text);
+      transform: scale(1.08);
+    }
+    .nick-emoji-trigger.has-emoji {
+      border-style: solid;
+      border-color: var(--border);
+      background: var(--bg);
+      font-size: 14px;
+      padding: 0 4px;
+    }
+    .nick-emoji-popover {
+      display: none;
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 95;
+      width: 238px;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--popover-bg);
+      box-shadow: 0 10px 28px var(--shadow);
+      text-align: left;
+    }
+    .nick-emoji-popover.open {
+      display: block;
+    }
+    .nick-emoji-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+    }
+    .nick-emoji-opt {
+      background: none;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      font-size: 17px;
+      line-height: 1.25;
+      padding: 4px 0;
+      cursor: pointer;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+    .nick-emoji-opt:hover {
+      background: var(--hover-bg);
+    }
+    .nick-emoji-opt.is-selected {
+      background: var(--hover-bg);
+      border-color: var(--text);
+    }
+    .nick-emoji-custom-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-light);
+    }
     .settings-profile-reg {
       font-size: 12px;
       color: var(--muted);
     }
+
         .social-profile-card {
       border: 1px solid var(--border);
       border-radius: 16px;
@@ -13345,8 +13428,24 @@
           <div class="settings-avatar-circle" aria-hidden="true">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           </div>
-                    <div class="social-profile-name-row" style="margin-top:2px;">
-            <span class="settings-profile-login" id="settingsHeroLoginSpan" style="margin-top:0; ${settingsLoginColor}">${escapeHtml(login + currentNickEmoji)}</span>
+                              <div class="social-profile-name-row" style="margin-top:2px; gap:6px;">
+            <span class="settings-profile-login" id="settingsHeroLoginSpan" style="margin-top:0; ${settingsLoginColor}">${escapeHtml(login)}</span>
+            ${canUseNickEmoji ? `
+            <div class="nick-emoji-picker-wrap" id="nickEmojiPickerWrap">
+              <button type="button" id="nickEmojiTriggerBtn" class="nick-emoji-trigger${currentNickEmoji ? ' has-emoji' : ''}" title="${currentNickEmoji ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${currentNickEmoji ? escapeHtml(currentNickEmoji) : '+'}</button>
+              <div class="nick-emoji-popover" id="nickEmojiPopover">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+                  <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи после ника</span>
+                  <button type="button" id="clearNickEmojiBtn" class="panel-online-btn" style="padding:2px 8px; font-size:11px; color:#d9534f; border-color:rgba(217,83,79,0.45); display:${currentNickEmoji ? 'inline-block' : 'none'};">Убрать</button>
+                </div>
+                <div class="nick-emoji-grid" id="nickEmojiGrid"></div>
+                <div class="nick-emoji-custom-row">
+                  <input type="text" id="settingsNickEmojiInput" value="${escapeHtml(currentNickEmoji)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
+                  <button type="button" id="saveNickEmojiBtn" class="panel-online-btn" style="padding:5px 10px;">ОК</button>
+                </div>
+              </div>
+            </div>
+            ` : ''}
             ${settingsRoleBadge}
           </div>
 
@@ -13392,24 +13491,10 @@
                 <span class="tg-switch-slider"></span>
               </label>
             </li>
-                       <li class="panel-toggle-item" style="flex-wrap:wrap; gap:10px;">
-              <div style="min-width:190px; flex:1;">
-                <div class="panel-toggle-title">Эмодзи-статус после ника</div>
-                <div class="panel-toggle-desc">Любой 1 смайлик рядом с вашим логином (например: ${escapeHtml(login)}☀️)</div>
-              </div>
-              ${canUseNickEmoji ? `
-              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                <input type="text" id="settingsNickEmojiInput" value="${escapeHtml(currentNickEmoji)}" placeholder="☀️" maxlength="12" style="width:48px; padding:5px 6px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:16px; text-align:center; outline:none;">
-                <button type="button" id="saveNickEmojiBtn" class="panel-online-btn">ОК</button>
-                <button type="button" id="clearNickEmojiBtn" class="panel-online-btn" title="Убрать смайлик">Сброс</button>
-              </div>
-              ` : `
-              <a href="/premium" class="panel-online-btn" style="padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff; text-decoration:none; flex-shrink:0;">Доступно с Премиум</a>
-              `}
-            </li>
-            <li class="panel-toggle-item">
+                               <li class="panel-toggle-item">
               <div>
                 <div class="panel-toggle-title">Публичный вид профиля</div>
+
                 <div class="panel-toggle-desc">Открывает вашу страницу так, как её видят другие пользователи сайта</div>
               </div>
               <a href="/user/${encodeURIComponent(login.toLowerCase())}?view=guest" target="_blank" class="panel-online-btn" style="padding:6px 12px; font-size:12px; text-decoration:none; flex-shrink:0;">Посмотреть</a>
@@ -13501,28 +13586,49 @@
           }
         }
       };
-      // 0. Эмодзи-статус после ника (Админ / Премиум)
+           // 0. Эмодзи-статус после ника (Админ / Премиум)
+      const nickPickerWrap = wrap.querySelector('#nickEmojiPickerWrap');
+      const nickTriggerBtn = wrap.querySelector('#nickEmojiTriggerBtn');
+      const nickPopover = wrap.querySelector('#nickEmojiPopover');
+      const nickGrid = wrap.querySelector('#nickEmojiGrid');
       const nickEmojiInput = wrap.querySelector('#settingsNickEmojiInput');
       const saveNickEmojiBtn = wrap.querySelector('#saveNickEmojiBtn');
       const clearNickEmojiBtn = wrap.querySelector('#clearNickEmojiBtn');
-      const heroLoginSpan = wrap.querySelector('#settingsHeroLoginSpan');
+      const PRESET_NICK_EMOJIS = ['☀️','🔥','⚡','👑','💎','⭐','❤️','✨','🚀','🎯','🎵','🍀','🦊','🐺','🐱','👾','🛡️','💯'];
+      let activeSavedEmoji = currentNickEmoji;
+
+      const syncNickEmojiPickerUI = (emojiVal) => {
+        activeSavedEmoji = emojiVal;
+        if (nickTriggerBtn) {
+          nickTriggerBtn.textContent = emojiVal || '+';
+          nickTriggerBtn.classList.toggle('has-emoji', Boolean(emojiVal));
+          nickTriggerBtn.title = emojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника';
+        }
+        if (clearNickEmojiBtn) {
+          clearNickEmojiBtn.style.display = emojiVal ? 'inline-block' : 'none';
+        }
+        if (nickEmojiInput) nickEmojiInput.value = emojiVal;
+        if (authProfileBtn) authProfileBtn.textContent = login + emojiVal;
+        nickGrid?.querySelectorAll('.nick-emoji-opt').forEach(btn => {
+          btn.classList.toggle('is-selected', Boolean(emojiVal) && btn.dataset.emoji === emojiVal);
+        });
+      };
 
       const applyNickEmojiSave = async (rawVal) => {
-        if (!canUseNickEmoji || !nickEmojiInput) return;
+        if (!canUseNickEmoji) return;
         const cleanEmoji = extractSingleEmoji(rawVal);
         if (String(rawVal || '').trim() && !cleanEmoji) {
           showToast('Вставьте любой 1 смайлик (эмодзи)', true);
-          nickEmojiInput.focus();
+          nickEmojiInput?.focus();
           return;
         }
-        saveNickEmojiBtn.disabled = true;
-        clearNickEmojiBtn.disabled = true;
+        if (saveNickEmojiBtn) saveNickEmojiBtn.disabled = true;
+        if (clearNickEmojiBtn) clearNickEmojiBtn.disabled = true;
         try {
           await updateAllUserDocsForLogin({ nickEmoji: cleanEmoji });
           localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEmoji);
-          nickEmojiInput.value = cleanEmoji;
-          if (heroLoginSpan) heroLoginSpan.textContent = login + cleanEmoji;
-          if (authProfileBtn) authProfileBtn.textContent = login + cleanEmoji;
+          syncNickEmojiPickerUI(cleanEmoji);
+          nickPopover?.classList.remove('open');
           writeSiteLog(cleanEmoji
             ? `${login}: Установил эмодзи-статус после ника (${cleanEmoji})`
             : `${login}: Сбросил эмодзи-статус после ника`);
@@ -13530,29 +13636,53 @@
         } catch (err) {
           alert('Ошибка сохранения эмодзи: ' + err.message);
         } finally {
-          saveNickEmojiBtn.disabled = false;
-          clearNickEmojiBtn.disabled = false;
+          if (saveNickEmojiBtn) saveNickEmojiBtn.disabled = false;
+          if (clearNickEmojiBtn) clearNickEmojiBtn.disabled = false;
         }
       };
 
-      if (nickEmojiInput && saveNickEmojiBtn && clearNickEmojiBtn) {
-        nickEmojiInput.addEventListener('input', () => {
+      if (nickPickerWrap && nickTriggerBtn && nickPopover && nickGrid) {
+        PRESET_NICK_EMOJIS.forEach(em => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'nick-emoji-opt' + (activeSavedEmoji === em ? ' is-selected' : '');
+          btn.dataset.emoji = em;
+          btn.textContent = em;
+          btn.addEventListener('click', () => {
+            if (activeSavedEmoji === em) {
+              nickPopover.classList.remove('open');
+              return;
+            }
+            applyNickEmojiSave(em);
+          });
+          nickGrid.appendChild(btn);
+        });
+
+        nickTriggerBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          nickPopover.classList.toggle('open');
+        });
+        nickPopover.addEventListener('click', e => e.stopPropagation());
+        document.addEventListener('click', () => nickPopover.classList.remove('open'));
+
+        nickEmojiInput?.addEventListener('input', () => {
           const val = nickEmojiInput.value;
           if (val.trim()) {
             const firstEmoji = extractSingleEmoji(val);
             if (firstEmoji) nickEmojiInput.value = firstEmoji;
           }
         });
-        saveNickEmojiBtn.addEventListener('click', () => applyNickEmojiSave(nickEmojiInput.value));
-        clearNickEmojiBtn.addEventListener('click', () => applyNickEmojiSave(''));
-        nickEmojiInput.addEventListener('keydown', e => {
+        saveNickEmojiBtn?.addEventListener('click', () => applyNickEmojiSave(nickEmojiInput.value));
+        clearNickEmojiBtn?.addEventListener('click', () => applyNickEmojiSave(''));
+        nickEmojiInput?.addEventListener('keydown', e => {
           if (e.key === 'Enter') {
             e.preventDefault();
             applyNickEmojiSave(nickEmojiInput.value);
+          } else if (e.key === 'Escape') {
+            nickPopover.classList.remove('open');
           }
         });
       }
-
       // 1. Переключатель личных сообщений
       const allowDmToggle = wrap.querySelector('#settingsAllowDmToggle');
 
