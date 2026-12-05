@@ -13959,9 +13959,24 @@
           }
         } catch (e) {}
       }
+          let fallbackEmojiFromLogin = userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || localStorage.getItem('tgtype_nick_emoji_login_' + login.toLowerCase()) || '';
+      if (!fallbackEmojiFromLogin && login && db) {
+        try {
+          const byLoginSnap = await db.collection('users').where('login', '==', login.toLowerCase()).get();
+          byLoginSnap.forEach(d => {
+            const em = extractSingleEmoji(d.data()?.nickEmoji || '');
+            if (em && !fallbackEmojiFromLogin) fallbackEmojiFromLogin = em;
+          });
+          if (fallbackEmojiFromLogin && login.toLowerCase() === ADMIN_LOGIN && !globalAdminEmoji) {
+            globalAdminEmoji = fallbackEmojiFromLogin;
+            localStorage.setItem('tgtype_admin_emoji', fallbackEmojiFromLogin);
+            db.collection('settings').doc('global').set({ adminEmoji: fallbackEmojiFromLogin }, { merge: true }).catch(() => {});
+          }
+        } catch (e) {}
+      }
       const currentNickEmoji = getUserNickEmoji(
         login,
-        userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '',
+        fallbackEmojiFromLogin,
         Boolean(userDocData.nickEmojiHidden)
       );
 
