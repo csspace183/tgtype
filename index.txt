@@ -12905,9 +12905,10 @@
                const isLordmanViewer = !isGuestPreview && Boolean(currentUser && isAdmin(currentUser));
 
         if (isSelf || isViewerSameLogin) isOnlineNow = true;
-        // Определение роли: Админ / Премиум / Пользователь
-        const premUntil = Number(uData.premiumUntil || 0);
+               // Определение роли: Админ / Премиум / Пользователь
+        const premUntil = getUserPremiumUntil(displayLoginLow, Number(uData.premiumUntil || 0));
         const isTargetAdmin = displayLoginLow === ADMIN_LOGIN;
+
         const isTargetPremium = !isTargetAdmin && premUntil > Date.now();
         const profileLoginColorStyle = isTargetAdmin ? ' style="color:#ff3b30;"' : (isTargetPremium ? ' style="color:#58a6ff;"' : '');
         let roleHtml = '<span class="user-role-tag is-user">Пользователь</span>';
@@ -15329,10 +15330,11 @@
           peerRoleCache.set(uid, { ...(cached || {}), loading: true });
           db.collection('users').doc(uid).get().then(snap => {
             const uData = snap.exists ? (snap.data() || {}) : {};
-            const uLow = String(uData.login || low).trim().toLowerCase();
-                       const isAdm = uLow === ADMIN_LOGIN;
-            const isPrm = !isAdm && Number(uData.premiumUntil || 0) > Date.now();
+                        const uLow = String(uData.login || low).trim().toLowerCase();
+            const isAdm = uLow === ADMIN_LOGIN;
+            const isPrm = !isAdm && isLoginPremiumNow(uLow, Number(uData.premiumUntil || 0));
             const rawSmsEm = extractSingleEmoji(uData.nickEmoji || '');
+
             peerRoleCache.set(uid, {
               isAdmin: isAdm,
               isPrem: isPrm,
@@ -17633,12 +17635,20 @@
         });
       }
       if (togglePremListBtn) togglePremListBtn.addEventListener('click', togglePremListState);
+      const syncArticlesOwnerEmojiBg = (loginLow, emojiStr) => {
+        liveState.articleDocs.forEach(a => {
+          const ownerL = String(Array.isArray(a.ownerLogin) ? a.ownerLogin[0] : (a.ownerLogin || '')).toLowerCase();
+          if (ownerL === loginLow && a.id) {
+            db.collection('articles').doc(a.id).update({ ownerEmoji: emojiStr }).catch(() => {});
+          }
+        });
+      };
 
-      const handlePremSearch = async () => {
+      const handlePremSearch = () => {
         const targetLogin = cleanLogin(premSearchLoginInput.value);
         foundPremUser = null;
         premResultBox.style.display = 'none';
-                if (!targetLogin) {
+        if (!targetLogin) {
           premStatusMsg.style.display = 'block';
           premStatusMsg.style.color = '#d9534f';
           premStatusMsg.textContent = 'Введите логин пользователя.';
@@ -17650,198 +17660,134 @@
           premStatusMsg.textContent = 'У главного администратора роль Админ.';
           return;
         }
-        premSearchBtn.disabled = true;
-        premStatusMsg.style.display = 'block';
-        premStatusMsg.style.color = 'var(--muted)';
-        premStatusMsg.textContent = 'Поиск пользователя...';
-        try {
-                    const uSnap = await db.collection('users').where('login', '==', targetLogin).get();
-          if (uSnap.empty) {
-            premStatusMsg.style.color = '#d9534f';
-            premStatusMsg.textContent = `Пользователь «${targetLogin}» не найден.`;
-            return;
-          }
-                   const sortedDocs = [...uSnap.docs].sort((a, b) => {
-            const aOwn = (a.data()?.uid && a.id === a.data().uid) ? 1 : 0;
-            const bOwn = (b.data()?.uid && b.id === b.data().uid) ? 1 : 0;
-            if (aOwn !== bOwn) return bOwn - aOwn;
-            return (Number(b.data()?.lastLoginAt) || 0) - (Number(a.data()?.lastLoginAt) || 0);
-          });
-          const doc = sortedDocs[0];
-          const data = doc.data() || {};
-          const uid = doc.id;
-          const loginName = data.login || targetLogin;
-          let premUntil = 0;
-          sortedDocs.forEach(d => { premUntil = Math.max(premUntil, Number(d.data()?.premiumUntil || 0)); });
-          if (sortedDocs.length > 1) {
-            sortedDocs.slice(1).forEach(dupDoc => {
-              if (dupDoc.id && dupDoc.id !== uid) {
-                db.collection('users').doc(dupDoc.id).delete().catch(() => {});
-              }
-            });
-          }
 
-          const isPremActive = premUntil > Date.now();
+        const matchedDocs = liveState.userDocs.filter(u => u && String(u.login || '').trim().toLowerCase() === targetLogin);
+        const primaryDoc = matchedDocs[0] || null;
+        const uid = primaryDoc?.uid || '';
+        const loginName = primaryDoc?.login || targetLogin;
+        const premUntil = getUserPremiumUntil(targetLogin, Number(primaryDoc?.premiumUntil || 0));
 
-          foundPremUser = { uid, login: loginName, premiumUntil: premUntil };
-          premFoundLoginLabel.innerHTML = `<a href="/user/${encodeURIComponent(loginName.toLowerCase())}" target="_blank" style="color:var(--link); text-decoration:underline;">${escapeHtml(loginName)}</a>`;
-          premFoundStatusLabel.innerHTML = isPremActive
-            ? `Роль: <span style="color:#58a6ff; font-weight:700;">Премиум</span> (до ${formatRuDate(premUntil)})`
-            : 'Роль: <span>Пользователь</span>';
-
-          premRevokeBtn.style.display = isPremActive ? 'inline-block' : 'none';
-          premResultBox.style.display = 'block';
-          premStatusMsg.textContent = '';
-          premStatusMsg.style.display = 'none';
-        } catch (err) {
+        if (!primaryDoc && premUntil <= 0) {
+          premStatusMsg.style.display = 'block';
           premStatusMsg.style.color = '#d9534f';
-          premStatusMsg.textContent = 'Ошибка поиска: ' + err.message;
-        } finally {
-          premSearchBtn.disabled = false;
+          premStatusMsg.textContent = `Пользователь «${targetLogin}» не найден.`;
+          return;
         }
+
+        const isPremActive = premUntil > Date.now();
+        foundPremUser = { uid, login: loginName, premiumUntil: premUntil };
+        premFoundLoginLabel.innerHTML = `<a href="/user/${encodeURIComponent(loginName.toLowerCase())}" target="_blank" style="color:var(--link); text-decoration:underline;">${escapeHtml(loginName)}</a>`;
+        premFoundStatusLabel.innerHTML = isPremActive
+          ? `Роль: <span style="color:#58a6ff; font-weight:700;">Премиум</span> (до ${formatRuDate(premUntil)})`
+          : 'Роль: <span>Пользователь</span>';
+
+        premRevokeBtn.style.display = isPremActive ? 'inline-block' : 'none';
+        premResultBox.style.display = 'block';
+        premStatusMsg.textContent = '';
+        premStatusMsg.style.display = 'none';
       };
 
       const handlePremGrant = async () => {
         if (!foundPremUser) return;
         const days = parseInt(premDaysInput.value, 10);
         if (isNaN(days) || days < 1 || days > 3650) {
+          premStatusMsg.style.display = 'block';
           premStatusMsg.style.color = '#d9534f';
           premStatusMsg.textContent = 'Укажите количество дней (от 1 до 3650).';
           premDaysInput.focus();
           return;
         }
-        premGrantBtn.disabled = true;
+
+        const targetLoginLow = foundPremUser.login.toLowerCase();
+        const curUntil = getUserPremiumUntil(targetLoginLow, Number(foundPremUser.premiumUntil || 0));
+        const baseTime = Math.max(Date.now(), curUntil);
+        const nextUntil = baseTime + days * 86400000;
+        const matchedDocs = liveState.userDocs.filter(u => u && String(u.login || '').trim().toLowerCase() === targetLoginLow);
+        let existingEmoji = '';
+        matchedDocs.forEach(d => {
+          if (!existingEmoji && d.nickEmoji) existingEmoji = extractSingleEmoji(d.nickEmoji);
+        });
+        const defaultPremEmoji = existingEmoji || '⭐';
+
+        // Мгновенно обновляем состояние и экран (0 мс)
+        globalPremiumUsers[targetLoginLow] = { until: nextUntil, uid: foundPremUser.uid || '' };
+        localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+        foundPremUser.premiumUntil = nextUntil;
+        premFoundStatusLabel.innerHTML = `Роль: <span style="color:#58a6ff; font-weight:700;">Премиум</span> (до ${formatRuDate(nextUntil)})`;
+        premRevokeBtn.style.display = 'inline-block';
+        premStatusMsg.style.display = 'block';
+        premStatusMsg.style.color = '#28a745';
+        premStatusMsg.textContent = `Премиум выдан пользователю ${foundPremUser.login} на ${days} дн. (до ${formatRuDate(nextUntil)}).`;
+        showToast(`Премиум выдан: ${foundPremUser.login}`);
+        renderLivePanel();
+
         try {
-                  const baseTime = Math.max(Date.now(), Number(foundPremUser.premiumUntil || 0));
-          const nextUntil = baseTime + days * 86400000;
-          const targetLoginLow = foundPremUser.login.toLowerCase();
-          const allSameLoginDocs = await db.collection('users').where('login', '==', targetLoginLow).get();
-          let existingEmoji = '';
-          allSameLoginDocs.forEach(d => {
-            if (!existingEmoji && d.data()?.nickEmoji) existingEmoji = extractSingleEmoji(d.data().nickEmoji);
-          });
-                                      const defaultPremEmoji = existingEmoji || '⭐';
-          const grantPatch = { premiumUntil: nextUntil, nickEmoji: defaultPremEmoji, nickEmojiHidden: false };
-          const writeTasks = [
-            db.collection('users').doc(foundPremUser.uid).set({ uid: foundPremUser.uid, login: targetLoginLow, ...grantPatch }, { merge: true })
-          ];
-          if (allSameLoginDocs && !allSameLoginDocs.empty) {
-            allSameLoginDocs.docs.forEach(d => {
-              if (d.id !== foundPremUser.uid) {
-                writeTasks.push(d.ref.set(grantPatch, { merge: true }).catch(() => {}));
-              }
-            });
-          }
-          await Promise.all(writeTasks);
-          db.collection('articles_meta').where('ownerLogin', '==', targetLoginLow).get().then(metaSnap => {
-            if (metaSnap && !metaSnap.empty) {
-              metaSnap.docs.forEach(d => {
-                db.collection('articles').doc(d.id).update({ ownerEmoji: defaultPremEmoji }).catch(() => {});
-              });
+          await db.collection('settings').doc('global').set({
+            premiumUsers: {
+              [targetLoginLow]: { until: nextUntil, uid: foundPremUser.uid || '' }
             }
-          }).catch(() => {});
+          }, { merge: true });
 
-          const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', targetLoginLow).get().catch(() => null);
-          if (userArtsSnap && !userArtsSnap.empty) {
-            await Promise.all(userArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: defaultPremEmoji }).catch(() => {})));
-          }
-
-          foundPremUser.premiumUntil = nextUntil;
-          premFoundStatusLabel.innerHTML = `Роль: <span style="color:#58a6ff; font-weight:700;">Премиум</span> (до ${formatRuDate(nextUntil)})`;
-          premRevokeBtn.style.display = 'inline-block';
-          premStatusMsg.style.color = '#28a745';
-          premStatusMsg.textContent = `Премиум выдан пользователю ${foundPremUser.login} на ${days} дн. (до ${formatRuDate(nextUntil)}).`;
+          matchedDocs.forEach(d => {
+            if (d.uid) {
+              db.collection('users').doc(d.uid).set({
+                premiumUntil: nextUntil,
+                nickEmoji: defaultPremEmoji,
+                nickEmojiHidden: false
+              }, { merge: true }).catch(() => {});
+            }
+          });
+          syncArticlesOwnerEmojiBg(targetLoginLow, defaultPremEmoji);
           const adminActor = getLoginName(currentUser);
           writeSiteLog(adminActor
             ? `${adminActor}: Выдан Премиум пользователю ${foundPremUser.login} на ${days} дн.`
             : `Выдан Премиум пользователю ${foundPremUser.login} на ${days} дн.`);
-          showToast(`Премиум выдан: ${foundPremUser.login}`);
         } catch (err) {
           premStatusMsg.style.color = '#d9534f';
           premStatusMsg.textContent = 'Ошибка выдачи премиума: ' + err.message;
-        } finally {
-          premGrantBtn.disabled = false;
         }
       };
 
       const handlePremRevoke = async () => {
         if (!foundPremUser) return;
-        premRevokeBtn.disabled = true;
-                try {
-          const revokeLoginLow = foundPremUser.login.toLowerCase();
-          const allSameLoginDocs = await db.collection('users').where('login', '==', revokeLoginLow).get().catch(() => null);
-                                        const revokePatch = { premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false };
-          const revokeTasks = [
-            db.collection('users').doc(foundPremUser.uid).set(revokePatch, { merge: true })
-          ];
-          if (allSameLoginDocs && !allSameLoginDocs.empty) {
-            allSameLoginDocs.docs.forEach(d => {
-              if (d.id !== foundPremUser.uid) {
-                revokeTasks.push(d.ref.set(revokePatch, { merge: true }).catch(() => {}));
-              }
-            });
-          }
-          await Promise.all(revokeTasks);
-          db.collection('articles_meta').where('ownerLogin', '==', revokeLoginLow).get().then(metaSnap => {
-            if (metaSnap && !metaSnap.empty) {
-              metaSnap.docs.forEach(d => {
-                db.collection('articles').doc(d.id).update({ ownerEmoji: '' }).catch(() => {});
-              });
+        const revokeLoginLow = foundPremUser.login.toLowerCase();
+        const matchedDocs = liveState.userDocs.filter(u => u && String(u.login || '').trim().toLowerCase() === revokeLoginLow);
+
+        // Мгновенно обновляем состояние и экран (0 мс)
+        delete globalPremiumUsers[revokeLoginLow];
+        localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+        foundPremUser.premiumUntil = 0;
+        premFoundStatusLabel.innerHTML = 'Роль: <span>Пользователь</span>';
+        premRevokeBtn.style.display = 'none';
+        premStatusMsg.style.display = 'block';
+        premStatusMsg.style.color = '#d9534f';
+        premStatusMsg.textContent = `Премиум снят с пользователя ${foundPremUser.login}.`;
+        showToast(`Премиум забран у ${foundPremUser.login}`, true);
+        renderLivePanel();
+
+        try {
+          await db.collection('settings').doc('global').update({
+            [`premiumUsers.${revokeLoginLow}`]: firebase.firestore.FieldValue.delete()
+          });
+          matchedDocs.forEach(d => {
+            if (d.uid) {
+              db.collection('users').doc(d.uid).set({
+                premiumUntil: 0,
+                nickEmoji: '',
+                nickEmojiHidden: false
+              }, { merge: true }).catch(() => {});
             }
-          }).catch(() => {});
-
-          foundPremUser.premiumUntil = 0;
-
-          premFoundStatusLabel.innerHTML = 'Роль: <span>Пользователь</span>';
-          premRevokeBtn.style.display = 'none';
-          premStatusMsg.style.color = '#d9534f';
-          premStatusMsg.textContent = `Премиум снят с пользователя ${foundPremUser.login}.`;
+          });
+          syncArticlesOwnerEmojiBg(revokeLoginLow, '');
           const adminActor = getLoginName(currentUser);
           writeSiteLog(adminActor
             ? `${adminActor}: Забран Премиум у пользователя ${foundPremUser.login}`
             : `Забран Премиум у пользователя ${foundPremUser.login}`);
-          showToast(`Премиум забран у ${foundPremUser.login}`, true);
         } catch (err) {
           premStatusMsg.style.color = '#d9534f';
           premStatusMsg.textContent = 'Ошибка снятия премиума: ' + err.message;
-        } finally {
-          premRevokeBtn.disabled = false;
         }
       };
-      const handlePremPriceSave = async () => {
-        const rawVal = parseInt(premPriceInput.value, 10);
-        const validPrice = (!isNaN(rawVal) && rawVal >= 1) ? Math.min(100000, rawVal) : 199;
-        premPriceInput.value = String(validPrice);
-        savePremPriceBtn.disabled = true;
-        try {
-          await db.collection('settings').doc('global').set({
-            premiumPriceRub: validPrice
-          }, { merge: true });
-          localStorage.setItem('tgtype_prem_price', String(validPrice));
-          const adminActor = getLoginName(currentUser);
-          writeSiteLog(adminActor
-            ? `${adminActor}: Изменена цена Премиума (${validPrice} ₽/мес.)`
-            : `Изменена цена Премиума (${validPrice} ₽/мес.)`);
-          showToast(`Цена Премиума: ${validPrice} ₽/мес.`);
-        } catch (err) {
-          alert('Ошибка сохранения цены: ' + err.message);
-        } finally {
-          savePremPriceBtn.disabled = false;
-        }
-      };
-      if (savePremPriceBtn) savePremPriceBtn.addEventListener('click', handlePremPriceSave);
-      if (premPriceInput) {
-        premPriceInput.addEventListener('keydown', e => {
-          if (e.key === 'Enter') { e.preventDefault(); handlePremPriceSave(); }
-        });
-      }
-
-      premSearchBtn.addEventListener('click', handlePremSearch);
-      premSearchLoginInput.addEventListener('keydown', e => {
-        if (e.key === 'Enter') { e.preventDefault(); handlePremSearch(); }
-      });
-      premGrantBtn.addEventListener('click', handlePremGrant);
-      premRevokeBtn.addEventListener('click', handlePremRevoke);
 
       const transferSlugInput = wrap.querySelector('#transferSlugInput');
 
@@ -19560,18 +19506,48 @@
         statRegMonthVal.textContent = String(regMonth);
                statRegAllVal.textContent = String(regAll);
         usersDirTitle.textContent = `Все пользователи (${regAll})`;
+        // Список активных премиум-пользователей из единой карты globalPremiumUsers
+        const premMap = (liveState.cfg.premiumUsers && typeof liveState.cfg.premiumUsers === 'object')
+          ? liveState.cfg.premiumUsers
+          : globalPremiumUsers;
+        const premEntriesMap = new Map();
 
-        // Список активных премиум-пользователей
-        const activePremUsers = liveState.userDocs
-          .filter(u => u && String(u.login || '').toLowerCase() !== ADMIN_LOGIN && Number(u.premiumUntil || 0) > now)
-          .sort((a, b) => (Number(b.premiumUntil) || 0) - (Number(a.premiumUntil) || 0));
-                if (premPriceInput && document.activeElement !== premPriceInput && !savePremPriceBtn?.disabled) {
+        Object.entries(premMap || {}).forEach(([rawKey, val]) => {
+          const lk = String(rawKey || '').trim().toLowerCase();
+          if (!lk || lk === ADMIN_LOGIN) return;
+          const untilTs = Number(typeof val === 'object' ? (val?.until || 0) : (val || 0));
+          if (untilTs <= now) return;
+          const uDoc = liveState.userDocs.find(u => String(u.login || '').trim().toLowerCase() === lk);
+          premEntriesMap.set(lk, {
+            login: uDoc?.login || lk,
+            uid: uDoc?.uid || (typeof val === 'object' ? (val?.uid || '') : ''),
+            premiumUntil: untilTs
+          });
+        });
+
+        liveState.userDocs.forEach(u => {
+          if (!u) return;
+          const lk = String(u.login || '').trim().toLowerCase();
+          const uUntil = Number(u.premiumUntil || 0);
+          if (!lk || lk === ADMIN_LOGIN || uUntil <= now) return;
+          if (!premEntriesMap.has(lk) || uUntil > premEntriesMap.get(lk).premiumUntil) {
+            premEntriesMap.set(lk, { login: u.login || lk, uid: u.uid || '', premiumUntil: uUntil });
+            db.collection('settings').doc('global').set({
+              premiumUsers: { [lk]: { until: uUntil, uid: u.uid || '' } }
+            }, { merge: true }).catch(() => {});
+          }
+        });
+
+        const activePremUsers = Array.from(premEntriesMap.values())
+          .sort((a, b) => b.premiumUntil - a.premiumUntil);
+
+        if (premPriceInput && document.activeElement !== premPriceInput && !savePremPriceBtn?.disabled) {
           const cfgPrice = Number(liveState.cfg.premiumPriceRub);
           const resolvedPrice = (!isNaN(cfgPrice) && cfgPrice >= 1) ? Math.round(cfgPrice) : 199;
           premPriceInput.value = String(resolvedPrice);
           localStorage.setItem('tgtype_prem_price', String(resolvedPrice));
         }
-                if (togglePremGiftBanner && !togglePremGiftBanner.disabled) {
+        if (togglePremGiftBanner && !togglePremGiftBanner.disabled) {
           togglePremGiftBanner.checked = Boolean(liveState.cfg.premiumGiftBannerEnabled);
         }
         if (premListTitle) premListTitle.textContent = `Премиум-пользователи (${activePremUsers.length})`;
@@ -19581,75 +19557,70 @@
             premListBody.innerHTML = '<tr><td colspan="4" style="color:var(--muted); padding:10px 7px;">Нет активных премиум-пользователей.</td></tr>';
           } else {
             activePremUsers.forEach(pu => {
-                            const pLogin = pu.login || '—';
+              const pLogin = pu.login || '—';
+              const pLoginLow = pLogin.toLowerCase();
               const pUid = pu.uid || '';
               const untilTs = Number(pu.premiumUntil || 0);
               const timeLeftStr = formatPremiumTimeLeft(untilTs);
-                            const tr = document.createElement('tr');
+              const tr = document.createElement('tr');
               tr.innerHTML = `
-                               <td><a href="/user/${encodeURIComponent(pLogin.toLowerCase())}" target="_blank" style="color:#58a6ff; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a></td>
+                <td><a href="/user/${encodeURIComponent(pLoginLow)}" target="_blank" style="color:#58a6ff; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a></td>
                 <td>${formatRuDate(untilTs)}</td>
                 <td>${timeLeftStr}</td>
-
-                                <td style="width:1%; white-space:nowrap;">
+                <td style="width:1%; white-space:nowrap;">
                   <div style="display:inline-flex; align-items:center; gap:6px;">
                     <button type="button" class="panel-online-btn extend-prem-row-btn" style="border-color:#58a6ff; color:#58a6ff;">Продлить</button>
                     <button type="button" class="online-ban-btn revoke-prem-row-btn">Забрать</button>
                   </div>
                 </td>
-
               `;
-                            tr.querySelector('.extend-prem-row-btn').addEventListener('click', async e => {
+              tr.querySelector('.extend-prem-row-btn').addEventListener('click', async () => {
                 const addDays = await openExtendPremModal(pLogin);
                 if (!addDays) return;
-                const btn = e.target;
-                btn.disabled = true;
-                                try {
-                  const baseTs = Math.max(Date.now(), untilTs);
-                  const newUntil = baseTs + addDays * 86400000;
-                  const pLoginLow = pLogin.toLowerCase();
-                  const sameDocs = await db.collection('users').where('login', '==', pLoginLow).get().catch(() => null);
-                                                     await db.collection('users').doc(pUid).set({ premiumUntil: newUntil }, { merge: true });
-                  if (sameDocs && !sameDocs.empty) {
-                    await Promise.all(sameDocs.docs.map(d => d.id !== pUid ? d.ref.set({ premiumUntil: newUntil }, { merge: true }).catch(() => {}) : Promise.resolve()));
+                const baseTs = Math.max(Date.now(), getUserPremiumUntil(pLoginLow, untilTs));
+                const newUntil = baseTs + addDays * 86400000;
+
+                globalPremiumUsers[pLoginLow] = { until: newUntil, uid: pUid };
+                localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+                showToast(`Премиум продлён (+${addDays} дн.)`);
+                renderLivePanel();
+
+                try {
+                  await db.collection('settings').doc('global').set({
+                    premiumUsers: { [pLoginLow]: { until: newUntil, uid: pUid } }
+                  }, { merge: true });
+                  if (pUid) {
+                    db.collection('users').doc(pUid).set({ premiumUntil: newUntil }, { merge: true }).catch(() => {});
                   }
-
                   const adminActor = getLoginName(currentUser);
-
                   writeSiteLog(adminActor
                     ? `${adminActor}: Продлён Премиум пользователю ${pLogin} на ${addDays} дн.`
                     : `Продлён Премиум пользователю ${pLogin} на ${addDays} дн.`);
-                  showToast(`Премиум продлён (+${addDays} дн.)`);
                 } catch (err) {
-                  btn.disabled = false;
                   alert('Ошибка: ' + err.message);
                 }
               });
-                            tr.querySelector('.revoke-prem-row-btn').addEventListener('click', async e => {
+              tr.querySelector('.revoke-prem-row-btn').addEventListener('click', async () => {
+                delete globalPremiumUsers[pLoginLow];
+                localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+                showToast(`Премиум забран у ${pLogin}`, true);
+                renderLivePanel();
 
-                const btn = e.target;
-                btn.disabled = true;
                 try {
-                  const pLoginLow = pLogin.toLowerCase();
-                  const sameDocs = await db.collection('users').where('login', '==', pLoginLow).get().catch(() => null);
-                                                     const revokePatch = { premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false };
-                  await db.collection('users').doc(pUid).set(revokePatch, { merge: true });
-                  if (sameDocs && !sameDocs.empty) {
-                    await Promise.all(sameDocs.docs.map(d => d.id !== pUid ? d.ref.set(revokePatch, { merge: true }).catch(() => {}) : Promise.resolve()));
-                  }
-
-                  const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', pLoginLow).get().catch(() => null);
-                  if (userArtsSnap && !userArtsSnap.empty) {
-                    await Promise.all(userArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: '' }).catch(() => {})));
-                  }
+                  await db.collection('settings').doc('global').update({
+                    [`premiumUsers.${pLoginLow}`]: firebase.firestore.FieldValue.delete()
+                  });
+                  liveState.userDocs.forEach(d => {
+                    if (d.uid && String(d.login || '').toLowerCase() === pLoginLow) {
+                      db.collection('users').doc(d.uid).set({ premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false }, { merge: true }).catch(() => {});
+                    }
+                  });
+                  syncArticlesOwnerEmojiBg(pLoginLow, '');
                   const adminActor = getLoginName(currentUser);
-
                   writeSiteLog(adminActor
                     ? `${adminActor}: Забран Премиум у пользователя ${pLogin}`
                     : `Забран Премиум у пользователя ${pLogin}`);
-                  showToast(`Премиум забран у ${pLogin}`, true);
                 } catch (err) {
-                  btn.disabled = false;
                   alert('Ошибка: ' + err.message);
                 }
               });
@@ -19657,6 +19628,7 @@
             });
           }
         }
+
                 // 3. Онлайн сейчас и уникальные за сегодня (дедупликация по логину для авторизованных и по IP/ID для гостей)
         const onlineUsersList = [];
         const uniqueVisitorsSet = new Set();
