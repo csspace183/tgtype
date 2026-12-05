@@ -11400,7 +11400,7 @@
                 let unreadCount = 0;
                 const currentIds = new Set();
                 let arrivedNewUnread = 0;
-                const newIdsToConfirm = [];
+                                const newItemsToConfirm = [];
                 snap.forEach(d => {
                   currentIds.add(d.id);
                   const m = d.data() || {};
@@ -11409,7 +11409,10 @@
                     unreadCount++;
                     if (knownSmsIds !== null && !knownSmsIds.has(d.id)) {
                       arrivedNewUnread++;
-                      newIdsToConfirm.push(d.id);
+                      const isChatOpenRightNow = isSmsRoute && !document.hidden && window.__tgActiveSmsPeerUid === m.fromUid;
+                      if (!isChatOpenRightNow) {
+                        newItemsToConfirm.push({ id: d.id, fromUid: m.fromUid });
+                      }
                     }
                   }
                 });
@@ -11420,18 +11423,19 @@
                   smsNavBtn.dataset.unread = unreadCount > 99 ? '99+' : String(unreadCount);
                 }
                 document.body.classList.toggle('has-unread-sms', hasUnread);
-                if (arrivedNewUnread > 0) {
-                  if (document.hidden) startTabSmsFlash(arrivedNewUnread);
+                if (newItemsToConfirm.length > 0) {
+                  if (document.hidden) startTabSmsFlash(newItemsToConfirm.length);
                   setTimeout(() => {
-                    const stillUnread = newIdsToConfirm.some(id => {
-                      const docSnap = snap.docs.find(doc => doc.id === id);
-                      return docSnap && !docSnap.data()?.read;
+                    const stillUnread = newItemsToConfirm.some(item => {
+                      if (isSmsRoute && !document.hidden && window.__tgActiveSmsPeerUid === item.fromUid) return false;
+                      return true;
                     });
                     if (stillUnread) playNewSmsChime();
                   }, 1200);
                 } else if (!hasUnread) {
                   stopTabSmsFlash();
                 }
+
               }, () => {});
 
           }
@@ -14835,6 +14839,7 @@
             threadsListEl.appendChild(item);
           });
         }
+               window.__tgActiveSmsPeerUid = activePeerUid || '';
         if (!activePeerUid) {
           chatHeaderEl.textContent = 'Выберите диалог';
           if (searchToggleBtnEl) searchToggleBtnEl.style.display = 'none';
@@ -14843,6 +14848,7 @@
           composerWrapEl.style.display = 'none';
           return;
         }
+
         if (searchToggleBtnEl) searchToggleBtnEl.style.display = 'inline-flex';
         const resolvedPeer = peersMap.get(activePeerUid);
         if (resolvedPeer && resolvedPeer.login) activePeerLogin = resolvedPeer.login;
