@@ -6157,7 +6157,6 @@
         const isPrem = !isAdm && premUntilVal > Date.now();
         const finalColor = '';
         const finalEmoji = (isAdm || isPrem) ? rawEm : '';
-
         currentAuthorRoleColor = finalColor;
         currentAuthorNickEmoji = finalEmoji;
         if (finalEmoji) {
@@ -6165,7 +6164,9 @@
         } else {
           localStorage.removeItem('tgtype_nick_emoji_login_' + low);
         }
-
+        if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
+          db.collection('articles').doc(currentSlug).update({ ownerEmoji: finalEmoji }).catch(() => {});
+        }
         const targetEl = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
         if (targetEl) {
           targetEl.style.color = finalColor || '';
@@ -22027,9 +22028,10 @@
           currentArticleUpdatedAt = Number(data.updatedAt) || 0;
           currentArticleViews = Number(data.views) || 0;
           currentArticleViewsLog = Array.isArray(data.viewsLog) ? data.viewsLog : [];
-                   currentAuthorRoleColor = '';
-          currentAuthorNickEmoji = '';
+          currentAuthorRoleColor = '';
+          currentAuthorNickEmoji = extractSingleEmoji(data.ownerEmoji || '');
           const rawAuthor = Array.isArray(data.ownerLogin) ? data.ownerLogin.at(0) : (data.ownerLogin || '');
+
           const authorDisplay = rawAuthor || (data.author ? data.author.replace(/<[^>]*>/g, '').trim() : '');
           if (data.customMeta !== undefined && String(data.customMeta).trim() !== '') {
             const customStr = String(data.customMeta);
@@ -22519,12 +22521,20 @@ const titleText = titleEl.innerText.trim();
         } else {
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
-        if (!currentArticleOwner) {
+                if (!currentArticleOwner) {
           payload.ownerUid = currentUser.uid;
           payload.ownerLogin = getLoginName(currentUser);
           payload.createdAt = now;
           currentArticleOwner = currentUser.uid;
         }
+        const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
+        const cachedOwnerEmoji = extractSingleEmoji(
+          localStorage.getItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow) ||
+          localStorage.getItem('tgtype_nick_emoji_' + (payload.ownerUid || currentArticleOwner || currentUser.uid)) ||
+          ''
+        );
+        payload.ownerEmoji = cachedOwnerEmoji;
+
                const isBrandNewPost = !currentSlug;
         const approxBytes = new TextEncoder().encode(String(payload.title || '') + String(payload.story || '')).length + 256;
         const imgMatchesCount = (String(payload.story || '').match(/<img\b/gi) || []).length;
