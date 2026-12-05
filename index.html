@@ -13782,12 +13782,13 @@
       let userDocData = {};
       let userPrivData = {};
       let userSessionsList = [];
-      try {
+            try {
         const [uSnap, pSnap, presSnap] = await Promise.all([
-          db.collection('users').doc(currentUser.uid).get(),
+          db.collection('users').doc(currentUser.uid).get({ source: 'server' }).catch(() => db.collection('users').doc(currentUser.uid).get()),
           db.collection('user_private').doc(currentUser.uid).get().catch(() => null),
           db.collection('presence').where('uid', '==', currentUser.uid).get().catch(() => null)
         ]);
+
         userDocData = uSnap.exists ? (uSnap.data() || {}) : {};
         userPrivData = (pSnap && pSnap.exists) ? (pSnap.data() || {}) : {};
         if (presSnap && !presSnap.empty) {
@@ -17736,12 +17737,26 @@
           allSameLoginDocs.forEach(d => {
             if (!existingEmoji && d.data()?.nickEmoji) existingEmoji = extractSingleEmoji(d.data().nickEmoji);
           });
-                             const defaultPremEmoji = existingEmoji || '⭐';
+                                      const defaultPremEmoji = existingEmoji || '⭐';
           const grantPatch = { premiumUntil: nextUntil, nickEmoji: defaultPremEmoji, nickEmojiHidden: false };
-          await db.collection('users').doc(foundPremUser.uid).set({ uid: foundPremUser.uid, login: targetLoginLow, ...grantPatch }, { merge: true });
+          const writeTasks = [
+            db.collection('users').doc(foundPremUser.uid).set({ uid: foundPremUser.uid, login: targetLoginLow, ...grantPatch }, { merge: true })
+          ];
           if (allSameLoginDocs && !allSameLoginDocs.empty) {
-            await Promise.all(allSameLoginDocs.docs.map(d => d.ref.set(grantPatch, { merge: true }).catch(() => {})));
+            allSameLoginDocs.docs.forEach(d => {
+              if (d.id !== foundPremUser.uid) {
+                writeTasks.push(d.ref.set(grantPatch, { merge: true }).catch(() => {}));
+              }
+            });
           }
+          await Promise.all(writeTasks);
+          db.collection('articles_meta').where('ownerLogin', '==', targetLoginLow).get().then(metaSnap => {
+            if (metaSnap && !metaSnap.empty) {
+              metaSnap.docs.forEach(d => {
+                db.collection('articles').doc(d.id).update({ ownerEmoji: defaultPremEmoji }).catch(() => {});
+              });
+            }
+          }).catch(() => {});
 
           const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', targetLoginLow).get().catch(() => null);
           if (userArtsSnap && !userArtsSnap.empty) {
@@ -17772,16 +17787,26 @@
                 try {
           const revokeLoginLow = foundPremUser.login.toLowerCase();
           const allSameLoginDocs = await db.collection('users').where('login', '==', revokeLoginLow).get().catch(() => null);
-                              const revokePatch = { premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false };
-          await db.collection('users').doc(foundPremUser.uid).set(revokePatch, { merge: true });
+                                        const revokePatch = { premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false };
+          const revokeTasks = [
+            db.collection('users').doc(foundPremUser.uid).set(revokePatch, { merge: true })
+          ];
           if (allSameLoginDocs && !allSameLoginDocs.empty) {
-            await Promise.all(allSameLoginDocs.docs.map(d => d.id !== foundPremUser.uid ? d.ref.set(revokePatch, { merge: true }).catch(() => {}) : Promise.resolve()));
+            allSameLoginDocs.docs.forEach(d => {
+              if (d.id !== foundPremUser.uid) {
+                revokeTasks.push(d.ref.set(revokePatch, { merge: true }).catch(() => {}));
+              }
+            });
           }
+          await Promise.all(revokeTasks);
+          db.collection('articles_meta').where('ownerLogin', '==', revokeLoginLow).get().then(metaSnap => {
+            if (metaSnap && !metaSnap.empty) {
+              metaSnap.docs.forEach(d => {
+                db.collection('articles').doc(d.id).update({ ownerEmoji: '' }).catch(() => {});
+              });
+            }
+          }).catch(() => {});
 
-          const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', revokeLoginLow).get().catch(() => null);
-          if (userArtsSnap && !userArtsSnap.empty) {
-            await Promise.all(userArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: '' }).catch(() => {})));
-          }
           foundPremUser.premiumUntil = 0;
 
           premFoundStatusLabel.innerHTML = 'Роль: <span>Пользователь</span>';
