@@ -6152,7 +6152,7 @@
           }
         }
         if (hadReadError && !rawEm) return;
-        const isAdm = low === ADMIN_LOGIN;
+                const isAdm = low === ADMIN_LOGIN;
         const isPrem = !isAdm && premUntilVal > Date.now();
         const finalColor = '';
         const finalEmoji = (isAdm || isPrem) ? (rawEm || currentAuthorNickEmoji || '') : '';
@@ -6163,6 +6163,11 @@
           localStorage.setItem('tgtype_nick_emoji_login_' + low, finalEmoji);
           if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
             db.collection('articles').doc(currentSlug).update({ ownerEmoji: finalEmoji }).catch(() => {});
+          }
+        } else {
+          localStorage.removeItem('tgtype_nick_emoji_login_' + low);
+          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
+            db.collection('articles').doc(currentSlug).update({ ownerEmoji: '' }).catch(() => {});
           }
         }
 
@@ -12063,12 +12068,20 @@
                     });
                   }
                 }
-
                 if (maxPremUntil > Date.now()) {
                   localStorage.setItem('tgtype_prem_until_' + user.uid, String(maxPremUntil));
                 } else {
                   localStorage.removeItem('tgtype_prem_until_' + user.uid);
+                  localStorage.setItem('tgtype_is_premium', '0');
+                  if (!adminFlag) {
+                    localStorage.removeItem('tgtype_nick_emoji_' + user.uid);
+                    if (login) localStorage.removeItem('tgtype_nick_emoji_login_' + login);
+                    if (uD && uD.nickEmoji) {
+                      db.collection('users').doc(user.uid).set({ nickEmoji: '' }, { merge: true }).catch(() => {});
+                    }
+                  }
                 }
+
                                   if (uD || maxPremUntil > 0) {
                   const metaRegTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : 0;
                   const savedRegTs = Number(uD?.createdAt || 0);
@@ -12086,12 +12099,16 @@
                   const rawSavedEmoji = extractSingleEmoji(uD?.nickEmoji || '');
                   const activeEmoji = (adminFlag || isPrem) ? rawSavedEmoji : '';
                   localStorage.setItem('tgtype_nick_emoji_' + user.uid, activeEmoji);
-                  if (authProfileBtn) {
+                                   if (authProfileBtn) {
                     authProfileBtn.textContent = login;
                     authProfileBtn.classList.toggle('is-role-admin', adminFlag);
                     authProfileBtn.classList.toggle('is-role-premium', isPrem);
                   }
+                  if (!isViewMode && !currentSlug && !pathSlug) {
+                    updateNewPostAuthorPreview();
+                  }
                 } else if (adminFlag) {
+
                   const createdTs = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : Date.now();
                   db.collection('users').doc(user.uid).set({
                     uid: user.uid,
@@ -17641,13 +17658,24 @@
         }
         premGrantBtn.disabled = true;
         try {
-                    const baseTime = Math.max(Date.now(), Number(foundPremUser.premiumUntil || 0));
+                  const baseTime = Math.max(Date.now(), Number(foundPremUser.premiumUntil || 0));
           const nextUntil = baseTime + days * 86400000;
-          const allSameLoginDocs = await db.collection('users').where('login', '==', foundPremUser.login.toLowerCase()).get();
+          const targetLoginLow = foundPremUser.login.toLowerCase();
+          const allSameLoginDocs = await db.collection('users').where('login', '==', targetLoginLow).get();
+          let existingEmoji = '';
+          allSameLoginDocs.forEach(d => {
+            if (!existingEmoji && d.data()?.nickEmoji) existingEmoji = extractSingleEmoji(d.data().nickEmoji);
+          });
+          const defaultPremEmoji = existingEmoji || '⭐';
+          const grantPatch = { premiumUntil: nextUntil, nickEmoji: defaultPremEmoji };
           await Promise.all([
-            db.collection('users').doc(foundPremUser.uid).set({ premiumUntil: nextUntil }, { merge: true }),
-            ...allSameLoginDocs.docs.map(d => d.ref.set({ premiumUntil: nextUntil }, { merge: true }))
+            db.collection('users').doc(foundPremUser.uid).set(grantPatch, { merge: true }),
+            ...allSameLoginDocs.docs.map(d => d.ref.set(grantPatch, { merge: true }))
           ]);
+          const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', targetLoginLow).get().catch(() => null);
+          if (userArtsSnap && !userArtsSnap.empty) {
+            await Promise.all(userArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: defaultPremEmoji }).catch(() => {})));
+          }
 
           foundPremUser.premiumUntil = nextUntil;
           premFoundStatusLabel.innerHTML = `Роль: <span style="color:#58a6ff; font-weight:700;">Премиум</span> (до ${formatRuDate(nextUntil)})`;
@@ -17670,11 +17698,20 @@
       const handlePremRevoke = async () => {
         if (!foundPremUser) return;
         premRevokeBtn.disabled = true;
-        try {
-          await db.collection('users').doc(foundPremUser.uid).set({
-            premiumUntil: 0
-          }, { merge: true });
+                try {
+          const revokeLoginLow = foundPremUser.login.toLowerCase();
+          const allSameLoginDocs = await db.collection('users').where('login', '==', revokeLoginLow).get().catch(() => null);
+          const revokePatch = { premiumUntil: 0, nickEmoji: '' };
+          await Promise.all([
+            db.collection('users').doc(foundPremUser.uid).set(revokePatch, { merge: true }),
+            ...(allSameLoginDocs ? allSameLoginDocs.docs.map(d => d.ref.set(revokePatch, { merge: true })) : [])
+          ]);
+          const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', revokeLoginLow).get().catch(() => null);
+          if (userArtsSnap && !userArtsSnap.empty) {
+            await Promise.all(userArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: '' }).catch(() => {})));
+          }
           foundPremUser.premiumUntil = 0;
+
           premFoundStatusLabel.innerHTML = 'Роль: <span>Пользователь</span>';
           premRevokeBtn.style.display = 'none';
           premStatusMsg.style.color = '#d9534f';
@@ -19500,13 +19537,24 @@
                   alert('Ошибка: ' + err.message);
                 }
               });
-              tr.querySelector('.revoke-prem-row-btn').addEventListener('click', async e => {
+                            tr.querySelector('.revoke-prem-row-btn').addEventListener('click', async e => {
 
                 const btn = e.target;
                 btn.disabled = true;
                 try {
-                  await db.collection('users').doc(pUid).set({ premiumUntil: 0 }, { merge: true });
+                  const pLoginLow = pLogin.toLowerCase();
+                  const sameDocs = await db.collection('users').where('login', '==', pLoginLow).get().catch(() => null);
+                  const revokePatch = { premiumUntil: 0, nickEmoji: '' };
+                  await Promise.all([
+                    db.collection('users').doc(pUid).set(revokePatch, { merge: true }),
+                    ...(sameDocs ? sameDocs.docs.map(d => d.ref.set(revokePatch, { merge: true })) : [])
+                  ]);
+                  const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', pLoginLow).get().catch(() => null);
+                  if (userArtsSnap && !userArtsSnap.empty) {
+                    await Promise.all(userArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: '' }).catch(() => {})));
+                  }
                   const adminActor = getLoginName(currentUser);
+
                   writeSiteLog(adminActor
                     ? `${adminActor}: Забран Премиум у пользователя ${pLogin}`
                     : `Забран Премиум у пользователя ${pLogin}`);
