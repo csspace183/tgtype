@@ -13486,11 +13486,11 @@
             userBackupMsg.style.display = 'block';
             userBackupMsg.style.color = 'var(--muted)';
             userBackupMsg.textContent = 'Восстановление публикаций...';
-
             const netInfo = await getClientNetworkInfo();
             const enc = new TextEncoder();
             let restoredCount = 0;
             let skippedCount = 0;
+            let restoredTotalBytes = 0;
 
             for (let i = 0; i < entries.length; i++) {
               const [rawSlug, art] = entries[i];
@@ -13570,11 +13570,15 @@
                 bytesSize: approxBytes,
                 imgCount: imgCnt
               }, { merge: true }).catch(() => {});
-
+              restoredTotalBytes += approxBytes;
               restoredCount++;
             }
 
-            writeSiteLog(`${login}: Загрузил бэкап статей (добавлено: ${restoredCount}, пропущено: ${skippedCount})`);
+            const restoredSizeLabel = restoredTotalBytes >= 1024 * 1024
+              ? `${(restoredTotalBytes / (1024 * 1024)).toFixed(1)}МБ`
+              : `${Math.max(1, Math.round(restoredTotalBytes / 1024))}КБ`;
+            writeSiteLog(`${login}: Загрузил бэкап статей (${restoredSizeLabel}) (добавлено: ${restoredCount}, пропущено: ${skippedCount})`);
+
             userBackupMsg.style.color = '#28a745';
             userBackupMsg.textContent = skippedCount > 0
               ? `Готово! Добавлено статей: ${restoredCount} (пропущено уже существующих: ${skippedCount}).`
@@ -21360,14 +21364,17 @@ const titleText = titleEl.innerText.trim();
           cloudCount: cloudMediaCount,
           cloudBytes: cloudMediaBytes
         }, { merge: true }).catch(() => {});
-        let imgTargetTag = '';
+                const articleSizeLabel = approxBytes >= 1024 * 1024
+          ? `${(approxBytes / (1024 * 1024)).toFixed(1)}МБ`
+          : `${Math.max(1, Math.round(approxBytes / 1024))}КБ`;
+        let imgTargetTag = ` (${articleSizeLabel})`;
         if (imgbbImgsCount > 0 && dbImgsCount > 0) {
-          imgTargetTag = ` • ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})`;
+          imgTargetTag += ` • ImgBB (${imgbbImgsCount}), Firebase (${dbImgsCount})`;
         } else if (imgbbImgsCount > 0) {
-          imgTargetTag = ` • ImgBB (${imgbbImgsCount})`;
+          imgTargetTag += ` • ImgBB (${imgbbImgsCount})`;
         } else if (dbImgsCount > 0) {
           const reasonNote = (imgbbUploadEnabled && window.__lastImgbbFailReason) ? ` (${window.__lastImgbbFailReason})` : '';
-          imgTargetTag = ` • Firebase (${dbImgsCount})${reasonNote}`;
+          imgTargetTag += ` • Firebase (${dbImgsCount})${reasonNote}`;
         }
         if (cloudMediaCount > 0) {
           imgTargetTag += ` • Cloudinary (${cloudMediaCount})`;
