@@ -17678,7 +17678,7 @@
             premStatusMsg.textContent = `Пользователь «${targetLogin}» не найден.`;
             return;
           }
-                    const sortedDocs = [...uSnap.docs].sort((a, b) => {
+                   const sortedDocs = [...uSnap.docs].sort((a, b) => {
             const aOwn = (a.data()?.uid && a.id === a.data().uid) ? 1 : 0;
             const bOwn = (b.data()?.uid && b.id === b.data().uid) ? 1 : 0;
             if (aOwn !== bOwn) return bOwn - aOwn;
@@ -17687,10 +17687,16 @@
           const doc = sortedDocs[0];
           const data = doc.data() || {};
           const uid = doc.id;
-
           const loginName = data.login || targetLogin;
           let premUntil = 0;
           sortedDocs.forEach(d => { premUntil = Math.max(premUntil, Number(d.data()?.premiumUntil || 0)); });
+          if (sortedDocs.length > 1) {
+            sortedDocs.slice(1).forEach(dupDoc => {
+              if (dupDoc.id && dupDoc.id !== uid) {
+                db.collection('users').doc(dupDoc.id).delete().catch(() => {});
+              }
+            });
+          }
 
           const isPremActive = premUntil > Date.now();
 
