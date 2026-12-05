@@ -12269,19 +12269,33 @@
                   }
                   const showAct = (uD?.showLastActivity) !== false;
                   localStorage.setItem('tgtype_hide_activity', showAct ? '0' : '1');
-                                    const isPrem = !adminFlag && maxPremUntil > Date.now();
+                                                      const isPrem = !adminFlag && maxPremUntil > Date.now();
                   localStorage.setItem('tgtype_is_premium', isPrem ? '1' : '0');
-                  const rawSavedEmoji = extractSingleEmoji(uD?.nickEmoji || '');
+                  let rawSavedEmoji = extractSingleEmoji(uD?.nickEmoji || '');
+                  if (!rawSavedEmoji && login) {
+                    const dupEmSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
+                    if (dupEmSnap && !dupEmSnap.empty) {
+                      dupEmSnap.forEach(d => {
+                        if (!rawSavedEmoji && d.data()?.nickEmoji) {
+                          rawSavedEmoji = extractSingleEmoji(d.data().nickEmoji);
+                        }
+                      });
+                    }
+                  }
                   const isHiddenEm = Boolean(uD?.nickEmojiHidden);
+                  const cachedPrevEm = extractSingleEmoji(
+                    localStorage.getItem('tgtype_nick_emoji_' + user.uid) ||
+                    (login ? localStorage.getItem('tgtype_nick_emoji_login_' + login) : '') ||
+                    ''
+                  );
                   const activeEmoji = adminFlag
-                    ? rawSavedEmoji
-                    : (isPrem ? (rawSavedEmoji || (!isHiddenEm ? '⭐' : '')) : '');
+                    ? (rawSavedEmoji || (!isHiddenEm ? cachedPrevEm : ''))
+                    : (isPrem ? (rawSavedEmoji || (!isHiddenEm ? (cachedPrevEm || '⭐') : '')) : '');
                   localStorage.setItem('tgtype_nick_emoji_' + user.uid, activeEmoji);
                   if (login) {
                     if (activeEmoji) localStorage.setItem('tgtype_nick_emoji_login_' + login, activeEmoji);
                     else localStorage.removeItem('tgtype_nick_emoji_login_' + login);
                   }
-
                                    if (authProfileBtn) {
                     authProfileBtn.textContent = login;
                     authProfileBtn.classList.toggle('is-role-admin', adminFlag);
