@@ -11327,9 +11327,41 @@
                 showToast('Сеанс завершён в настройках безопасности', true);
               }
             }, () => {});
-                                    let knownSmsIds = null;
+                       let knownSmsIds = null;
             let tabFlashTimer = null;
             let savedBaseTitle = '';
+            let smsAlertAudioCtx = null;
+            const unlockSmsAudio = () => {
+              try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                if (!smsAlertAudioCtx) smsAlertAudioCtx = new AudioCtx();
+                if (smsAlertAudioCtx.state === 'suspended') smsAlertAudioCtx.resume().catch(() => {});
+              } catch (e) {}
+            };
+            ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, unlockSmsAudio, { passive: true }));
+            const playNewSmsChime = () => {
+              try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                if (!smsAlertAudioCtx) smsAlertAudioCtx = new AudioCtx();
+                if (smsAlertAudioCtx.state === 'suspended') smsAlertAudioCtx.resume().catch(() => {});
+                const now = smsAlertAudioCtx.currentTime;
+                [587.33, 880].forEach((freq, idx) => {
+                  const osc = smsAlertAudioCtx.createOscillator();
+                  const gain = smsAlertAudioCtx.createGain();
+                  osc.type = 'sine';
+                  osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+                  gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+                  gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.11 + 0.02);
+                  gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.32);
+                  osc.connect(gain);
+                  gain.connect(smsAlertAudioCtx.destination);
+                  osc.start(now + idx * 0.11);
+                  osc.stop(now + idx * 0.11 + 0.34);
+                });
+              } catch (e) {}
+            };
             const stopTabSmsFlash = () => {
               if (tabFlashTimer) {
                 clearInterval(tabFlashTimer);
@@ -11368,6 +11400,7 @@
                 let unreadCount = 0;
                 const currentIds = new Set();
                 let arrivedNewUnread = 0;
+                const newIdsToConfirm = [];
                 snap.forEach(d => {
                   currentIds.add(d.id);
                   const m = d.data() || {};
@@ -11376,6 +11409,7 @@
                     unreadCount++;
                     if (knownSmsIds !== null && !knownSmsIds.has(d.id)) {
                       arrivedNewUnread++;
+                      newIdsToConfirm.push(d.id);
                     }
                   }
                 });
@@ -11386,12 +11420,20 @@
                   smsNavBtn.dataset.unread = unreadCount > 99 ? '99+' : String(unreadCount);
                 }
                 document.body.classList.toggle('has-unread-sms', hasUnread);
-                if (arrivedNewUnread > 0 && document.hidden) {
-                  startTabSmsFlash(arrivedNewUnread);
+                if (arrivedNewUnread > 0) {
+                  if (document.hidden) startTabSmsFlash(arrivedNewUnread);
+                  setTimeout(() => {
+                    const stillUnread = newIdsToConfirm.some(id => {
+                      const docSnap = snap.docs.find(doc => doc.id === id);
+                      return docSnap && !docSnap.data()?.read;
+                    });
+                    if (stillUnread) playNewSmsChime();
+                  }, 1200);
                 } else if (!hasUnread) {
                   stopTabSmsFlash();
                 }
               }, () => {});
+
           }
 
           if (u && !isAdmin(u)) {
