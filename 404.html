@@ -10038,12 +10038,15 @@
             let imgCompressEnabled = localStorage.getItem('tgtype_img_compress_enabled') !== '0';
     let imgCompressQuality = Math.min(100, Math.max(10, Number(localStorage.getItem('tgtype_img_compress_quality') || 80) || 80));
       let imgCompressMaxWidth = Math.min(4000, Math.max(200, Number(localStorage.getItem('tgtype_img_compress_max_w') || 850) || 850));
-           let imagesUploadAllowed = localStorage.getItem('tgtype_images_allowed') !== '0';
+                let imagesUploadAllowed = localStorage.getItem('tgtype_images_allowed') !== '0';
+           let allowImagesInSmsOnly = localStorage.getItem('tgtype_images_sms_only') === '1';
        let imgbbApiKey = (localStorage.getItem('tgtype_imgbb_api_key') || '').trim();
             let imgbbUploadEnabled = localStorage.getItem('tgtype_imgbb_enabled') !== '0';
     let cloudinaryCloudName = (localStorage.getItem('tgtype_cloud_name') || '').trim();
     let cloudinaryUploadPreset = (localStorage.getItem('tgtype_cloud_preset') || '').trim();
     let cloudinaryUploadEnabled = localStorage.getItem('tgtype_cloud_enabled') !== '0';
+    let allowCloudInSmsOnly = localStorage.getItem('tgtype_cloud_sms_only') === '1';
+
     const AP_PLAY_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
     const AP_PAUSE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
     const AP_VOL_ON_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
@@ -11121,11 +11124,14 @@
           localStorage.setItem('tgtype_dev_mode', nextDevMode ? '1' : '0');
           document.body.classList.toggle('is-dev-mode', nextDevMode);
           if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(nextDevMode);
-          imagesUploadAllowed = cfg.imagesUploadAllowed !== false;
+                    imagesUploadAllowed = cfg.imagesUploadAllowed !== false;
           localStorage.setItem('tgtype_images_allowed', imagesUploadAllowed ? '1' : '0');
+          allowImagesInSmsOnly = Boolean(cfg.allowImagesInSmsOnly);
+          localStorage.setItem('tgtype_images_sms_only', allowImagesInSmsOnly ? '1' : '0');
           if (photoBtn) {
             photoBtn.style.opacity = imagesUploadAllowed ? '' : '0.45';
           }
+
           imgCompressEnabled = cfg.imgCompressEnabled !== false;
           localStorage.setItem('tgtype_img_compress_enabled', imgCompressEnabled ? '1' : '0');
 
@@ -11137,8 +11143,10 @@
           localStorage.setItem('tgtype_img_compress_max_w', String(imgCompressMaxWidth));
                     imgbbUploadEnabled = cfg.imgbbUploadEnabled !== false;
           localStorage.setItem('tgtype_imgbb_enabled', imgbbUploadEnabled ? '1' : '0');
-          cloudinaryUploadEnabled = cfg.cloudinaryUploadEnabled !== false;
+                    cloudinaryUploadEnabled = cfg.cloudinaryUploadEnabled !== false;
           localStorage.setItem('tgtype_cloud_enabled', cloudinaryUploadEnabled ? '1' : '0');
+          allowCloudInSmsOnly = Boolean(cfg.allowCloudInSmsOnly);
+          localStorage.setItem('tgtype_cloud_sms_only', allowCloudInSmsOnly ? '1' : '0');
           articleLimitEnabled = cfg.articleLimitEnabled !== false;
           localStorage.setItem('tgtype_article_limit_enabled', articleLimitEnabled ? '1' : '0');
           const cfgMaxKb = Number(cfg.maxArticleSizeKb);
@@ -14374,11 +14382,12 @@
         if (!file) return;
         const mime = (file.type || '').toLowerCase();
         const name = String(file.name || 'file').trim();
-        if (mime.startsWith('image/')) {
-          if (!imagesUploadAllowed) {
+               if (mime.startsWith('image/')) {
+          if (!imagesUploadAllowed && !allowImagesInSmsOnly) {
             showToast('Загрузка картинок отключена', true);
             return;
           }
+
           showProgressPill('Обработка фото...');
           try {
             const rawDataUrl = await new Promise((res, rej) => {
@@ -14405,12 +14414,13 @@
           }
           return;
         }
-        if (isSupportedCloudMediaFile(file)) {
+                if (isSupportedCloudMediaFile(file)) {
           await ensureCloudinaryConfigReady();
-          if (!cloudinaryUploadEnabled || !cloudinaryCloudName || !cloudinaryUploadPreset) {
+          if ((!cloudinaryUploadEnabled && !allowCloudInSmsOnly) || !cloudinaryCloudName || !cloudinaryUploadPreset) {
             showToast('Загрузка аудио/видео недоступна', true);
             return;
           }
+
           if (file.size > 100 * 1024 * 1024) {
             showToast('Файл больше 100 МБ', true);
             return;
@@ -16088,30 +16098,76 @@
               </div>
             </div>
           </div>
-                             <div class="panel-dual-row">
-            <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-wrap:wrap;">
-              <div style="min-width:0; flex:1;">
-                                <div class="panel-toggle-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span>Загрузка картинок и GIF</span>
-                  <button type="button" id="toggleImgbbStorageBtn" class="panel-online-btn" style="padding:3px 10px; font-size:11.5px; color:#28a745;" title="Нажмите, чтобы переключить хранилище: ImgBB ↔ Firebase">ImgBB</button>
+                    <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-direction:column; align-items:stretch; gap:10px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                <div style="min-width:0; flex:1;">
+                  <div class="panel-toggle-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span>Загрузка картинок и GIF</span>
+                    <button type="button" id="toggleImgbbStorageBtn" class="panel-online-btn" style="padding:3px 10px; font-size:11.5px; color:#28a745;" title="Нажмите, чтобы переключить хранилище: ImgBB ↔ Firebase">ImgBB</button>
+                  </div>
+                  <div class="panel-toggle-desc">Вставка .jpg, .png, .webp, .gif через Ctrl+V или кнопку Фото. Кнопка выше переключает хранилище по умолчанию (ImgBB / Firebase).</div>
                 </div>
-
-                <div class="panel-toggle-desc">Вставка .jpg, .png, .webp, .gif через Ctrl+V или кнопку Фото. Кнопка выше переключает хранилище по умолчанию (ImgBB / Firebase).</div>
-              </div>
-              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex-shrink:0;">
-                <label class="tg-switch" title="Вкл / Выкл загрузку любых картинок и GIF">
-                  <input type="checkbox" id="toggleImagesAllowed">
-                  <span class="tg-switch-slider"></span>
-                </label>
-                <div id="imgStorageSubControls" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; transition: opacity 0.2s ease;">
-                  <div id="imgbbKeyControlsWrap" style="display:flex; align-items:center; gap:6px;">
-                    <input type="password" id="imgbbApiKeyInput" placeholder="Вставьте API ключ..." style="width:175px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
-                    <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
-                    <button type="button" id="clearImgbbApiKeyBtn" class="panel-online-btn" title="Очистить ключ">Сброс</button>
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex-shrink:0;">
+                  <label class="tg-switch" title="Вкл / Выкл загрузку любых картинок и GIF">
+                    <input type="checkbox" id="toggleImagesAllowed">
+                    <span class="tg-switch-slider"></span>
+                  </label>
+                  <div id="imgStorageSubControls" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; transition: opacity 0.2s ease;">
+                    <div id="imgbbKeyControlsWrap" style="display:flex; align-items:center; gap:6px;">
+                      <input type="password" id="imgbbApiKeyInput" placeholder="Вставьте API ключ..." style="width:175px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                      <button type="button" id="saveImgbbApiKeyBtn" class="panel-online-btn">ОК</button>
+                      <button type="button" id="clearImgbbApiKeyBtn" class="panel-online-btn" title="Очистить ключ">Сброс</button>
+                    </div>
                   </div>
                 </div>
               </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:10px; border-top:1px dashed var(--border-light);">
+                <div>
+                  <div class="panel-toggle-title" style="font-size:13px;">Разрешить только для сообщений</div>
+                  <div class="panel-toggle-desc">Когда загрузка выше выключена, разрешает отправку картинок и GIF в личных сообщениях</div>
+                </div>
+                <label class="tg-switch">
+                  <input type="checkbox" id="toggleImagesSmsOnly">
+                  <span class="tg-switch-slider"></span>
+                </label>
+              </div>
             </div>
+          </div>
+
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-direction:column; align-items:stretch; gap:10px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                <div style="min-width:0; flex:1;">
+                  <div class="panel-toggle-title">Аудио и видео (Cloudinary)</div>
+                  <div class="panel-toggle-desc">Вставка .mp3, .wav, .ogg, .mp4, .webm, .mov и др. через Ctrl+V (до 100 МБ).</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex-shrink:0;">
+                  <label class="tg-switch" title="Вкл / Выкл загрузку аудио и видео">
+                    <input type="checkbox" id="toggleCloudinaryStorage">
+                    <span class="tg-switch-slider"></span>
+                  </label>
+                  <div id="cloudKeysControlsWrap" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <input type="text" id="cloudNameInput" placeholder="Cloud Name..." style="width:125px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                    <input type="text" id="cloudPresetInput" placeholder="Upload Preset..." style="width:130px; padding:5px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                    <button type="button" id="saveCloudinaryKeysBtn" class="panel-online-btn">ОК</button>
+                    <button type="button" id="clearCloudinaryKeysBtn" class="panel-online-btn" title="Очистить настройки">Сброс</button>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:10px; border-top:1px dashed var(--border-light);">
+                <div>
+                  <div class="panel-toggle-title" style="font-size:13px;">Разрешить только для сообщений</div>
+                  <div class="panel-toggle-desc">Когда загрузка выше выключена, разрешает отправку аудио и видео в личных сообщениях</div>
+                </div>
+                <label class="tg-switch">
+                  <input type="checkbox" id="toggleCloudSmsOnly">
+                  <span class="tg-switch-slider"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
           </div>
 
           <div class="panel-dual-row">
@@ -18181,7 +18237,9 @@
 
       const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
       const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
-      const toggleImagesAllowed = wrap.querySelector('#toggleImagesAllowed');
+            const toggleImagesAllowed = wrap.querySelector('#toggleImagesAllowed');
+      const toggleImagesSmsOnly = wrap.querySelector('#toggleImagesSmsOnly');
+      const toggleCloudSmsOnly = wrap.querySelector('#toggleCloudSmsOnly');
       const imgAllowStatusBadge = wrap.querySelector('#imgAllowStatusBadge');
       const imgStorageSubControls = wrap.querySelector('#imgStorageSubControls');
       const toggleImgbbStorageBtn = wrap.querySelector('#toggleImgbbStorageBtn');
@@ -18190,9 +18248,56 @@
       const saveImgbbApiKeyBtn = wrap.querySelector('#saveImgbbApiKeyBtn');
       const clearImgbbApiKeyBtn = wrap.querySelector('#clearImgbbApiKeyBtn');
       if (imgbbApiKeyInput) imgbbApiKeyInput.value = imgbbApiKey || '';
+      if (toggleImagesSmsOnly) {
+        toggleImagesSmsOnly.checked = Boolean(allowImagesInSmsOnly);
+        toggleImagesSmsOnly.addEventListener('change', async () => {
+          const nextVal = toggleImagesSmsOnly.checked;
+          toggleImagesSmsOnly.disabled = true;
+          try {
+            await db.collection('settings').doc('global').set({
+              allowImagesInSmsOnly: nextVal
+            }, { merge: true });
+            allowImagesInSmsOnly = nextVal;
+            localStorage.setItem('tgtype_images_sms_only', nextVal ? '1' : '0');
+            const adminActor = getLoginName(currentUser);
+            const msg = nextVal ? 'Разрешена загрузка картинок и GIF только в сообщениях' : 'Отключено разрешение картинок только для сообщений';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(nextVal ? 'Картинки разрешены для сообщений' : 'Опция отключена');
+          } catch (err) {
+            toggleImagesSmsOnly.checked = !nextVal;
+            alert('Ошибка сохранения настройки: ' + err.message);
+          } finally {
+            toggleImagesSmsOnly.disabled = false;
+          }
+        });
+      }
+      if (toggleCloudSmsOnly) {
+        toggleCloudSmsOnly.checked = Boolean(allowCloudInSmsOnly);
+        toggleCloudSmsOnly.addEventListener('change', async () => {
+          const nextVal = toggleCloudSmsOnly.checked;
+          toggleCloudSmsOnly.disabled = true;
+          try {
+            await db.collection('settings').doc('global').set({
+              allowCloudInSmsOnly: nextVal
+            }, { merge: true });
+            allowCloudInSmsOnly = nextVal;
+            localStorage.setItem('tgtype_cloud_sms_only', nextVal ? '1' : '0');
+            const adminActor = getLoginName(currentUser);
+            const msg = nextVal ? 'Разрешена загрузка аудио и видео только в сообщениях' : 'Отключено разрешение аудио/видео только для сообщений';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(nextVal ? 'Аудио и видео разрешены для сообщений' : 'Опция отключена');
+          } catch (err) {
+            toggleCloudSmsOnly.checked = !nextVal;
+            alert('Ошибка сохранения настройки: ' + err.message);
+          } finally {
+            toggleCloudSmsOnly.disabled = false;
+          }
+        });
+      }
       const syncImgbbToggleUI = () => {
         const isAllowed = Boolean(imagesUploadAllowed);
         if (toggleImagesAllowed) toggleImagesAllowed.checked = isAllowed;
+
         if (imgAllowStatusBadge) {
           imgAllowStatusBadge.textContent = isAllowed ? 'Вкл.' : 'Выкл.';
           imgAllowStatusBadge.style.color = isAllowed ? '#28a745' : '#d9534f';
