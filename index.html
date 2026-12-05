@@ -1669,8 +1669,8 @@
     body.is-admin-user #story[contenteditable="true"] .prem-item-actions {
       display: inline-flex !important;
     }
-    #story .prem-move-row-btn,
-    .prem-move-row-btn,
+        #story .prem-drag-row-btn,
+    .prem-drag-row-btn,
     #story .prem-del-row-btn,
     .prem-del-row-btn {
       width: 24px;
@@ -1689,20 +1689,26 @@
       flex-shrink: 0;
       transition: border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
     }
-    .prem-move-row-btn:hover {
+    .prem-drag-row-btn {
+      cursor: grab;
+      touch-action: none;
+    }
+    .prem-drag-row-btn:hover {
       border-color: #58a6ff;
       color: #58a6ff;
     }
-    .prem-feature-item:first-child .prem-move-row-btn[data-dir="up"],
-    .prem-feature-item:last-child .prem-move-row-btn[data-dir="down"] {
-      opacity: 0.32;
-      pointer-events: none;
+    .prem-drag-row-btn:active {
+      cursor: grabbing;
+    }
+    .prem-feature-item.is-prem-dragging {
+      opacity: 0.55;
+      background: rgba(88, 166, 255, 0.08);
+      border-radius: 8px;
     }
     .prem-del-row-btn:hover {
       border-color: #d9534f;
       color: #d9534f;
     }
-
     #story .prem-add-row-wrap,
     .prem-add-row-wrap {
       display: none !important;
@@ -8726,31 +8732,13 @@
         saveDraftToLocal();
         return;
       }
-            const buildPremActionsHtml = () => `
+                  const PREM_DRAG_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+      const buildPremActionsHtml = () => `
         <div class="prem-item-actions" contenteditable="false">
-          <button type="button" class="prem-move-row-btn" data-dir="up" title="Переместить выше">↑</button>
-          <button type="button" class="prem-move-row-btn" data-dir="down" title="Переместить ниже">↓</button>
+          <button type="button" class="prem-drag-row-btn" title="Зажмите и перетащите вверх или вниз">${PREM_DRAG_ICON_SVG}</button>
           <button type="button" class="prem-del-row-btn" title="Удалить пункт">✕</button>
         </div>
       `;
-
-      const premMoveBtn = e.target.closest('.prem-move-row-btn');
-      if (premMoveBtn && storyEl.contains(premMoveBtn)) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (isViewMode) return;
-        const item = premMoveBtn.closest('.prem-feature-item');
-        if (!item) return;
-        const dir = premMoveBtn.dataset.dir;
-        if (dir === 'up' && item.previousElementSibling) {
-          item.previousElementSibling.before(item);
-          updatePublishState();
-        } else if (dir === 'down' && item.nextElementSibling) {
-          item.nextElementSibling.after(item);
-          updatePublishState();
-        }
-        return;
-      }
 
       const premDelBtn = e.target.closest('.prem-del-row-btn');
       if (premDelBtn && storyEl.contains(premDelBtn)) {
@@ -8800,10 +8788,57 @@
         `;
         list.appendChild(li);
         syncCodeEditableState();
-        li.querySelector('.prem-feature-title')?.focus();
+                li.querySelector('.prem-feature-title')?.focus();
         updatePublishState();
         return;
       }
+    });
+
+    storyEl.addEventListener('pointerdown', e => {
+      const dragHandle = e.target.closest('.prem-drag-row-btn');
+      if (!dragHandle || !storyEl.contains(dragHandle) || isViewMode) return;
+      const draggedItem = dragHandle.closest('.prem-feature-item');
+      const list = draggedItem?.parentElement;
+      if (!draggedItem || !list) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      draggedItem.classList.add('is-prem-dragging');
+      document.body.style.cursor = 'grabbing';
+      document.body.style.userSelect = 'none';
+      let moved = false;
+
+      const onPointerMove = ev => {
+        const siblings = Array.from(list.querySelectorAll('.prem-feature-item')).filter(el => el !== draggedItem);
+        for (const sib of siblings) {
+          const rect = sib.getBoundingClientRect();
+          const midY = rect.top + rect.height / 2;
+          if (ev.clientY < midY && draggedItem.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_PRECEDING) {
+            sib.before(draggedItem);
+            moved = true;
+            break;
+          }
+          if (ev.clientY > midY && draggedItem.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING) {
+            sib.after(draggedItem);
+            moved = true;
+            break;
+          }
+        }
+      };
+
+      const onPointerUp = () => {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        draggedItem.classList.remove('is-prem-dragging');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        if (moved) updatePublishState();
+      };
+
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
 
       const codeDelBtn = e.target.closest('.tg-code-del');
       if (codeDelBtn && storyEl.contains(codeDelBtn)) {
@@ -9534,7 +9569,9 @@
         if (!allowedTags.has(tag)) {
           return frag;
         }
-                if (tag === 'BUTTON' && (!node.classList || (!node.classList.contains('prem-del-row-btn') && !node.classList.contains('prem-add-row-btn') && !node.classList.contains('prem-move-row-btn')))) {
+                       if (tag === 'BUTTON' && (!node.classList || (!node.classList.contains('prem-del-row-btn') && !node.classList.contains('prem-add-row-btn') && !node.classList.contains('prem-drag-row-btn')))) {
+          return frag;
+        }
           return frag;
         }
 
@@ -9544,15 +9581,13 @@
         const el = document.createElement(targetTag);
 
         if (node.classList) {
-                    const keepPremClasses = ['prem-card-head', 'prem-features-list', 'prem-feature-item', 'prem-feature-content', 'prem-feature-title', 'prem-feature-desc', 'prem-item-actions', 'prem-move-row-btn', 'prem-del-row-btn', 'prem-add-row-wrap', 'prem-add-row-btn'];
+                  const keepPremClasses = ['prem-card-head', 'prem-features-list', 'prem-feature-item', 'prem-feature-content', 'prem-feature-title', 'prem-feature-desc', 'prem-item-actions', 'prem-drag-row-btn', 'prem-del-row-btn', 'prem-add-row-wrap', 'prem-add-row-btn'];
           keepPremClasses.forEach(cls => {
             if (node.classList.contains(cls)) el.classList.add(cls);
           });
-          if (node.classList.contains('prem-move-row-btn')) {
+          if (node.classList.contains('prem-drag-row-btn')) {
             el.type = 'button';
-            const dir = node.dataset?.dir === 'down' ? 'down' : 'up';
-            el.dataset.dir = dir;
-            el.title = dir === 'up' ? 'Переместить выше' : 'Переместить ниже';
+            el.title = 'Зажмите и перетащите вверх или вниз';
           }
           if (node.classList.contains('prem-del-row-btn')) {
             el.type = 'button';
@@ -12880,11 +12915,11 @@
           actionsBox.setAttribute('contenteditable', 'false');
           li.appendChild(actionsBox);
         }
-        actionsBox.innerHTML = `
-          <button type="button" class="prem-move-row-btn" data-dir="up" title="Переместить выше">↑</button>
-          <button type="button" class="prem-move-row-btn" data-dir="down" title="Переместить ниже">↓</button>
+              actionsBox.innerHTML = `
+          <button type="button" class="prem-drag-row-btn" title="Зажмите и перетащите вверх или вниз"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button>
           <button type="button" class="prem-del-row-btn" title="Удалить пункт">✕</button>
         `;
+
       });
 
       let addWrap = storyEl.querySelector('.prem-add-row-wrap');
