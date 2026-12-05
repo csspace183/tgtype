@@ -12640,38 +12640,35 @@
         }
         const allowDm = uData.allowDirectMessages !== false;
         const canSendSms = Boolean(resolvedUid && !isSelf && (allowDm || isLordmanViewer));
-        const profileEmojiVal = (isTargetAdmin || isTargetPremium) ? extractSingleEmoji(uData.nickEmoji || '') : '';
+                const profileEmojiVal = (isTargetAdmin || isTargetPremium) ? extractSingleEmoji(uData.nickEmoji || '') : '';
         const canEditProfileEmoji = Boolean(isSelf && (isTargetAdmin || isTargetPremium));
         let profileEmojiPartHtml = '';
-        if (profileEmojiVal && !isGuestPreview) {
-          if (canEditProfileEmoji) {
-            profileEmojiPartHtml = `
-              <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
-                <button type="button" id="profNickEmojiBtn" class="profile-nick-emoji-btn" title="Изменить или убрать смайлик">${escapeHtml(profileEmojiVal)}</button>
-                <div class="nick-emoji-popover" id="profNickEmojiPopover">
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
-                    <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи после ника</span>
-                    <button type="button" id="profClearNickEmojiBtn" class="panel-online-btn" style="padding:2px 8px; font-size:11px; color:#d9534f; border-color:rgba(217,83,79,0.45);">Убрать</button>
-                  </div>
-                  <div class="nick-emoji-grid" id="profNickEmojiGrid"></div>
-                  <div class="nick-emoji-custom-row">
-                    <input type="text" id="profNickEmojiInput" value="${escapeHtml(profileEmojiVal)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
-                    <button type="button" id="profSaveNickEmojiBtn" class="panel-online-btn" style="padding:5px 10px;">ОК</button>
-                  </div>
+        if (canEditProfileEmoji && !isGuestPreview) {
+          profileEmojiPartHtml = `
+            <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
+              <button type="button" id="profNickEmojiBtn" class="${profileEmojiVal ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger'}" title="${profileEmojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${profileEmojiVal ? escapeHtml(profileEmojiVal) : '+'}</button>
+              <div class="nick-emoji-popover" id="profNickEmojiPopover">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+                  <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи после ника</span>
+                  <button type="button" id="profClearNickEmojiBtn" class="panel-online-btn" style="padding:2px 8px; font-size:11px; color:#d9534f; border-color:rgba(217,83,79,0.45); display:${profileEmojiVal ? 'inline-block' : 'none'};">Убрать</button>
+                </div>
+                <div class="nick-emoji-grid" id="profNickEmojiGrid"></div>
+                <div class="nick-emoji-custom-row">
+                  <input type="text" id="profNickEmojiInput" value="${escapeHtml(profileEmojiVal)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
+                  <button type="button" id="profSaveNickEmojiBtn" class="panel-online-btn" style="padding:5px 10px;">ОК</button>
                 </div>
               </div>
-            `;
-          } else {
-            profileEmojiPartHtml = `
-              <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
-                <button type="button" id="profNickEmojiBtn" class="profile-nick-emoji-btn" title="Эмодзи-статус Премиум">${escapeHtml(profileEmojiVal)}</button>
-                                <div class="nick-emoji-popover" id="profNickEmojiPopover" style="width:220px;">
-                  <div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div>
-                </div>
-
+            </div>
+          `;
+        } else if (profileEmojiVal && !isGuestPreview) {
+          profileEmojiPartHtml = `
+            <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
+              <button type="button" id="profNickEmojiBtn" class="profile-nick-emoji-btn" title="Эмодзи-статус Премиум">${escapeHtml(profileEmojiVal)}</button>
+              <div class="nick-emoji-popover" id="profNickEmojiPopover" style="width:220px;">
+                <div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div>
               </div>
-            `;
-          }
+            </div>
+          `;
         } else if (profileEmojiVal && isGuestPreview) {
           profileEmojiPartHtml = `<span style="margin-left:-4px;">${escapeHtml(profileEmojiVal)}</span>`;
         }
@@ -12772,16 +12769,20 @@
                 localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEm);
                 curProfEmoji = cleanEm;
                 if (authProfileBtn) authProfileBtn.textContent = displayLoginLow + cleanEm;
-                profEmojiPopover.classList.remove('open');
-                if (!cleanEm) {
-                  profEmojiWrap.remove();
-                } else {
-                  profEmojiBtn.textContent = cleanEm;
-                  if (profInput) profInput.value = cleanEm;
-                  profGrid?.querySelectorAll('.nick-emoji-opt').forEach(b => {
-                    b.classList.toggle('is-selected', b.dataset.emoji === cleanEm);
-                  });
-                }
+                               profEmojiPopover.classList.remove('open');
+                profEmojiBtn.className = cleanEm ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger';
+                profEmojiBtn.textContent = cleanEm || '+';
+                profEmojiBtn.title = cleanEm ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника';
+                if (profClearBtn) profClearBtn.style.display = cleanEm ? 'inline-block' : 'none';
+                if (profInput) profInput.value = cleanEm;
+                profGrid?.querySelectorAll('.nick-emoji-opt').forEach(b => {
+                  if (b.dataset.clearOpt === '1') {
+                    b.classList.toggle('is-selected', !cleanEm);
+                  } else {
+                    b.classList.toggle('is-selected', Boolean(cleanEm) && b.dataset.emoji === cleanEm);
+                  }
+                });
+
                 writeSiteLog(cleanEm
                   ? `${displayLoginLow}: Установил эмодзи-статус после ника (${cleanEm})`
                   : `${displayLoginLow}: Сбросил эмодзи-статус после ника`);
@@ -12793,11 +12794,12 @@
                 if (profClearBtn) profClearBtn.disabled = false;
               }
             };
-
             const clearCell = document.createElement('button');
             clearCell.type = 'button';
-            clearCell.className = 'nick-emoji-opt';
+            clearCell.className = 'nick-emoji-opt' + (!curProfEmoji ? ' is-selected' : '');
+            clearCell.dataset.clearOpt = '1';
             clearCell.title = 'Без смайлика (убрать)';
+
                         clearCell.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; color:var(--muted);';
             clearCell.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>';
 
