@@ -5560,10 +5560,39 @@
         reportModalErr.textContent = '';
         submitReportBtn.disabled = true;
         try {
+                    const lastReportAt = Number(localStorage.getItem('tgtype_last_report_at') || 0);
+          if (!isAdmin(currentUser) && Date.now() - lastReportAt < 10000) {
+            reportModalErr.textContent = 'Подождите несколько секунд перед повторной отправкой.';
+            submitReportBtn.disabled = false;
+            return;
+          }
           const net = await getClientNetworkInfo();
           const sender = currentUser ? getLoginName(currentUser) : 'Гость';
           const cleanTitle = titleEl.innerText.trim() || (activeSlug || 'Главная');
+          let nextReportNum = 1;
+          try {
+            const globalRef = db.collection('settings').doc('global');
+            nextReportNum = await db.runTransaction(async tx => {
+              const gDoc = await tx.get(globalRef);
+              const curSeq = gDoc.exists ? (Number(gDoc.data()?.reportSeq) || 0) : 0;
+              const nextVal = curSeq + 1;
+              tx.set(globalRef, { reportSeq: nextVal }, { merge: true });
+              return nextVal;
+            });
+          } catch (seqErr) {
+            const existingReps = await db.collection('reports').get().catch(() => null);
+            let maxFound = 0;
+            if (existingReps && !existingReps.empty) {
+              existingReps.forEach(d => {
+                const n = Number(d.data()?.reportNum || 0);
+                if (n > maxFound) maxFound = n;
+              });
+              maxFound = Math.max(maxFound, existingReps.size);
+            }
+            nextReportNum = maxFound + 1;
+          }
           const reportDoc = {
+            reportNum: nextReportNum,
             slug: activeSlug,
             title: cleanTitle,
 
@@ -5582,14 +5611,9 @@
           if (prevBannedForRep) {
             reportDoc.lastBannedAccount = prevBannedForRep;
           }
+          await db.collection('reports').add(reportDoc);
 
-                    const lastReportAt = Number(localStorage.getItem('tgtype_last_report_at') || 0);
-          if (!isAdmin(currentUser) && Date.now() - lastReportAt < 10000) {
-            reportModalErr.textContent = 'Подождите несколько секунд перед повторной отправкой.';
-            submitReportBtn.disabled = false;
-            return;
-          }
-                    await db.collection('reports').add(reportDoc);
+
           localStorage.setItem('tgtype_last_report_at', String(Date.now()));
                     const repRoute = activeSlug ? `/${activeSlug}` : '/';
           const hasShot = Boolean(reportScreenshotDataUrl);
@@ -13392,15 +13416,14 @@
             const pathSmsLogin = pathSlug.startsWith('sms/') ? decodeURIComponent(pathSlug.slice(4)).trim() : '';
       let initialTargetUid = (urlParams.get('to') || '').trim();
       let initialTargetLogin = pathSmsLogin || (urlParams.get('login') || '').trim();
-            const prefillType = (urlParams.get('prefill') || '').trim();
-      const prefillReportSlug = (urlParams.get('rep_slug') || '').trim();
-      const prefillReportReason = (urlParams.get('rep_reason') || '').trim();
-      const repRouteLabel = prefillReportSlug ? `/${prefillReportSlug}` : '/';
+                  const prefillType = (urlParams.get('prefill') || '').trim();
+      const prefillReportId = (urlParams.get('rep_id') || '').trim();
       const prefillTextMap = {
         buy: 'Привет! Я хочу приобрести подписку Premium на 30 дней.',
-        extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.',
-        report: `Ответ по жалобе (${repRouteLabel}${prefillReportReason && prefillReportReason !== 'Скриншот без текста' ? ` — «${prefillReportReason}»` : ''}): `
+        extend: 'Привет! Я хочу продлить подписку Premium на 30 дней.'
       };
+
+
       const SMS_DRAFT_PREFIX = 'tgtype_sms_draft_v1_';
       let activePeerUid = initialTargetUid || '';
       let activePeerLogin = initialTargetLogin || '';
@@ -13659,7 +13682,39 @@
           msgInputEl.setSelectionRange(msgInputEl.value.length, msgInputEl.value.length);
         }, 50);
       }
-      const applyReportPrefillBanner = () => {};
+            if (prefillType === 'report' && prefillReportId && activePeerUid && !isAdminInspectMode) {
+        db.collection('reports').doc(prefillReportId).get().then(repSnap => {
+          if (!repSnap.exists) return;
+          const rData = repSnap.data() || {};
+          const numTag = rData.reportNum ? `Жалоба #${Number(rData.reportNum)}` : 'Жалоба';
+          const routeTag = rData.slug ? `/${rData.slug}` : '/';
+          const timeTag = rData.at ? formatRuDate(rData.at) : '';
+          const rawReason = String(rData.reason || '').trim();
+          const hasShot = Boolean(rData.screenshot && /^data:image\//i.test(rData.screenshot));
+          const cleanReason = (rawReason && rawReason !== 'Скриншот без текста') ? rawReason : (hasShot ? 'Скриншот без текста' : '—');
+
+          const quoteAuthor = `${numTag} (${routeTag}${timeTag ? ` • ${timeTag}` : ''})`;
+          replyingMsgObj = {
+            docId: '',
+            author: quoteAuthor,
+            text: cleanReason.slice(0, 180)
+          };
+          replyBannerAuthorEl.textContent = `Ответ на ${quoteAuthor}`;
+          replyBannerTextEl.textContent = cleanReason;
+          replyBannerEl.classList.add('is-visible');
+
+          if (hasShot) {
+            setPendingAttachment({
+              kind: 'image',
+              url: rData.screenshot,
+              name: `${numTag} (${routeTag})`
+            });
+          }
+          setTimeout(() => msgInputEl.focus(), 50);
+        }).catch(() => {});
+      }
+
+
       const SMS_EMOJIS = ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤔','🤨','😐','🙄','😢','😭','😡','🤯','👍','👎','👏','🙏','🔥','❤️','💔','💯','🎉','✨','⚡','👀','🤝','✅','❌','🎵'];
       SMS_EMOJIS.forEach(em => {
         const b = document.createElement('button');
@@ -14063,8 +14118,15 @@
         if (activePeerUid && activePeerUid !== myUid) {
           peersMap.set(activePeerUid, { uid: activePeerUid, login: activePeerLogin || 'Пользователь', lastAt: 0, lastPreview: '', lastMine: false, unread: 0 });
         }
+        const filteredPending = localPendingMsgs.filter(pm => !allMessages.some(am =>
+          am.fromUid === pm.fromUid &&
+          am.toUid === pm.toUid &&
+          String(am.text || '') === String(pm.text || '') &&
+          Math.abs((Number(am.at) || 0) - (Number(pm.at) || 0)) < 15000
+        ));
+        const combinedMessages = [...allMessages, ...filteredPending].filter(m => !Array.isArray(m.hiddenFor) || !m.hiddenFor.includes(myUid));
 
-        const combinedMessages = [...allMessages, ...localPendingMsgs].filter(m => !Array.isArray(m.hiddenFor) || !m.hiddenFor.includes(myUid));
+
         combinedMessages.forEach(m => {
           const isIncoming = m.toUid === myUid;
           const peerUid = isIncoming ? m.fromUid : m.toUid;
@@ -14286,10 +14348,18 @@
           }
         }, () => {});
       };
-      const mergeAndRender = () => {
+            const mergeAndRender = () => {
         const map = new Map();
         [...incomingCache, ...outgoingCache].forEach(m => map.set(m.docId, m));
         allMessages = Array.from(map.values());
+        localPendingMsgs = localPendingMsgs.filter(pm => !allMessages.some(am =>
+          am.fromUid === pm.fromUid &&
+          am.toUid === pm.toUid &&
+          String(am.text || '') === String(pm.text || '') &&
+          Math.abs((Number(am.at) || 0) - (Number(pm.at) || 0)) < 15000
+        ));
+
+
         if (!activePeerUid && initialTargetLogin && allMessages.length > 0) {
           const lowPeer = initialTargetLogin.toLowerCase();
           const matched = allMessages.find(m => {
@@ -14443,15 +14513,22 @@
           };
           if (att) docPayload.attachment = att;
           if (replyData) docPayload.replyTo = replyData;
-
-          await db.collection('messages').add(docPayload);
+          const addedRef = await db.collection('messages').add(docPayload);
+          localPendingMsgs = localPendingMsgs.filter(x => x.docId !== tempId);
+          if (!allMessages.some(m => m.docId === addedRef.id)) {
+            allMessages.push({ docId: addedRef.id, ...docPayload });
+          }
+          renderChatAndThreads();
           msgInputEl.focus();
         } catch (err) {
+          localPendingMsgs = localPendingMsgs.filter(x => x.docId !== tempId);
+          renderChatAndThreads();
           alert('Ошибка отправки: ' + err.message);
                 } finally {
-          localPendingMsgs = localPendingMsgs.filter(x => x.docId !== tempId);
           sendBtnEl.disabled = false;
         }
+
+
       });
     }
 
@@ -18105,15 +18182,14 @@
               (senderLow && senderLow !== 'гость' && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === senderLow && isBanStillActive(b)))
             );
                                  const canBanSender = !isRepAdmin && Boolean((senderLow && senderLow !== 'гость') || (rep.ip && rep.ip !== 'не определён'));
-                       const canReplySender = !isRepAdmin && Boolean(senderLow && senderLow !== 'гость');
+                                  const repNumLabel = rep.reportNum ? `Жалоба #${Number(rep.reportNum)}` : 'Жалоба';
+            const canReplySender = !isRepAdmin && Boolean(senderLow && senderLow !== 'гость');
             const repReplyParams = new URLSearchParams({
               prefill: 'report',
-              rep_slug: rep.slug || '',
-              rep_reason: rawRepText || 'Скриншот без текста'
+              rep_id: rep.docId || ''
             });
             if (repResolvedUid) repReplyParams.set('to', repResolvedUid);
             const repReplyHref = canReplySender ? `/sms/${encodeURIComponent(senderLow)}?${repReplyParams.toString()}` : '';
-
             const repPrevBanned = String(rep.lastBannedAccount || '').trim();
             const repPrevLow = repPrevBanned.toLowerCase();
             const isRepPrevBannedActive = Boolean(
@@ -18127,9 +18203,10 @@
 
             li.innerHTML = `
               <span class="log-msg" style="min-width:0; flex:1; word-break:break-word;">
-                <span class="${isRepSenderBanned ? 'banned-author-tag' : ''}"><b>${senderLabel}</b></span>${repPrevSuffixHtml}${ipPart} → <a href="/${slugSafe}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">/${slugLabel}</a>: ${reasonLabel}
+                <span style="color:var(--muted); font-weight:700; margin-right:6px;">${escapeHtml(repNumLabel)}</span><span class="${isRepSenderBanned ? 'banned-author-tag' : ''}"><b>${senderLabel}</b></span>${repPrevSuffixHtml}${ipPart} → <a href="/${slugSafe}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;">/${slugLabel}</a>: ${reasonLabel}
                 ${shotHtml}
               </span>
+
 
               <span style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                 ${canReplySender ? `<a href="${repReplyHref}" target="_blank" class="panel-online-btn" style="text-decoration:none;" title="Ответить отправителю в личные сообщения">Ответить</a>` : ''}
