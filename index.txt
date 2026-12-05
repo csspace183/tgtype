@@ -6141,24 +6141,17 @@
            docPromise.then(async uDoc => {
         let premUntilVal = Number(uDoc?.premiumUntil || 0);
         let rawEm = extractSingleEmoji(uDoc?.nickEmoji || '');
-        let statusHidden = Boolean(uDoc?.nickEmojiHidden);
-        const stSnap = await db.collection('user_status').doc(low).get().catch(() => null);
-        if (stSnap && stSnap.exists) {
-          const stData = stSnap.data() || {};
-          premUntilVal = Number(stData.premiumUntil || 0);
-          rawEm = extractSingleEmoji(stData.nickEmoji || '');
-          statusHidden = Boolean(stData.nickEmojiHidden);
-        } else if (!premUntilVal || !rawEm) {
+                if (!premUntilVal || !rawEm) {
           const qSnap = await db.collection('users').where('login', '==', low).get().catch(() => { hadReadError = true; return null; });
           if (qSnap && !qSnap.empty) {
             qSnap.forEach(dItem => {
               const qData = dItem.data() || {};
               premUntilVal = Math.max(premUntilVal, Number(qData.premiumUntil || 0));
               if (!rawEm) rawEm = extractSingleEmoji(qData.nickEmoji || '');
+              if (uDoc && qData.nickEmojiHidden) uDoc.nickEmojiHidden = true;
             });
           }
         }
-        if (uDoc) uDoc.nickEmojiHidden = statusHidden;
 
         if (hadReadError && !rawEm) return;
                const isAdm = low === ADMIN_LOGIN;
@@ -12077,28 +12070,15 @@
               db.collection('users').doc(user.uid).get().then(async uDoc => {
                                 let uD = uDoc.exists ? (uDoc.data() || {}) : null;
                 let maxPremUntil = adminFlag ? 0 : Number(uD?.premiumUntil || 0);
-                if (login) {
-                  const statusDoc = await db.collection('user_status').doc(login).get().catch(() => null);
-                  if (statusDoc && statusDoc.exists) {
-                    const st = statusDoc.data() || {};
-                    if (!adminFlag) maxPremUntil = Number(st.premiumUntil || 0);
-                    if (!uD) uD = {};
-                    if (st.nickEmoji !== undefined) uD.nickEmoji = st.nickEmoji;
-                    if (st.nickEmojiHidden !== undefined) uD.nickEmojiHidden = st.nickEmojiHidden;
-                  } else {
-                    const qSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
-                    if (qSnap && !qSnap.empty) {
-                      qSnap.forEach(docItem => {
-                        const dt = docItem.data() || {};
-                        if (!adminFlag) maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
-                        if (!uD) uD = { ...dt };
-                        if (!uD.nickEmoji && dt.nickEmoji) uD.nickEmoji = dt.nickEmoji;
-                      });
-                    }
+                                if (login && adminFlag) {
+                  const qSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
+                  if (qSnap && !qSnap.empty) {
+                    qSnap.forEach(docItem => {
+                      const dt = docItem.data() || {};
+                      if (!uD) uD = { ...dt };
+                      if (!uD.nickEmoji && dt.nickEmoji) uD.nickEmoji = dt.nickEmoji;
+                    });
                   }
-                }
-                if (!adminFlag && Number(uD?.premiumUntil || 0) !== maxPremUntil) {
-                  db.collection('users').doc(user.uid).set({ uid: user.uid, login, premiumUntil: maxPremUntil }, { merge: true }).catch(() => {});
                 }
 
                 if (maxPremUntil <= Date.now()) {
@@ -13806,41 +13786,32 @@
         });
       }
       userSessionsList.sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0));
-                  if (login) {
+            if (login && isAdmin(currentUser)) {
         try {
           const sameLoginSnap = await db.collection('users').where('login', '==', login).get();
           sameLoginSnap.forEach(d => {
             const dt = d.data() || {};
             if (dt.allowDirectMessages === false) userDocData.allowDirectMessages = false;
             if (dt.showLastActivity === false) userDocData.showLastActivity = false;
-                        if (!userDocData.createdAt && dt.createdAt) userDocData.createdAt = dt.createdAt;
+            if (!userDocData.createdAt && dt.createdAt) userDocData.createdAt = dt.createdAt;
             if (!userDocData.nickEmoji && dt.nickEmoji) userDocData.nickEmoji = dt.nickEmoji;
             if (dt.nickEmojiHidden === true) userDocData.nickEmojiHidden = true;
             if (Number(dt.premiumUntil || 0) > Number(userDocData.premiumUntil || 0)) {
-
               userDocData.premiumUntil = dt.premiumUntil;
             }
           });
         } catch (e) {}
       }
 
-            const cachedDm = localStorage.getItem('tgtype_allow_dm_' + currentUser.uid);
+      const cachedDm = localStorage.getItem('tgtype_allow_dm_' + currentUser.uid);
       const cachedAct = localStorage.getItem('tgtype_show_act_' + currentUser.uid);
       const allowDmInitial = cachedDm !== null ? (cachedDm !== '0') : (userDocData.allowDirectMessages !== false);
       const showActivityInitial = cachedAct !== null ? (cachedAct !== '0') : (userDocData.showLastActivity !== false);
       const autoAudioInitial = isAudioAutoplayEnabled();
-            localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
+      localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
       const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
-      if (login) {
-        const stSettingsSnap = await db.collection('user_status').doc(String(login).toLowerCase()).get().catch(() => null);
-        if (stSettingsSnap && stSettingsSnap.exists) {
-          const stS = stSettingsSnap.data() || {};
-          userDocData.premiumUntil = Number(stS.premiumUntil || 0);
-          if (stS.nickEmoji !== undefined) userDocData.nickEmoji = stS.nickEmoji;
-          if (stS.nickEmojiHidden !== undefined) userDocData.nickEmojiHidden = stS.nickEmojiHidden;
-        }
-      }
       const settingsPremUntil = Number(userDocData.premiumUntil || 0);
+
       const isSettingsPremium = !isSettingsAdmin && settingsPremUntil > Date.now();
 
       if (!isSettingsAdmin && !isSettingsPremium) {
@@ -17734,11 +17705,10 @@
           });
                     const defaultPremEmoji = existingEmoji || '⭐';
           const grantPatch = { premiumUntil: nextUntil, nickEmoji: defaultPremEmoji, nickEmojiHidden: false };
-          await Promise.all([
-            db.collection('users').doc(foundPremUser.uid).set(grantPatch, { merge: true }),
-            db.collection('user_status').doc(targetLoginLow).set({ login: targetLoginLow, ...grantPatch }, { merge: true }),
-            ...allSameLoginDocs.docs.map(d => d.ref.set(grantPatch, { merge: true }))
-          ]);
+          await db.collection('users').doc(foundPremUser.uid).set(grantPatch, { merge: true });
+          if (allSameLoginDocs && !allSameLoginDocs.empty) {
+            await Promise.all(allSameLoginDocs.docs.map(d => d.id !== foundPremUser.uid ? d.ref.set(grantPatch, { merge: true }).catch(() => {}) : Promise.resolve()));
+          }
 
           const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', targetLoginLow).get().catch(() => null);
           if (userArtsSnap && !userArtsSnap.empty) {
@@ -17769,12 +17739,11 @@
                 try {
           const revokeLoginLow = foundPremUser.login.toLowerCase();
           const allSameLoginDocs = await db.collection('users').where('login', '==', revokeLoginLow).get().catch(() => null);
-                    const revokePatch = { premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false };
-          await Promise.all([
-            db.collection('users').doc(foundPremUser.uid).set(revokePatch, { merge: true }),
-            db.collection('user_status').doc(revokeLoginLow).set({ login: revokeLoginLow, ...revokePatch }, { merge: true }),
-            ...(allSameLoginDocs ? allSameLoginDocs.docs.map(d => d.ref.set(revokePatch, { merge: true })) : [])
-          ]);
+                              const revokePatch = { premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false };
+          await db.collection('users').doc(foundPremUser.uid).set(revokePatch, { merge: true });
+          if (allSameLoginDocs && !allSameLoginDocs.empty) {
+            await Promise.all(allSameLoginDocs.docs.map(d => d.id !== foundPremUser.uid ? d.ref.set(revokePatch, { merge: true }).catch(() => {}) : Promise.resolve()));
+          }
 
           const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', revokeLoginLow).get().catch(() => null);
           if (userArtsSnap && !userArtsSnap.empty) {
@@ -19599,11 +19568,10 @@
                   const newUntil = baseTs + addDays * 86400000;
                   const pLoginLow = pLogin.toLowerCase();
                   const sameDocs = await db.collection('users').where('login', '==', pLoginLow).get().catch(() => null);
-                                   await Promise.all([
-                    db.collection('users').doc(pUid).set({ premiumUntil: newUntil }, { merge: true }),
-                    db.collection('user_status').doc(pLoginLow).set({ login: pLoginLow, premiumUntil: newUntil }, { merge: true }),
-                    ...(sameDocs ? sameDocs.docs.map(d => d.ref.set({ premiumUntil: newUntil }, { merge: true })) : [])
-                  ]);
+                                                     await db.collection('users').doc(pUid).set({ premiumUntil: newUntil }, { merge: true });
+                  if (sameDocs && !sameDocs.empty) {
+                    await Promise.all(sameDocs.docs.map(d => d.id !== pUid ? d.ref.set({ premiumUntil: newUntil }, { merge: true }).catch(() => {}) : Promise.resolve()));
+                  }
 
                   const adminActor = getLoginName(currentUser);
 
@@ -19623,12 +19591,11 @@
                 try {
                   const pLoginLow = pLogin.toLowerCase();
                   const sameDocs = await db.collection('users').where('login', '==', pLoginLow).get().catch(() => null);
-                                    const revokePatch = { premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false };
-                  await Promise.all([
-                    db.collection('users').doc(pUid).set(revokePatch, { merge: true }),
-                    db.collection('user_status').doc(pLoginLow).set({ login: pLoginLow, ...revokePatch }, { merge: true }),
-                    ...(sameDocs ? sameDocs.docs.map(d => d.ref.set(revokePatch, { merge: true })) : [])
-                  ]);
+                                                     const revokePatch = { premiumUntil: 0, nickEmoji: '', nickEmojiHidden: false };
+                  await db.collection('users').doc(pUid).set(revokePatch, { merge: true });
+                  if (sameDocs && !sameDocs.empty) {
+                    await Promise.all(sameDocs.docs.map(d => d.id !== pUid ? d.ref.set(revokePatch, { merge: true }).catch(() => {}) : Promise.resolve()));
+                  }
 
                   const userArtsSnap = await db.collection('articles').where('ownerLogin', '==', pLoginLow).get().catch(() => null);
                   if (userArtsSnap && !userArtsSnap.empty) {
@@ -20936,11 +20903,16 @@
             list.push(u);
             byLoginMap.set(lk, list);
           });
-          byLoginMap.forEach((list, lk) => {
+                    byLoginMap.forEach((list, lk) => {
             if (list.length <= 1) return;
-            list.sort((a, b) => (Number(b.lastLoginAt) || 0) - (Number(a.lastLoginAt) || 0));
+            list.sort((a, b) => {
+              const aHasOwnUid = (a.uid && a._docId === a.uid) ? 1 : 0;
+              const bHasOwnUid = (b.uid && b._docId === b.uid) ? 1 : 0;
+              if (aHasOwnUid !== bHasOwnUid) return bHasOwnUid - aHasOwnUid;
+              return (Number(b.lastLoginAt) || 0) - (Number(a.lastLoginAt) || 0);
+            });
             const primary = list[0];
-                        let bestPrem = 0;
+            let bestPrem = 0;
             let bestReg = 0;
             let bestEmoji = extractSingleEmoji(primary.nickEmoji || '');
             list.forEach(item => {
@@ -20949,14 +20921,12 @@
               if (r > 0 && (!bestReg || r < bestReg)) bestReg = r;
               if (!bestEmoji && item.nickEmoji) bestEmoji = extractSingleEmoji(item.nickEmoji);
             });
-            const mergePatch = {};
+            const mergePatch = { uid: primary.uid || primary._docId, login: lk };
             if (bestPrem > Number(primary.premiumUntil || 0)) mergePatch.premiumUntil = bestPrem;
             if (bestReg > 0 && !Number(primary.createdAt || 0)) mergePatch.createdAt = bestReg;
             if (bestEmoji && !primary.nickEmoji) mergePatch.nickEmoji = bestEmoji;
 
-            if (Object.keys(mergePatch).length > 0) {
-              db.collection('users').doc(primary._docId).set(mergePatch, { merge: true }).catch(() => {});
-            }
+            db.collection('users').doc(primary._docId).set(mergePatch, { merge: true }).catch(() => {});
             list.slice(1).forEach(dup => {
               if (dup._docId && dup._docId !== primary._docId) {
                 db.collection('users').doc(dup._docId).delete().catch(() => {});
@@ -20964,7 +20934,8 @@
             });
           });
 
-          liveState.userDocs = snap.docs.map(d => d.data());
+          liveState.userDocs = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+
           loadedFlags.users = true;
           // Автоперенос старых приватных полей из users в закрытую коллекцию user_private
           snap.docs.forEach(d => {
