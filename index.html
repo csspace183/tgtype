@@ -14111,52 +14111,83 @@
           }
         });
       };
-      const deleteWholeThreadByAdmin = async (peerUid, peerLoginName) => {
-        if (!isAdmin(currentUser) || !peerUid) return;
-        const threadMsgs = allMessages.filter(m =>
-          ((m.fromUid === myUid && m.toUid === peerUid) || (m.fromUid === peerUid && m.toUid === myUid)) && m.docId
-        );
-        const ok = await openSiteConfirmModal(
-          'Удалить весь диалог',
-          `Удалить <b>весь диалог</b> между <b>${escapeHtml(myLogin)}</b> и <b>${escapeHtml(peerLoginName)}</b> (${threadMsgs.length} сообщ.)? Это действие необратимо.`,
-          'Удалить'
-        );
-        if (!ok) return;
-        try {
-          await Promise.all(threadMsgs.map(m => db.collection('messages').doc(m.docId).delete().catch(() => {})));
-          allMessages = allMessages.filter(m => !threadMsgs.some(tm => tm.docId === m.docId));
-          if (activePeerUid === peerUid) {
-            stopEditingSms();
-            stopReplyingSms();
-            activePeerUid = '';
-            activePeerLogin = '';
+            const openThreadDeleteDialog = (peerUid, peerLoginName) => {
+        if (!peerUid) return;
+        document.getElementById('smsDeleteConfirmOverlay')?.remove();
+        const overlay = document.createElement('div');
+        overlay.id = 'smsDeleteConfirmOverlay';
+        overlay.className = 'modal-bg';
+        overlay.style.display = 'flex';
+        overlay.innerHTML = `
+          <div class="sms-del-modal-box">
+            <div class="sms-del-modal-title">Удалить этот диалог?</div>
+            <label class="sms-del-check-row">
+              <input type="checkbox" id="smsDelForAllCheck" checked>
+              <span>Также удалить для ${escapeHtml(peerLoginName || 'собеседника')}</span>
+            </label>
+            <div class="sms-del-actions">
+              <button type="button" class="sms-del-text-btn" id="smsDelCancelBtn">Отмена</button>
+              <button type="button" class="sms-del-text-btn" id="smsDelConfirmBtn">Удалить</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(overlay);
+
+        const closeDelModal = () => overlay.remove();
+        overlay.addEventListener('click', e => { if (e.target === overlay) closeDelModal(); });
+        overlay.querySelector('#smsDelCancelBtn').addEventListener('click', closeDelModal);
+
+        overlay.querySelector('#smsDelConfirmBtn').addEventListener('click', async () => {
+          const forAll = overlay.querySelector('#smsDelForAllCheck').checked;
+          closeDelModal();
+          const threadMsgs = allMessages.filter(m =>
+            ((m.fromUid === myUid && m.toUid === peerUid) || (m.fromUid === peerUid && m.toUid === myUid)) && m.docId
+          );
+          try {
+            if (forAll) {
+              await Promise.all(threadMsgs.map(m => db.collection('messages').doc(m.docId).delete().catch(() => {})));
+              allMessages = allMessages.filter(m => !threadMsgs.some(tm => tm.docId === m.docId));
+              showToast('Удалено для всех');
+            } else {
+              await Promise.all(threadMsgs.map(m => db.collection('messages').doc(m.docId).update({
+                hiddenFor: firebase.firestore.FieldValue.arrayUnion(myUid)
+              }).catch(() => {})));
+              threadMsgs.forEach(m => {
+                m.hiddenFor = Array.isArray(m.hiddenFor) ? [...m.hiddenFor, myUid] : [myUid];
+              });
+              showToast('Удалено у вас');
+            }
+            if (activePeerUid === peerUid) {
+              stopEditingSms();
+              stopReplyingSms();
+              activePeerUid = '';
+              activePeerLogin = '';
+            }
+            renderChatAndThreads();
+          } catch (err) {
+            showToast('Ошибка удаления: ' + err.message, true);
           }
-          renderChatAndThreads();
-          const adminActor = getLoginName(currentUser);
-          writeSiteLog(`${adminActor}: Удалил весь диалог между ${myLogin} и ${peerLoginName} (${threadMsgs.length} сообщ.)`);
-          showToast('Диалог удалён', true);
-        } catch (err) {
-          showToast('Ошибка удаления диалога: ' + err.message, true);
-        }
+        });
       };
 
       const openThreadContextMenu = (x, y, peerObj) => {
-        if (!isAdmin(currentUser) || !peerObj || !peerObj.uid) return;
+        if (!peerObj || !peerObj.uid) return;
         closeSmsCtxMenu();
         smsCtxMenu.innerHTML = `
-          <button type="button" class="sms-ctx-item ctx-del-thread" style="color:#d9534f;">🗑️ Удалить весь диалог</button>
+          <button type="button" class="sms-ctx-item ctx-del-thread">🗑️ Удалить</button>
         `;
         smsCtxMenu.classList.add('open');
-        const mw = smsCtxMenu.offsetWidth || 205;
+        const mw = smsCtxMenu.offsetWidth || 165;
         const mh = smsCtxMenu.offsetHeight || 48;
         smsCtxMenu.style.left = Math.max(10, Math.min(window.innerWidth - mw - 10, x)) + 'px';
         smsCtxMenu.style.top = Math.max(10, Math.min(window.innerHeight - mh - 10, y)) + 'px';
 
         smsCtxMenu.querySelector('.ctx-del-thread')?.addEventListener('click', () => {
           closeSmsCtxMenu();
-          deleteWholeThreadByAdmin(peerObj.uid, peerObj.login || 'Пользователь');
+          openThreadDeleteDialog(peerObj.uid, peerObj.login || 'Пользователь');
         });
       };
+
       const openSmsContextMenu = (x, y, msgObj, isMine) => {
         const isLordmanAdmin = Boolean(currentUser && isAdmin(currentUser));
         if ((isAdminInspectMode && !isLordmanAdmin) || msgObj.isPending || !msgObj.docId) return;
@@ -14314,8 +14345,8 @@
               }
               renderChatAndThreads();
             });
-            item.addEventListener('contextmenu', e => {
-              if (!isAdmin(currentUser)) return;
+                        item.addEventListener('contextmenu', e => {
+              if (isAdminInspectMode && !isAdmin(currentUser)) return;
               e.preventDefault();
               e.stopPropagation();
               openThreadContextMenu(e.clientX, e.clientY, p);
