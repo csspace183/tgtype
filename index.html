@@ -5595,10 +5595,24 @@
       const mapUntil = Number(typeof entry === 'object' ? (entry?.until || 0) : (entry || 0));
       return Math.max(mapUntil, Number(fallbackUntil || 0));
     }
-    function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
+        function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
-
+    let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
+    function getUserNickEmoji(rawLogin, fallbackEmoji = '', fallbackHidden = false) {
+      const low = String(rawLogin || '').trim().toLowerCase();
+      if (!low) return '';
+      if (low === ADMIN_LOGIN) {
+        return extractSingleEmoji(globalAdminEmoji || fallbackEmoji || '');
+      }
+      if (!isLoginPremiumNow(low)) return '';
+      const entry = globalPremiumUsers[low];
+      if (entry && typeof entry === 'object' && 'emoji' in entry) {
+        return extractSingleEmoji(entry.emoji || '');
+      }
+      const cleanFb = extractSingleEmoji(fallbackEmoji || '');
+      return cleanFb || (!fallbackHidden ? '⭐' : '');
+    }
 
     let pendingSwitchTarget = null;
     let isQuickSwitching = false;
@@ -6187,57 +6201,16 @@
         return;
       }
       pendingAuthorMetaSync = null;
-
-      const resolvedTargetUid = ownerUid || currentArticleOwner || '';
-      let hadReadError = false;
-      const docPromise = resolvedTargetUid
-        ? db.collection('users').doc(resolvedTargetUid).get().then(s => (s.exists ? s.data() : null)).catch(() => { hadReadError = true; return null; })
-        : Promise.resolve(null);
-
-           docPromise.then(async uDoc => {
-        let premUntilVal = Number(uDoc?.premiumUntil || 0);
-        let rawEm = extractSingleEmoji(uDoc?.nickEmoji || '');
-                if (!premUntilVal || !rawEm) {
-          const qSnap = await db.collection('users').where('login', '==', low).get().catch(() => { hadReadError = true; return null; });
-          if (qSnap && !qSnap.empty) {
-            qSnap.forEach(dItem => {
-              const qData = dItem.data() || {};
-              premUntilVal = Math.max(premUntilVal, Number(qData.premiumUntil || 0));
-              if (!rawEm) rawEm = extractSingleEmoji(qData.nickEmoji || '');
-              if (uDoc && qData.nickEmojiHidden) uDoc.nickEmojiHidden = true;
-            });
-          }
-        }
-
-        if (hadReadError && !rawEm) return;
-               const isAdm = low === ADMIN_LOGIN;
-        const isPrem = !isAdm && premUntilVal > Date.now();
-        const isDocHidden = Boolean(uDoc?.nickEmojiHidden);
-        const finalColor = '';
-        const finalEmoji = isAdm
-          ? (rawEm || currentAuthorNickEmoji || '')
-          : (isPrem ? (rawEm || currentAuthorNickEmoji || (!isDocHidden ? '⭐' : '')) : '');
-
-        currentAuthorRoleColor = finalColor;
-        currentAuthorNickEmoji = finalEmoji;
-        if (finalEmoji) {
-          localStorage.setItem('tgtype_nick_emoji_login_' + low, finalEmoji);
-          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
-            db.collection('articles').doc(currentSlug).update({ ownerEmoji: finalEmoji }).catch(() => {});
-          }
-        } else {
-          localStorage.removeItem('tgtype_nick_emoji_login_' + low);
-          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
-            db.collection('articles').doc(currentSlug).update({ ownerEmoji: '' }).catch(() => {});
-          }
-        }
-
-        const targetEl = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
-        if (targetEl) {
-          targetEl.style.color = finalColor || '';
-          targetEl.textContent = cleanLogin + finalEmoji;
-        }
-      }).catch(() => {});
+      const finalEmoji = getUserNickEmoji(low, currentAuthorNickEmoji);
+      currentAuthorRoleColor = '';
+      currentAuthorNickEmoji = finalEmoji;
+      if (finalEmoji) localStorage.setItem('tgtype_nick_emoji_login_' + low, finalEmoji);
+      else localStorage.removeItem('tgtype_nick_emoji_login_' + low);
+      const targetEl = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
+      if (targetEl) {
+        targetEl.style.color = '';
+        targetEl.textContent = cleanLogin + finalEmoji;
+      }
 
     }
 
@@ -11545,26 +11518,40 @@
           updateSwitchAccButtonVisibility();
                    clickableAuthorsEnabled = cfg.clickableAuthorsEnabled !== false;
           localStorage.setItem('tgtype_clickable_authors', clickableAuthorsEnabled ? '1' : '0');
-
-          const prevPremJson = JSON.stringify(globalPremiumUsers);
+          const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
+          globalAdminEmoji = extractSingleEmoji(cfg.adminEmoji || '');
+          localStorage.setItem('tgtype_admin_emoji', globalAdminEmoji);
           globalPremiumUsers = (cfg.premiumUsers && typeof cfg.premiumUsers === 'object') ? { ...cfg.premiumUsers } : {};
-          const nextPremJson = JSON.stringify(globalPremiumUsers);
-          localStorage.setItem('tgtype_prem_users_map', nextPremJson);
+          const nextPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
+          localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
 
           if (currentUser) {
             const curLow = getLoginName(currentUser);
             const curIsAdmin = isAdmin(currentUser);
             const curIsPrem = !curIsAdmin && isLoginPremiumNow(curLow);
             localStorage.setItem('tgtype_is_premium', curIsPrem ? '1' : '0');
+            const curEm = getUserNickEmoji(curLow);
+            localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, curEm);
+            if (curLow) {
+              if (curEm) localStorage.setItem('tgtype_nick_emoji_login_' + curLow, curEm);
+              else localStorage.removeItem('tgtype_nick_emoji_login_' + curLow);
+            }
             if (authProfileBtn) {
               authProfileBtn.classList.toggle('is-role-admin', curIsAdmin);
               authProfileBtn.classList.toggle('is-role-premium', curIsPrem);
             }
           }
-                    if (window.__tgGlobalPremSyncedOnce && prevPremJson !== nextPremJson) {
+          if (window.__tgGlobalPremSyncedOnce && prevPremJson !== nextPremJson) {
             if (pathSlug === 'settings') loadSettingsPage();
             else if (pathSlug === 'premium') loadPremiumPage();
             else if (isUserProfileRoute) loadUserProfilePage();
+            else if (currentSlug && !['blog', 'panel', 'changelog', 'start', 'security', 'rules'].includes(pathSlug)) {
+              const authorEl = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
+              if (authorEl) {
+                const baseAuthor = authorEl.textContent.replace(/[^\x20-\x7E]/g, '').trim();
+                if (baseAuthor) authorEl.textContent = baseAuthor + getUserNickEmoji(baseAuthor);
+              }
+            }
           }
           window.__tgGlobalPremSyncedOnce = true;
 
@@ -12940,11 +12927,7 @@
         }
                 const allowDm = uData.allowDirectMessages !== false;
         const canSendSms = Boolean(resolvedUid && !isSelf && (allowDm || isLordmanViewer));
-        const rawProfEm = extractSingleEmoji(uData.nickEmoji || '');
-        const profileEmojiVal = isTargetAdmin
-          ? rawProfEm
-          : (isTargetPremium ? (rawProfEm || (!uData.nickEmojiHidden ? '⭐' : '')) : '');
-
+        const profileEmojiVal = getUserNickEmoji(displayLoginLow, uData.nickEmoji || '', Boolean(uData.nickEmojiHidden));
         const canEditProfileEmoji = Boolean(isSelf && (isTargetAdmin || isTargetPremium));
         let profileEmojiPartHtml = '';
         if (canEditProfileEmoji && !isGuestPreview) {
@@ -13067,20 +13050,26 @@
               if (profSaveBtn) profSaveBtn.disabled = true;
               if (profClearBtn) profClearBtn.disabled = true;
                            try {
-                const profEmPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
-                await db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login: displayLoginLow, ...profEmPatch }, { merge: true });
-                const dupSnap = await db.collection('users').where('login', '==', displayLoginLow).get().catch(() => null);
-                if (dupSnap && !dupSnap.empty) {
-                  await Promise.all(dupSnap.docs.map(d => d.id !== currentUser.uid ? d.ref.set(profEmPatch, { merge: true }).catch(() => {}) : Promise.resolve()));
+                                const profEmPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
+                if (displayLoginLow === ADMIN_LOGIN) {
+                  globalAdminEmoji = cleanEm;
+                  localStorage.setItem('tgtype_admin_emoji', cleanEm);
+                  await db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true });
+                } else {
+                  const curPremEntry = (globalPremiumUsers[displayLoginLow] && typeof globalPremiumUsers[displayLoginLow] === 'object')
+                    ? globalPremiumUsers[displayLoginLow]
+                    : { until: getUserPremiumUntil(displayLoginLow), uid: currentUser.uid };
+                  globalPremiumUsers[displayLoginLow] = { ...curPremEntry, emoji: cleanEm };
+                  localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+                  await db.collection('settings').doc('global').set({
+                    premiumUsers: { [displayLoginLow]: { emoji: cleanEm } }
+                  }, { merge: true });
                 }
-
-                               localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEm);
+                db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login: displayLoginLow, ...profEmPatch }, { merge: true }).catch(() => {});
+                localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEm);
                 if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + displayLoginLow, cleanEm);
                 else localStorage.removeItem('tgtype_nick_emoji_login_' + displayLoginLow);
-                const profArtsSnap = await db.collection('articles').where('ownerLogin', '==', displayLoginLow).get().catch(() => null);
-                if (profArtsSnap && !profArtsSnap.empty) {
-                  await Promise.all(profArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
-                }
+
                                curProfEmoji = cleanEm;
 
                 if (authProfileBtn) authProfileBtn.textContent = displayLoginLow;
@@ -13836,11 +13825,11 @@
       const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
 
             const canUseNickEmoji = isSettingsAdmin || isSettingsPremium;
-      const savedNickEmojiRaw = extractSingleEmoji(userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '');
-      const isSettingsEmojiHidden = Boolean(userDocData.nickEmojiHidden);
-      const currentNickEmoji = isSettingsAdmin
-        ? savedNickEmojiRaw
-        : (isSettingsPremium ? (savedNickEmojiRaw || (!isSettingsEmojiHidden ? '⭐' : '')) : '');
+            const currentNickEmoji = getUserNickEmoji(
+        login,
+        userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '',
+        Boolean(userDocData.nickEmojiHidden)
+      );
 
       const settingsLoginColor = isSettingsAdmin ? 'color:#ff3b30;' : (isSettingsPremium ? 'color:#58a6ff;' : '');
       const settingsRoleBadge = isSettingsAdmin
@@ -14042,16 +14031,22 @@
           localStorage.setItem('tgtype_show_act_' + currentUser.uid, patchObj.showLastActivity ? '1' : '0');
         }
         await db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login, ...patchObj }, { merge: true });
-               if (login) {
-          const dupSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
-          if (dupSnap && !dupSnap.empty) {
-            await Promise.all(dupSnap.docs.map(d => d.id !== currentUser.uid ? d.ref.set(patchObj, { merge: true }).catch(() => {}) : Promise.resolve()));
-          }
-          if ('nickEmoji' in patchObj) {
-            const myArtsSnap = await db.collection('articles').where('ownerLogin', '==', login).get().catch(() => null);
-            if (myArtsSnap && !myArtsSnap.empty) {
-              await Promise.all(myArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: patchObj.nickEmoji || '' }).catch(() => {})));
-            }
+                      if (login && 'nickEmoji' in patchObj) {
+          const lowLogin = login.toLowerCase();
+          const newEm = extractSingleEmoji(patchObj.nickEmoji || '');
+          if (lowLogin === ADMIN_LOGIN) {
+            globalAdminEmoji = newEm;
+            localStorage.setItem('tgtype_admin_emoji', newEm);
+            await db.collection('settings').doc('global').set({ adminEmoji: newEm }, { merge: true });
+          } else {
+            const curEntry = (globalPremiumUsers[lowLogin] && typeof globalPremiumUsers[lowLogin] === 'object')
+              ? globalPremiumUsers[lowLogin]
+              : { until: getUserPremiumUntil(lowLogin), uid: currentUser.uid };
+            globalPremiumUsers[lowLogin] = { ...curEntry, emoji: newEm };
+            localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+            await db.collection('settings').doc('global').set({
+              premiumUsers: { [lowLogin]: { emoji: newEm } }
+            }, { merge: true });
           }
         }
 
@@ -15308,30 +15303,38 @@
       requestAnimationFrame(() => {
         if (typeof renderChatAndThreads === 'function') renderChatAndThreads();
       });
-
       function resolvePeerInfo(uid, login) {
         const low = String(login || '').trim().toLowerCase();
         const cached = uid ? peerRoleCache.get(uid) : null;
-        if (low === ADMIN_LOGIN) {
-          if (uid && db && (!cached || (!cached.loading && Date.now() - (cached.fetchedAt || 0) > 25000))) {
-            peerRoleCache.set(uid, { ...(cached || {}), isAdmin: true, isPrem: false, loading: true });
-                                  db.collection('users').doc(uid).get().then(snap => {
-              const uData = snap.exists ? (snap.data() || {}) : {};
-              peerRoleCache.set(uid, { isAdmin: true, isPrem: false, emoji: extractSingleEmoji(uData.nickEmoji || ''), showActivity: uData.showLastActivity !== false, lastLoginAt: Number(uData.lastLoginAt || 0), fetchedAt: Date.now() });
-              renderChatAndThreads();
-            }).catch(() => {});
-          }
-          const canSeeAdm = Boolean(currentUser && isAdmin(currentUser)) || (cached?.showActivity !== false);
-          return { color: '#ff3b30', emoji: cached?.emoji || '', lastLoginAt: canSeeAdm ? (cached?.lastLoginAt || 0) : 0 };
+        const resolvedLow = String(cached?.login || low).trim().toLowerCase();
+        const isAdm = resolvedLow === ADMIN_LOGIN;
+        const isPrm = !isAdm && isLoginPremiumNow(resolvedLow);
+        const liveEmoji = getUserNickEmoji(resolvedLow, cached?.emoji || '');
+        const roleColor = isAdm ? '#ff3b30' : (isPrm ? '#58a6ff' : '');
+
+        if (uid && db && (!cached || (!cached.loading && Date.now() - (cached.fetchedAt || 0) > 25000))) {
+          peerRoleCache.set(uid, { ...(cached || {}), loading: true });
+          db.collection('users').doc(uid).get().then(snap => {
+            const uData = snap.exists ? (snap.data() || {}) : {};
+            const uLow = String(uData.login || low).trim().toLowerCase();
+            peerRoleCache.set(uid, {
+              emoji: extractSingleEmoji(uData.nickEmoji || ''),
+              showActivity: uData.showLastActivity !== false,
+              login: uData.login || login,
+              lastLoginAt: Number(uData.lastLoginAt || 0),
+              fetchedAt: Date.now()
+            });
+            renderChatAndThreads();
+          }).catch(() => {});
         }
-        if (cached && !cached.loading && Date.now() - (cached.fetchedAt || 0) <= 25000) {
-          const canSee = Boolean(currentUser && isAdmin(currentUser)) || (cached.showActivity !== false);
-          return {
-            color: cached.isAdmin ? '#ff3b30' : (cached.isPrem ? '#58a6ff' : ''),
-            emoji: (cached.isAdmin || cached.isPrem) ? (cached.emoji || '') : '',
-            lastLoginAt: canSee ? (cached.lastLoginAt || 0) : 0
-          };
-        }
+        const canSeeAct = Boolean(currentUser && isAdmin(currentUser)) || (cached?.showActivity !== false);
+        return {
+          color: roleColor,
+          emoji: liveEmoji,
+          lastLoginAt: canSeeAct ? (cached?.lastLoginAt || 0) : 0
+        };
+      }
+
         if (uid && db && (!cached || !cached.loading)) {
           peerRoleCache.set(uid, { ...(cached || {}), loading: true });
           db.collection('users').doc(uid).get().then(snap => {
@@ -16312,25 +16315,10 @@
               sendBtnEl.disabled = false;
               return;
             }
-                        const targetSnap = await db.collection('users').doc(activePeerUid).get();
+                                 const targetSnap = await db.collection('users').doc(activePeerUid).get();
             const targetData = targetSnap.exists ? (targetSnap.data() || {}) : {};
-            let peerAllowsDm = targetData.allowDirectMessages !== false;
-            let peerBlockedMe = Array.isArray(targetData.blockedUsers) && targetData.blockedUsers.includes(myUid);
-
-            const peerLoginLow = String(targetData.login || activePeerLogin || '').trim().toLowerCase();
-            if (peerLoginLow) {
-              const dupPeerSnap = await db.collection('users').where('login', '==', peerLoginLow).get().catch(() => null);
-              if (dupPeerSnap && !dupPeerSnap.empty) {
-                const sortedPeers = dupPeerSnap.docs
-                  .map(d => d.data() || {})
-                  .sort((a, b) => (Number(b.lastLoginAt) || 0) - (Number(a.lastLoginAt) || 0));
-                const latestDoc = sortedPeers[0];
-                if (latestDoc) {
-                  peerAllowsDm = latestDoc.allowDirectMessages !== false;
-                }
-                peerBlockedMe = sortedPeers.some(d => Array.isArray(d.blockedUsers) && d.blockedUsers.includes(myUid));
-              }
-            }
+            const peerAllowsDm = targetData.allowDirectMessages !== false;
+            const peerBlockedMe = Array.isArray(targetData.blockedUsers) && targetData.blockedUsers.includes(myUid);
 
             if (!peerAllowsDm) {
               showToast('Пользователь запретил отправлять ему сообщения', true);
@@ -17714,9 +17702,8 @@
           if (!existingEmoji && d.nickEmoji) existingEmoji = extractSingleEmoji(d.nickEmoji);
         });
         const defaultPremEmoji = existingEmoji || '⭐';
-
         // Мгновенно обновляем состояние и экран (0 мс)
-        globalPremiumUsers[targetLoginLow] = { until: nextUntil, uid: foundPremUser.uid || '' };
+        globalPremiumUsers[targetLoginLow] = { until: nextUntil, uid: foundPremUser.uid || '', emoji: defaultPremEmoji };
         localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
         foundPremUser.premiumUntil = nextUntil;
         premFoundStatusLabel.innerHTML = `Роль: <span style="color:#58a6ff; font-weight:700;">Премиум</span> (до ${formatRuDate(nextUntil)})`;
@@ -17726,14 +17713,12 @@
         premStatusMsg.textContent = `Премиум выдан пользователю ${foundPremUser.login} на ${days} дн. (до ${formatRuDate(nextUntil)}).`;
         showToast(`Премиум выдан: ${foundPremUser.login}`);
         renderLivePanel();
-
         try {
           await db.collection('settings').doc('global').set({
             premiumUsers: {
-              [targetLoginLow]: { until: nextUntil, uid: foundPremUser.uid || '' }
+              [targetLoginLow]: { until: nextUntil, uid: foundPremUser.uid || '', emoji: defaultPremEmoji }
             }
           }, { merge: true });
-
           matchedDocs.forEach(d => {
             if (d.uid) {
               db.collection('users').doc(d.uid).set({
