@@ -5664,7 +5664,47 @@
     switchPassModal.addEventListener('click', e => {
       if (e.target === switchPassModal) closeSwitchPassModal();
     });
-        async function performAccountSwitch(targetLogin, password) {
+         async function finalizeUserLogin(user, login, ipOverride = '') {
+      if (!user) return;
+      const uid = user.uid;
+      const cleanName = String(login || getLoginName(user) || '').trim().toLowerCase();
+      if (cleanName && user.displayName !== cleanName) {
+        await user.updateProfile({ displayName: cleanName }).catch(() => {});
+      }
+      const ip = ipOverride || await getClientIp();
+      if (uid && db && cleanName) {
+        const userPatch = {
+          uid: uid,
+          login: cleanName,
+          lastLoginAt: Date.now(),
+          lastAuthFailedAt: 0,
+          lastAuthFailedType: ''
+        };
+        const privPatch = {
+          uid: uid,
+          ip: ip,
+          countryCode: cachedClientCountry || '',
+          userAgent: navigator.userAgent || ''
+        };
+        const prevBannedOnLogin = getLastBannedAccount();
+        if (prevBannedOnLogin && prevBannedOnLogin.toLowerCase() !== cleanName) {
+          privPatch.lastBannedAccount = prevBannedOnLogin;
+        }
+        await Promise.all([
+          db.collection('users').doc(uid).set(userPatch, { merge: true }).catch(() => {}),
+          db.collection('user_private').doc(uid).set(privPatch, { merge: true }).catch(() => {})
+        ]);
+      }
+      clearAuthAttemptFailed();
+      localStorage.removeItem('tgtype_login_fails');
+      localStorage.removeItem('tgtype_login_lock');
+      localStorage.removeItem('tgtype_login_locked_at');
+      if (cleanName) {
+        writeSiteLog(`${cleanName}: Вошёл в аккаунт (IP: ${ip})`);
+      }
+    }
+
+    async function performAccountSwitch(targetLogin, password) {
       if (!auth || isQuickSwitching) return false;
       isQuickSwitching = true;
       switchAccBtn.disabled = true;
@@ -5673,7 +5713,8 @@
         await saveSwitchCred(targetLogin, password, prevAdminUid);
       }
       try {
-                await auth.signInWithEmailAndPassword(`${targetLogin}@tgtype.local`, password);
+        const cred = await auth.signInWithEmailAndPassword(`${targetLogin}@tgtype.local`, password);
+        await finalizeUserLogin(cred?.user, targetLogin);
         sessionStorage.removeItem('tgtype_page_hist_v1');
         sessionStorage.removeItem('tgtype_page_cur_v1');
         if (!prevAdminUid) {
@@ -5692,6 +5733,7 @@
         switchAccBtn.disabled = false;
       }
     }
+
 
     switchPassForm.addEventListener('submit', async e => {
       e.preventDefault();
@@ -12544,34 +12586,9 @@
               return;
             }
           }
-                    if (uid && db) {
-            const userPatch = {
-              uid: uid,
-              login: login,
-              lastLoginAt: Date.now(),
-              lastAuthFailedAt: 0,
-              lastAuthFailedType: ''
-            };
-            const privPatch = {
-              uid: uid,
-              ip: ip,
-              countryCode: cachedClientCountry || '',
-              userAgent: navigator.userAgent || ''
-            };
-            const prevBannedOnLogin = getLastBannedAccount();
-            if (prevBannedOnLogin && prevBannedOnLogin.toLowerCase() !== login) {
-              privPatch.lastBannedAccount = prevBannedOnLogin;
-            }
-            db.collection('users').doc(uid).set(userPatch, { merge: true }).catch(() => {});
-            db.collection('user_private').doc(uid).set(privPatch, { merge: true }).catch(() => {});
-          }
-
-          clearAuthAttemptFailed();
-          localStorage.removeItem('tgtype_login_fails');
-          localStorage.removeItem('tgtype_login_lock');
-          localStorage.removeItem('tgtype_login_locked_at');
-          writeSiteLog(`${login}: Вошёл в аккаунт (IP: ${ip})`);
+                   await finalizeUserLogin(cred?.user, login, ip);
           authModal.style.display = 'none';
+
           showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', 'Выйти', login);
 
           if (publishAfterAuth) {
