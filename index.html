@@ -14058,12 +14058,12 @@
           replyBannerThumbEl.src = '';
           replyBannerThumbEl.style.display = 'none';
         }
-      };
-
-      cancelEditMsgBtn?.addEventListener('click', () => {
+      };      cancelEditMsgBtn?.addEventListener('click', () => {
         stopEditingSms();
         msgInputEl.value = '';
+        if (isAdminInspectMode) composerWrapEl.style.display = 'none';
       });
+
       cancelReplyMsgBtn?.addEventListener('click', stopReplyingSms);
       const openSmsDeleteDialog = (msgObj) => {
         document.getElementById('smsDeleteConfirmOverlay')?.remove();
@@ -14111,20 +14111,69 @@
           }
         });
       };
+      const deleteWholeThreadByAdmin = async (peerUid, peerLoginName) => {
+        if (!isAdmin(currentUser) || !peerUid) return;
+        const threadMsgs = allMessages.filter(m =>
+          ((m.fromUid === myUid && m.toUid === peerUid) || (m.fromUid === peerUid && m.toUid === myUid)) && m.docId
+        );
+        const ok = await openSiteConfirmModal(
+          'Удалить весь диалог',
+          `Удалить <b>весь диалог</b> между <b>${escapeHtml(myLogin)}</b> и <b>${escapeHtml(peerLoginName)}</b> (${threadMsgs.length} сообщ.)? Это действие необратимо.`,
+          'Удалить'
+        );
+        if (!ok) return;
+        try {
+          await Promise.all(threadMsgs.map(m => db.collection('messages').doc(m.docId).delete().catch(() => {})));
+          allMessages = allMessages.filter(m => !threadMsgs.some(tm => tm.docId === m.docId));
+          if (activePeerUid === peerUid) {
+            stopEditingSms();
+            stopReplyingSms();
+            activePeerUid = '';
+            activePeerLogin = '';
+          }
+          renderChatAndThreads();
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(`${adminActor}: Удалил весь диалог между ${myLogin} и ${peerLoginName} (${threadMsgs.length} сообщ.)`);
+          showToast('Диалог удалён', true);
+        } catch (err) {
+          showToast('Ошибка удаления диалога: ' + err.message, true);
+        }
+      };
+
+      const openThreadContextMenu = (x, y, peerObj) => {
+        if (!isAdmin(currentUser) || !peerObj || !peerObj.uid) return;
+        closeSmsCtxMenu();
+        smsCtxMenu.innerHTML = `
+          <button type="button" class="sms-ctx-item ctx-del-thread" style="color:#d9534f;">🗑️ Удалить весь диалог</button>
+        `;
+        smsCtxMenu.classList.add('open');
+        const mw = smsCtxMenu.offsetWidth || 205;
+        const mh = smsCtxMenu.offsetHeight || 48;
+        smsCtxMenu.style.left = Math.max(10, Math.min(window.innerWidth - mw - 10, x)) + 'px';
+        smsCtxMenu.style.top = Math.max(10, Math.min(window.innerHeight - mh - 10, y)) + 'px';
+
+        smsCtxMenu.querySelector('.ctx-del-thread')?.addEventListener('click', () => {
+          closeSmsCtxMenu();
+          deleteWholeThreadByAdmin(peerObj.uid, peerObj.login || 'Пользователь');
+        });
+      };
 
       const openSmsContextMenu = (x, y, msgObj, isMine) => {
-        if (isAdminInspectMode || msgObj.isPending || !msgObj.docId) return;
+        const isLordmanAdmin = Boolean(currentUser && isAdmin(currentUser));
+        if ((isAdminInspectMode && !isLordmanAdmin) || msgObj.isPending || !msgObj.docId) return;
         closeSmsCtxMenu();
-        const canEdit = isMine && Boolean(msgObj.text);
+        const canReply = !isAdminInspectMode;
+        const canEdit = (isMine || isLordmanAdmin) && Boolean(msgObj.text);
         smsCtxMenu.innerHTML = `
-          <button type="button" class="sms-ctx-item ctx-reply">↩️ Ответить</button>
+          ${canReply ? '<button type="button" class="sms-ctx-item ctx-reply">↩️ Ответить</button>' : ''}
           ${canEdit ? '<button type="button" class="sms-ctx-item ctx-edit">✏️ Редактировать</button>' : ''}
           ${msgObj.text ? '<button type="button" class="sms-ctx-item ctx-copy">📋 Копировать текст</button>' : ''}
           <button type="button" class="sms-ctx-item ctx-del">🗑️ Удалить</button>
+          ${isLordmanAdmin && activePeerUid ? '<button type="button" class="sms-ctx-item ctx-del-chat" style="color:#d9534f; border-top:1px solid var(--border-light);">💥 Удалить весь диалог</button>' : ''}
         `;
         smsCtxMenu.classList.add('open');
-        const mw = smsCtxMenu.offsetWidth || 200;
-        const mh = smsCtxMenu.offsetHeight || 145;
+        const mw = smsCtxMenu.offsetWidth || 210;
+        const mh = smsCtxMenu.offsetHeight || 165;
         smsCtxMenu.style.left = Math.max(10, Math.min(window.innerWidth - mw - 10, x)) + 'px';
         smsCtxMenu.style.top = Math.max(10, Math.min(window.innerHeight - mh - 10, y)) + 'px';
 
@@ -14149,6 +14198,11 @@
           stopReplyingSms();
           setPendingAttachment(null);
           editingMsgObj = msgObj;
+          if (isAdminInspectMode) {
+            composerWrapEl.style.display = 'block';
+            attachBtnEl.style.display = 'none';
+            emojiBtnEl.style.display = 'none';
+          }
           editBannerTextEl.textContent = msgObj.text || '';
           editBannerEl.classList.add('is-visible');
           msgInputEl.value = msgObj.text || '';
@@ -14163,9 +14217,25 @@
           showToast('Скопировано');
         });
 
-        smsCtxMenu.querySelector('.ctx-del')?.addEventListener('click', () => {
+        smsCtxMenu.querySelector('.ctx-del')?.addEventListener('click', async () => {
           closeSmsCtxMenu();
+          if (isAdminInspectMode && isLordmanAdmin) {
+            try {
+              await db.collection('messages').doc(msgObj.docId).delete();
+              const adminActor = getLoginName(currentUser);
+              writeSiteLog(`${adminActor}: Удалил сообщение в диалоге ${myLogin} ↔ ${activePeerLogin}`);
+              showToast('Сообщение удалено', true);
+            } catch (err) {
+              showToast('Ошибка удаления: ' + err.message, true);
+            }
+            return;
+          }
           openSmsDeleteDialog(msgObj);
+        });
+
+        smsCtxMenu.querySelector('.ctx-del-chat')?.addEventListener('click', () => {
+          closeSmsCtxMenu();
+          deleteWholeThreadByAdmin(activePeerUid, activePeerLogin || 'Пользователь');
         });
       };
 
@@ -14255,7 +14325,7 @@
                 </div>
               </div>
             `;
-                           item.addEventListener('click', () => {
+                                     item.addEventListener('click', () => {
               if (activePeerUid !== p.uid) {
                 stopEditingSms();
                 stopReplyingSms();
@@ -14267,6 +14337,12 @@
                 activePeerLogin = p.login;
               }
               renderChatAndThreads();
+            });
+            item.addEventListener('contextmenu', e => {
+              if (!isAdmin(currentUser)) return;
+              e.preventDefault();
+              e.stopPropagation();
+              openThreadContextMenu(e.clientX, e.clientY, p);
             });
 
             threadsListEl.appendChild(item);
@@ -14284,11 +14360,15 @@
         const activePeerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
         const headerColor = activePeerInfo.color || 'inherit';
         const isPeerOnlineNow = Boolean(activePeerInfo.lastLoginAt && (Date.now() - activePeerInfo.lastLoginAt) <= 75 * 1000);
-                const subStatusHtml = isPeerOnlineNow
+        const subStatusHtml = isPeerOnlineNow
           ? '<span style="font-size:11.5px; font-weight:600; color:#28a745; margin-left:8px;">в сети</span>'
           : (activePeerInfo.lastLoginAt ? `<span style="font-size:11.5px; font-weight:400; color:var(--muted); margin-left:8px;">был(а) ${formatRuDate(activePeerInfo.lastLoginAt)}</span>` : '');
         chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:${headerColor}; text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>${subStatusHtml}`;
-        composerWrapEl.style.display = isAdminInspectMode ? 'none' : 'block';
+        composerWrapEl.style.display = (isAdminInspectMode && !editingMsgObj) ? 'none' : 'block';
+        if (!isAdminInspectMode) {
+          attachBtnEl.style.display = '';
+          emojiBtnEl.style.display = '';
+        }
 
         const dialogMsgs = combinedMessages
           .filter(m => (m.fromUid === myUid && m.toUid === activePeerUid) || (m.fromUid === activePeerUid && m.toUid === myUid))
@@ -14487,7 +14567,6 @@
         outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
         mergeAndRender();
       }, () => {});
-
       sendFormEl.addEventListener('submit', async e => {
         e.preventDefault();
         emojiPopoverEl.classList.remove('open');
@@ -14502,6 +14581,7 @@
           const oldText = editingMsgObj.text || '';
           stopEditingSms();
           msgInputEl.value = '';
+          if (isAdminInspectMode) composerWrapEl.style.display = 'none';
           if (txt === oldText) return;
           sendBtnEl.disabled = true;
           try {
@@ -14509,16 +14589,22 @@
               text: txt,
               editedAt: Date.now()
             });
+            if (isAdminInspectMode) {
+              const adminActor = getLoginName(currentUser);
+              writeSiteLog(`${adminActor}: Отредактировал сообщение пользователя ${myLogin} в диалоге с ${activePeerLogin}`);
+            }
             showToast('Сообщение изменено');
           } catch (err) {
             showToast('Ошибка редактирования: ' + err.message, true);
           } finally {
             sendBtnEl.disabled = false;
-            msgInputEl.focus();
+            if (!isAdminInspectMode) msgInputEl.focus();
           }
           return;
         }
+        if (isAdminInspectMode) return;
         const att = pendingAttachment;
+
         const replyData = replyingMsgObj ? { ...replyingMsgObj } : null;
         if ((!txt && !att) || !activePeerUid) return;
 
