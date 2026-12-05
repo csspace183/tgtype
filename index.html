@@ -14166,19 +14166,28 @@
             ((m.fromUid === myUid && m.toUid === peerUid) || (m.fromUid === peerUid && m.toUid === myUid)) && m.docId
           );
           try {
+                        const delIds = new Set(threadMsgs.map(tm => tm.docId));
             if (forAll) {
               await Promise.all(threadMsgs.map(m => db.collection('messages').doc(m.docId).delete().catch(() => {})));
-              allMessages = allMessages.filter(m => !threadMsgs.some(tm => tm.docId === m.docId));
+              incomingPrimary = incomingPrimary.filter(m => !delIds.has(m.docId));
+              incomingCache = incomingCache.filter(m => !delIds.has(m.docId));
+              outgoingCache = outgoingCache.filter(m => !delIds.has(m.docId));
+              allMessages = allMessages.filter(m => !delIds.has(m.docId));
               showToast('Удалено для всех');
             } else {
               await Promise.all(threadMsgs.map(m => db.collection('messages').doc(m.docId).update({
                 hiddenFor: firebase.firestore.FieldValue.arrayUnion(myUid)
               }).catch(() => {})));
-              threadMsgs.forEach(m => {
-                m.hiddenFor = Array.isArray(m.hiddenFor) ? [...m.hiddenFor, myUid] : [myUid];
+              [incomingPrimary, incomingCache, outgoingCache, allMessages].forEach(arr => {
+                arr.forEach(m => {
+                  if (delIds.has(m.docId)) {
+                    m.hiddenFor = Array.isArray(m.hiddenFor) ? [...m.hiddenFor, myUid] : [myUid];
+                  }
+                });
               });
               showToast('Удалено у вас');
             }
+
             if (activePeerUid === peerUid) {
               stopEditingSms();
               stopReplyingSms();
@@ -14562,38 +14571,46 @@
         incomingCache = Array.from(m.values());
         mergeAndRender();
       };
-
-      db.collection('messages').where('toUid', '==', myUid).onSnapshot(snap => {
-        incomingPrimary = snap.docs.map(d => {
-          const data = d.data() || {};
-          if (!isAdminInspectMode && !data.delivered) {
-            db.collection('messages').doc(d.id).update({ delivered: true }).catch(() => {});
-            data.delivered = true;
-          }
-          return { docId: d.id, ...data };
-        });
-        syncAllIncoming();
-        hideLoader();
-      }, () => hideLoader());
-
-      if (!isAdminInspectMode && myLogin === ADMIN_LOGIN && myUid !== 'admin_lordman') {
-        db.collection('messages').where('toUid', '==', 'admin_lordman').onSnapshot(snap => {
-          incomingAdminFallback = snap.docs.map(d => {
+      const bindSmsLiveQueries = () => {
+        db.collection('messages').where('toUid', '==', myUid).onSnapshot({ includeMetadataChanges: false }, snap => {
+          incomingPrimary = snap.docs.map(d => {
             const data = d.data() || {};
-            if (!data.delivered) {
-              db.collection('messages').doc(d.id).update({ delivered: true, toUid: myUid }).catch(() => {});
+            if (!isAdminInspectMode && !data.delivered) {
+              db.collection('messages').doc(d.id).update({ delivered: true }).catch(() => {});
               data.delivered = true;
             }
             return { docId: d.id, ...data };
           });
           syncAllIncoming();
-        }, () => {});
-      }
+          hideLoader();
+        }, () => {
+          hideLoader();
+          setTimeout(bindSmsLiveQueries, 3000);
+        });
 
-      db.collection('messages').where('fromUid', '==', myUid).onSnapshot(snap => {
-        outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
-        mergeAndRender();
-      }, () => {});
+        if (!isAdminInspectMode && myLogin === ADMIN_LOGIN && myUid !== 'admin_lordman') {
+          db.collection('messages').where('toUid', '==', 'admin_lordman').onSnapshot({ includeMetadataChanges: false }, snap => {
+            incomingAdminFallback = snap.docs.map(d => {
+              const data = d.data() || {};
+              if (!data.delivered) {
+                db.collection('messages').doc(d.id).update({ delivered: true, toUid: myUid }).catch(() => {});
+                data.delivered = true;
+              }
+              return { docId: d.id, ...data };
+            });
+            syncAllIncoming();
+          }, () => {});
+        }
+
+        db.collection('messages').where('fromUid', '==', myUid).onSnapshot({ includeMetadataChanges: false }, snap => {
+          outgoingCache = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+          mergeAndRender();
+        }, () => {
+          setTimeout(bindSmsLiveQueries, 3000);
+        });
+      };
+      bindSmsLiveQueries();
+
       sendFormEl.addEventListener('submit', async e => {
         e.preventDefault();
         emojiPopoverEl.classList.remove('open');
