@@ -1409,19 +1409,17 @@
     body.has-unread-sms .switch-acc-btn {
       left: calc(50% + 311px);
     }
-
     .author-profile-link {
       color: inherit;
       text-decoration: none;
       cursor: pointer;
       font-weight: 600;
-      border-bottom: 1px dashed transparent;
-      transition: color 0.15s ease, border-color 0.15s ease;
     }
     .author-profile-link:hover {
-      color: var(--link);
-      border-bottom-color: var(--link);
+      text-decoration: underline;
     }
+
+
         .settings-profile-hero {
       display: flex;
       flex-direction: column;
@@ -21788,10 +21786,19 @@
           currentArticleViewsLog = Array.isArray(data.viewsLog) ? data.viewsLog : [];
           const rawAuthor = Array.isArray(data.ownerLogin) ? data.ownerLogin.at(0) : (data.ownerLogin || '');
           const authorDisplay = rawAuthor || (data.author ? data.author.replace(/<[^>]*>/g, '').trim() : '');
+                    const applyAuthorRoleAndEmoji = (colorHex, emojiChar = '') => {
+            const targetNode = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
+            if (!targetNode) return;
+            if (colorHex) targetNode.style.color = colorHex;
+            targetNode.textContent = authorDisplay + (emojiChar || '');
+          };
+          const authorLow = String(authorDisplay || '').trim().toLowerCase();
+          const initialRoleColor = authorLow === ADMIN_LOGIN ? '#ff3b30' : '';
+          const roleStyleAttr = initialRoleColor ? ` style="color:${initialRoleColor};"` : '';
           const canClickAuthor = Boolean(data.ownerUid && authorDisplay && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
-                    if (canClickAuthor) {
-            const userHref = `/user/${encodeURIComponent(authorDisplay.toLowerCase())}`;
-            const linkHtml = `<a href="${userHref}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(authorDisplay)}</a>`;
+          if (canClickAuthor) {
+            const userHref = `/user/${encodeURIComponent(authorLow)}`;
+            const linkHtml = `<a href="${userHref}" class="author-profile-link"${roleStyleAttr} title="Открыть профиль автора">${escapeHtml(authorDisplay)}</a>`;
 
             if (data.customMeta !== undefined && String(data.customMeta).startsWith(authorDisplay)) {
               const tail = String(data.customMeta).slice(authorDisplay.length);
@@ -21803,10 +21810,43 @@
               metaInfoEl.innerHTML = linkHtml + escapeHtml(datePart);
             }
           } else if (data.customMeta !== undefined) {
-            metaInfoEl.textContent = data.customMeta;
+            if (authorDisplay && String(data.customMeta).startsWith(authorDisplay)) {
+              const tail = String(data.customMeta).slice(authorDisplay.length);
+              metaInfoEl.innerHTML = `<span class="author-role-name"${roleStyleAttr}>${escapeHtml(authorDisplay)}</span>` + escapeHtml(tail);
+            } else {
+              metaInfoEl.textContent = data.customMeta;
+            }
+          } else if (authorDisplay) {
+            const datePart = data.updatedAt ? ` • ${formatRuDate(data.updatedAt)}` : '';
+            metaInfoEl.innerHTML = `<span class="author-role-name"${roleStyleAttr}>${escapeHtml(authorDisplay)}</span>` + escapeHtml(datePart);
           } else {
             renderMeta(authorDisplay, data.updatedAt);
           }
+
+          if (db && authorLow) {
+            const fetchAuthorDoc = data.ownerUid
+              ? db.collection('users').doc(data.ownerUid).get().then(s => (s.exists ? s.data() : null)).catch(() => null)
+              : Promise.resolve(null);
+            fetchAuthorDoc.then(async uDoc => {
+              let resolvedDoc = uDoc;
+              let premUntilVal = Number(resolvedDoc?.premiumUntil || 0);
+              let rawEm = extractSingleEmoji(resolvedDoc?.nickEmoji || '');
+              if (!premUntilVal || !rawEm) {
+                const qSnap = await db.collection('users').where('login', '==', authorLow).limit(1).get().catch(() => null);
+                if (qSnap && !qSnap.empty) {
+                  const qData = qSnap.docs[0].data() || {};
+                  premUntilVal = Math.max(premUntilVal, Number(qData.premiumUntil || 0));
+                  if (!rawEm) rawEm = extractSingleEmoji(qData.nickEmoji || '');
+                }
+              }
+              const isAdmAuth = authorLow === ADMIN_LOGIN;
+              const isPremAuth = !isAdmAuth && premUntilVal > Date.now();
+              const finalColor = isAdmAuth ? '#ff3b30' : (isPremAuth ? '#58a6ff' : '');
+              const finalEmoji = (isAdmAuth || isPremAuth) ? rawEm : '';
+              if (finalColor || finalEmoji) applyAuthorRoleAndEmoji(finalColor, finalEmoji);
+            }).catch(() => {});
+          }
+
 
                     document.title = titleEl.innerText || 'tgtype';
           setStatus('');
@@ -21868,12 +21908,24 @@
         const dotIdx = metaRaw.indexOf(' • ');
         const authorPart = dotIdx > -1 ? metaRaw.slice(0, dotIdx).trim() : metaRaw.trim();
         const tailPart = dotIdx > -1 ? metaRaw.slice(dotIdx) : '';
+                const authorPartLow = authorPart.toLowerCase();
+        const isSelfRestored = Boolean(currentUser && getLoginName(currentUser) === authorPartLow);
+        const cachedSelfPrem = isSelfRestored && localStorage.getItem('tgtype_is_premium') === '1';
+        const restoredColor = authorPartLow === ADMIN_LOGIN ? '#ff3b30' : (cachedSelfPrem ? '#58a6ff' : '');
+        const restoredEmoji = (isSelfRestored && (authorPartLow === ADMIN_LOGIN || cachedSelfPrem))
+          ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '')
+          : '';
+        const restoredStyle = restoredColor ? ` style="color:${restoredColor};"` : '';
         const canLink = Boolean(authorPart && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
         if (canLink) {
-          metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(authorPart.toLowerCase())}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(authorPart)}</a>${escapeHtml(tailPart)}`;
+          metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(authorPartLow)}" class="author-profile-link"${restoredStyle} title="Открыть профиль автора">${escapeHtml(authorPart + restoredEmoji)}</a>${escapeHtml(tailPart)}`;
+        } else if (authorPart) {
+          metaInfoEl.innerHTML = `<span class="author-role-name"${restoredStyle}>${escapeHtml(authorPart + restoredEmoji)}</span>${escapeHtml(tailPart)}`;
         } else {
           metaInfoEl.textContent = metaRaw;
         }
+
+
       }
 
       refreshAllCodeBlocks(true);
@@ -22413,10 +22465,18 @@ const titleText = titleEl.innerText.trim();
         clearDraftFromLocal();
         const savedAuthorDisplay = payload.ownerLogin || getLoginName(currentUser);
         const savedOwnerUid = payload.ownerUid || currentArticleOwner || '';
+                const savedAuthorLow = String(savedAuthorDisplay || '').trim().toLowerCase();
+        const isSavedSelf = Boolean(currentUser && getLoginName(currentUser) === savedAuthorLow);
+        const isSavedAuthorSelfPrem = isSavedSelf && localStorage.getItem('tgtype_is_premium') === '1';
+        const savedAuthorColor = savedAuthorLow === ADMIN_LOGIN ? '#ff3b30' : (isSavedAuthorSelfPrem ? '#58a6ff' : '');
+        const savedAuthorEmoji = (isSavedSelf && (savedAuthorLow === ADMIN_LOGIN || isSavedAuthorSelfPrem))
+          ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '')
+          : '';
+        const savedAuthorStyle = savedAuthorColor ? ` style="color:${savedAuthorColor};"` : '';
         const canClickAfterSave = Boolean(savedOwnerUid && savedAuthorDisplay && (clickableAuthorsEnabled || isAdmin(currentUser)));
-                if (canClickAfterSave) {
-          const userHref = `/user/${encodeURIComponent(savedAuthorDisplay.toLowerCase())}`;
-          const linkHtml = `<a href="${userHref}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(savedAuthorDisplay)}</a>`;
+        if (canClickAfterSave) {
+          const userHref = `/user/${encodeURIComponent(savedAuthorLow)}`;
+          const linkHtml = `<a href="${userHref}" class="author-profile-link"${savedAuthorStyle} title="Открыть профиль автора">${escapeHtml(savedAuthorDisplay + savedAuthorEmoji)}</a>`;
 
           const metaStr = isAdmin(currentUser) ? String(payload.customMeta || '') : `${savedAuthorDisplay} • ${formatRuDate(now)}`;
           if (metaStr.startsWith(savedAuthorDisplay)) {
@@ -22426,9 +22486,30 @@ const titleText = titleEl.innerText.trim();
           }
         } else if (isAdmin(currentUser)) {
           metaInfoEl.textContent = payload.customMeta;
+        } else if (savedAuthorDisplay) {
+          const datePart = ` • ${formatRuDate(now)}`;
+          metaInfoEl.innerHTML = `<span class="author-role-name"${savedAuthorStyle}>${escapeHtml(savedAuthorDisplay + savedAuthorEmoji)}</span>` + escapeHtml(datePart);
         } else {
           renderMeta(savedAuthorDisplay, now);
         }
+        if (db && savedAuthorLow && !isSavedSelf) {
+          db.collection('users').where('login', '==', savedAuthorLow).limit(1).get().then(qSnap => {
+            if (qSnap && !qSnap.empty) {
+              const uD = qSnap.docs[0].data() || {};
+              const isAdmS = savedAuthorLow === ADMIN_LOGIN;
+              const isPremS = !isAdmS && Number(uD.premiumUntil || 0) > Date.now();
+              const colS = isAdmS ? '#ff3b30' : (isPremS ? '#58a6ff' : '');
+              const emS = (isAdmS || isPremS) ? extractSingleEmoji(uD.nickEmoji || '') : '';
+              const targetEl = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
+              if (targetEl) {
+                if (colS) targetEl.style.color = colS;
+                targetEl.textContent = savedAuthorDisplay + emS;
+              }
+            }
+          }).catch(() => {});
+        }
+
+
         currentArticleUpdatedAt = now;
         currentSlug = targetSlug;
                 window.history.pushState({}, '', '/' + targetSlug);
