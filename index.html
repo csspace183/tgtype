@@ -7129,9 +7129,36 @@
       if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
         storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
       }
-      const inCode = e.target.closest('.tg-code-block');
-      if (inCode && e.target.closest('code, .tg-code-lang, .tg-code-tag')) return;
+            const inCode = e.target.closest('.tg-code-block');
+      const codeInnerField = inCode && e.target.closest('code, .tg-code-lang, .tg-code-tag');
+      if (codeInnerField) {
+        const onCodeMouseUp = () => {
+          window.removeEventListener('mouseup', onCodeMouseUp, true);
+          const sel = window.getSelection();
+          if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+          const r = sel.getRangeAt(0);
+          if (!codeInnerField.contains(r.startContainer) || !codeInnerField.contains(r.endContainer)) {
+            const clamped = document.createRange();
+            if (codeInnerField.contains(r.startContainer)) {
+              clamped.setStart(r.startContainer, r.startOffset);
+            } else {
+              clamped.setStart(codeInnerField, 0);
+            }
+            if (codeInnerField.contains(r.endContainer)) {
+              clamped.setEnd(r.endContainer, r.endOffset);
+            } else {
+              clamped.selectNodeContents(codeInnerField);
+              clamped.collapse(false);
+            }
+            sel.removeAllRanges();
+            sel.addRange(clamped);
+          }
+        };
+        window.addEventListener('mouseup', onCodeMouseUp, true);
+        return;
+      }
       isDraggingStorySelection = true;
+
       didDragStorySelection = false;
       dragStartX = e.clientX;
       dragStartY = e.clientY;
@@ -7883,14 +7910,15 @@
         blocks.forEach(b => b.classList.remove('is-selected-block'));
         return;
       }
-
       const range = sel.getRangeAt(0);
+      const anchorEl = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+      const startedInCodeField = anchorEl?.closest('.tg-code-block code, .tg-code-block .tg-code-lang, .tg-code-block .tg-code-tag');
       const insideSingleCode = range.commonAncestorContainer?.nodeType === 1
         ? range.commonAncestorContainer.closest('.tg-code-block')
         : range.commonAncestorContainer?.parentElement?.closest('.tg-code-block');
 
       blocks.forEach(b => {
-        if (insideSingleCode === b) {
+        if (insideSingleCode === b || (startedInCodeField && b.contains(startedInCodeField))) {
           b.classList.remove('is-selected-block');
         } else {
           let intersects = false;
@@ -7898,6 +7926,7 @@
           b.classList.toggle('is-selected-block', intersects);
         }
       });
+
     }
 
     document.addEventListener('selectionchange', () => {
