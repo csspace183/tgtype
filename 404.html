@@ -20838,13 +20838,21 @@
     function finishEditingTransition(restoreInitial = false) {
       const keepY = window.scrollY;
       const storyTopBefore = storyEl.getBoundingClientRect().top;
-            if (restoreInitial) {
+             if (restoreInitial) {
         titleEl.innerHTML = initialSnapshot.title;
         storyEl.innerHTML = initialSnapshot.story;
-        if (currentUser && isAdmin(currentUser)) {
-          metaInfoEl.textContent = initialSnapshot.meta;
+        const metaRaw = initialSnapshot.meta || '';
+        const dotIdx = metaRaw.indexOf(' • ');
+        const authorPart = dotIdx > -1 ? metaRaw.slice(0, dotIdx).trim() : metaRaw.trim();
+        const tailPart = dotIdx > -1 ? metaRaw.slice(dotIdx) : '';
+        const canLink = Boolean(authorPart && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
+        if (canLink) {
+          metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(authorPart.toLowerCase())}" class="author-profile-link" title="Открыть профиль автора">${escapeHtml(authorPart)}</a>${escapeHtml(tailPart)}`;
+        } else {
+          metaInfoEl.textContent = metaRaw;
         }
       }
+
       refreshAllCodeBlocks(true);
 
       const rowRect = toolbarRow.getBoundingClientRect();
