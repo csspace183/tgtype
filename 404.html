@@ -11886,14 +11886,18 @@
                                               let uD = uDoc.exists ? (uDoc.data() || {}) : null;
                 const cachedUidPrem = Number(localStorage.getItem('tgtype_prem_until_' + user.uid) || 0);
                 let maxPremUntil = Math.max(Number(uD?.premiumUntil || 0), cachedUidPrem > Date.now() ? cachedUidPrem : 0);
-                if (!maxPremUntil && login && !adminFlag) {
-                  const qSnap = await db.collection('users').where('login', '==', login).limit(1).get().catch(() => null);
+                                if ((!maxPremUntil || !uD?.nickEmoji) && login) {
+                  const qSnap = await db.collection('users').where('login', '==', login).get().catch(() => null);
                   if (qSnap && !qSnap.empty) {
-                    const dt = qSnap.docs[0].data() || {};
-                    maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
-                    if (!uD) uD = dt;
+                    qSnap.forEach(docItem => {
+                      const dt = docItem.data() || {};
+                      if (!adminFlag) maxPremUntil = Math.max(maxPremUntil, Number(dt.premiumUntil || 0));
+                      if (!uD) uD = { ...dt };
+                      if (!uD.nickEmoji && dt.nickEmoji) uD.nickEmoji = dt.nickEmoji;
+                    });
                   }
                 }
+
                 if (maxPremUntil > Date.now()) {
                   localStorage.setItem('tgtype_prem_until_' + user.uid, String(maxPremUntil));
                 } else {
@@ -13577,7 +13581,7 @@
         });
       }
       userSessionsList.sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0));
-            if (login) {
+                  if (login) {
         try {
           const sameLoginSnap = await db.collection('users').where('login', '==', login).get();
           sameLoginSnap.forEach(d => {
@@ -13585,12 +13589,14 @@
             if (dt.allowDirectMessages === false) userDocData.allowDirectMessages = false;
             if (dt.showLastActivity === false) userDocData.showLastActivity = false;
             if (!userDocData.createdAt && dt.createdAt) userDocData.createdAt = dt.createdAt;
+            if (!userDocData.nickEmoji && dt.nickEmoji) userDocData.nickEmoji = dt.nickEmoji;
             if (Number(dt.premiumUntil || 0) > Number(userDocData.premiumUntil || 0)) {
               userDocData.premiumUntil = dt.premiumUntil;
             }
           });
         } catch (e) {}
       }
+
             const cachedDm = localStorage.getItem('tgtype_allow_dm_' + currentUser.uid);
       const cachedAct = localStorage.getItem('tgtype_show_act_' + currentUser.uid);
       const allowDmInitial = cachedDm !== null ? (cachedDm !== '0') : (userDocData.allowDirectMessages !== false);
