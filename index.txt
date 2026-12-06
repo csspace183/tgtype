@@ -13935,17 +13935,18 @@
 
           });
         }
-
-        const isGuestPreview = params.get('view') === 'guest';
+        const viewParam = (params.get('view') || '').trim().toLowerCase();
+        const isPreviewMode = viewParam === 'guest' || viewParam === 'auth';
+        const isUnauthGuestView = viewParam === 'guest';
+        const isGuestPreview = isPreviewMode;
         const viewerLoginLow = currentUser ? getLoginName(currentUser) : '';
-        const isSelf = !isGuestPreview && Boolean(
+        const isSelf = !isPreviewMode && Boolean(
           currentUser && (
             (resolvedUid && currentUser.uid === resolvedUid) ||
             (viewerLoginLow && viewerLoginLow === displayLoginLow)
           )
         );
-               const isLordmanViewer = !isGuestPreview && Boolean(currentUser && isAdmin(currentUser));
-
+        const isLordmanViewer = !isPreviewMode && Boolean(currentUser && isAdmin(currentUser));
         if (isSelf || isViewerSameLogin) isOnlineNow = true;
                // Определение роли: Админ / Премиум / Пользователь
                if (!window.__tgGlobalPremSyncedOnce && db) {
@@ -14033,10 +14034,21 @@
             </div>
           `;
         }
+               const previewBannerHtml = isPreviewMode ? `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); font-size:12.5px;">
+            <span style="color:var(--muted);">Предпросмотр профиля со стороны:</span>
+            <div style="display:inline-flex; align-items:center; gap:4px; background:var(--bg); border:1px solid var(--border); border-radius:999px; padding:3px;">
+              <a href="/user/${encodeURIComponent(displayLoginLow)}?view=auth" style="padding:4px 12px; border-radius:999px; font-size:12px; font-weight:600; text-decoration:none; ${!isUnauthGuestView ? 'background:var(--text); color:var(--bg);' : 'color:var(--muted);'}">Авторизованный</a>
+              <a href="/user/${encodeURIComponent(displayLoginLow)}?view=guest" style="padding:4px 12px; border-radius:999px; font-size:12px; font-weight:600; text-decoration:none; ${isUnauthGuestView ? 'background:var(--text); color:var(--bg);' : 'color:var(--muted);'}">Гость</a>
+            </div>
+          </div>
+        ` : '';
         const wrap = document.createElement('div');
         wrap.className = 'panel-wrap';
         wrap.innerHTML = `
+          ${previewBannerHtml}
           <div class="social-profile-card">
+
             <div class="social-profile-cover"></div>
             <div class="social-profile-body">
               <div class="social-profile-avatar" aria-hidden="true">
@@ -14080,7 +14092,7 @@
                   </div>
 
                 ` : ''}
-                ${(!isSelf && resolvedUid) ? `
+                                ${(!isSelf && !isUnauthGuestView && resolvedUid) ? `
                   <button type="button" id="userProfileBlockBtn" style="margin-top:4px; background:none; border:none; padding:4px 10px; font-size:12px; font-weight:500; color:var(--muted); cursor:pointer; transition:color 0.15s ease;">Заблокировать</button>
                 ` : ''}
               </div>
@@ -14094,11 +14106,17 @@
 
         const profEmojiBtn = wrap.querySelector('#profNickEmojiBtn');
         const profEmojiPopover = wrap.querySelector('#profNickEmojiPopover');
-        if (profEmojiWrap && profEmojiBtn && profEmojiPopover) {
-          profEmojiBtn.addEventListener('click', e => {
-            e.stopPropagation();
-            profEmojiPopover.classList.toggle('open');
-          });
+              if (profEmojiWrap && profEmojiBtn && profEmojiPopover) {
+        let profInfoAutoTimer = null;
+        profEmojiBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          const willOpen = !profEmojiPopover.classList.contains('open');
+          profEmojiPopover.classList.toggle('open', willOpen);
+          if (profInfoAutoTimer) clearTimeout(profInfoAutoTimer);
+          if (willOpen && !canEditProfileEmoji) {
+            profInfoAutoTimer = setTimeout(() => profEmojiPopover.classList.remove('open'), 2500);
+          }
+        });
           profEmojiPopover.addEventListener('click', e => e.stopPropagation());
           document.addEventListener('click', () => profEmojiPopover.classList.remove('open'));
           document.addEventListener('keydown', e => {
@@ -15127,7 +15145,7 @@
                 <div class="panel-toggle-title">Публичный вид профиля</div>
                 <div class="panel-toggle-desc">Открывает вашу страницу так, как её видят другие пользователи сайта</div>
               </div>
-              <a href="/user/${encodeURIComponent(login.toLowerCase())}?view=guest" target="_blank" class="panel-online-btn" style="padding:6px 12px; font-size:12px; text-decoration:none; flex-shrink:0;">Посмотреть</a>
+              <a href="/user/${encodeURIComponent(login.toLowerCase())}?view=auth" target="_blank" class="panel-online-btn" style="padding:6px 12px; font-size:12px; text-decoration:none; flex-shrink:0;">Посмотреть</a>
             </li>
           </ul>
         </div>
@@ -17133,7 +17151,12 @@
                 const subStatusHtml = isPeerOnlineNow
           ? '<span style="font-size:11.5px; font-weight:600; color:#28a745; margin-left:8px;">в сети</span>'
           : (activePeerInfo.lastLoginAt ? `<span style="font-size:11.5px; font-weight:400; color:var(--muted); margin-left:8px;">был(а) ${formatRuDate(activePeerInfo.lastLoginAt)}</span>` : '');
-        chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(String(activePeerLogin || '').toLowerCase())}" style="color:${headerColor}; text-decoration:none;">${escapeHtml((activePeerLogin || 'Пользователем') + (activePeerInfo.emoji || ''))}</a>${subStatusHtml}`;
+        const peerLowForHeader = String(activePeerLogin || '').trim().toLowerCase();
+      const headerEmojiHtml = (activePeerInfo.emoji && window.buildAuthorEmojiBadgeHtml)
+        ? window.buildAuthorEmojiBadgeHtml(activePeerInfo.emoji, peerLowForHeader, activePeerUid)
+        : escapeHtml(activePeerInfo.emoji || '');
+      chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(peerLowForHeader)}" style="color:${headerColor}; text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>${headerEmojiHtml}${subStatusHtml}`;
+      if (window.bindAuthorEmojiPopover) window.bindAuthorEmojiPopover(chatHeaderEl);
         composerWrapEl.style.display = 'block';
         attachBtnEl.style.display = '';
         emojiBtnEl.style.display = '';
