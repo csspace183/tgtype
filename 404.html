@@ -7236,22 +7236,24 @@
       const pickBtn = document.getElementById('newPostAuthorPickBtn');
       const pickMenu = document.getElementById('newPostAuthorPickMenu');
       if (!pickWrap || !pickBtn || !pickMenu) return;
-      const renderMenu = () => {
+            const renderMenu = () => {
         const beforeDotCur = (metaInfoEl.innerText.split(' • ')[0] || '').replace(/[^\x20-\x7E]/g, '').trim();
+        const realOwner = (currentSlug && currentArticleOwnerLogin) ? currentArticleOwnerLogin.trim() : '';
         const selected = currentSlug
-          ? (beforeDotCur || currentArticleOwnerLogin || ADMIN_LOGIN)
+          ? (beforeDotCur || realOwner || ADMIN_LOGIN)
           : getSelectedImpersonateAuthor();
         const customList = readImpersonateLogins();
         pickMenu.innerHTML = '';
 
-        const addRow = (loginText, removable = false) => {
+        const addRow = (loginText, removable = false, hintTag = '') => {
           const isSel = selected.toLowerCase() === loginText.toLowerCase();
           const lowKey = loginText.toLowerCase();
           const rowEm = extractSingleEmoji(getUserNickEmoji(lowKey) || localStorage.getItem('tgtype_nick_emoji_login_' + lowKey) || '');
+          const tagHtml = hintTag ? ` <span style="font-size:11px; color:var(--muted); font-weight:400;">(${escapeHtml(hintTag)})</span>` : '';
           const row = document.createElement('div');
           row.className = 'imp-opt-row' + (isSel ? ' is-selected' : '');
           row.innerHTML = `
-            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText + rowEm)}${isSel ? ' ✓' : ''}</span>
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText + rowEm)}${tagHtml}${isSel ? ' ✓' : ''}</span>
             ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
           `;
                     row.addEventListener('click', async e => {
@@ -7292,14 +7294,15 @@
           });
           pickMenu.appendChild(row);
         };
-
         addRow(ADMIN_LOGIN, false);
         const sep = document.createElement('div');
         sep.className = 'imp-sep';
         pickMenu.appendChild(sep);
 
+        if (realOwner && realOwner.toLowerCase() !== ADMIN_LOGIN && !customList.some(x => x.toLowerCase() === realOwner.toLowerCase())) {
+          addRow(realOwner, false, 'автор');
+        }
         customList.forEach(itemLogin => addRow(itemLogin, true));
-
         const addWrap = document.createElement('div');
         addWrap.style.cssText = 'display:flex; justify-content:center; padding-top:6px; margin-top:4px; border-top:1px dashed var(--border-light);';
         addWrap.innerHTML = '<button type="button" class="prem-add-row-btn" id="newPostImpPlusBtn" title="Добавить логин автора">+</button>';
