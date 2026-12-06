@@ -5724,9 +5724,10 @@
         let switchFeatureEnabled = localStorage.getItem('tgtype_switch_btn_enabled') !== '0';
     let clickableAuthorsEnabled = localStorage.getItem('tgtype_clickable_authors') !== '0';
     let allowDeleteProfileEnabled = localStorage.getItem('tgtype_allow_del_profile') !== '0';
-    let globalDmDisabled = localStorage.getItem('tgtype_disable_dm') === '1';
+        let globalDmDisabled = localStorage.getItem('tgtype_disable_dm') === '1';
     let maxPostsPerHour = Math.max(1, Number(localStorage.getItem('tgtype_max_posts_hour') || 10) || 10);
-
+    let presencePingSec = Math.min(3600, Math.max(15, Number(localStorage.getItem('tgtype_ping_sec') || 45) || 45));
+    const getOnlineThresholdMs = () => Math.max(65000, (presencePingSec + 25) * 1000);
 
     let globalPremiumUsers = {};
     try { globalPremiumUsers = JSON.parse(localStorage.getItem('tgtype_prem_users_map') || '{}') || {}; } catch (e) {}
@@ -11786,11 +11787,23 @@
           }
           globalDmDisabled = Boolean(cfg.disableDirectMessages);
           localStorage.setItem('tgtype_disable_dm', globalDmDisabled ? '1' : '0');
-          const cfgPostsHour = Number(cfg.maxPostsPerHour);
+                    const cfgPostsHour = Number(cfg.maxPostsPerHour);
           if (!isNaN(cfgPostsHour) && cfgPostsHour >= 1) {
             maxPostsPerHour = Math.round(cfgPostsHour);
             localStorage.setItem('tgtype_max_posts_hour', String(maxPostsPerHour));
           }
+          const cfgPingSec = Number(cfg.presencePingSec);
+          if (!isNaN(cfgPingSec) && cfgPingSec >= 15 && cfgPingSec <= 3600) {
+            const roundedPing = Math.round(cfgPingSec);
+            if (roundedPing !== presencePingSec) {
+              presencePingSec = roundedPing;
+              localStorage.setItem('tgtype_ping_sec', String(presencePingSec));
+              if (typeof window.restartPresencePingTimer === 'function') {
+                window.restartPresencePingTimer();
+              }
+            }
+          }
+
           const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
           const incomingAdminEm = extractSingleEmoji(cfg.adminEmoji || '');
           if (incomingAdminEm || !doc.metadata?.fromCache) {
@@ -12059,16 +12072,35 @@
           }
 
         };
-
-               pingPresence();
-        setInterval(() => {
-          if (document.visibilityState === 'visible') {
-            pingPresence();
-            if (typeof window.refreshPanelOnlineNow === 'function') {
-              window.refreshPanelOnlineNow();
+        let presenceIntervalId = null;
+        window.restartPresencePingTimer = () => {
+          if (presenceIntervalId) clearInterval(presenceIntervalId);
+          presenceIntervalId = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+              pingPresence();
+              if (typeof window.refreshPanelOnlineNow === 'function') {
+                window.refreshPanelOnlineNow();
+              }
             }
+          }, presencePingSec * 1000);
+        };
+        let lastRemoteForcePingAt = 0;
+        db.collection('settings').doc('global').onSnapshot(doc => {
+          if (!doc.exists) return;
+          const fPing = Number(doc.data()?.forcePingAt || 0);
+          if (fPing > 0 && fPing !== lastRemoteForcePingAt) {
+            if (lastRemoteForcePingAt > 0 && Date.now() - fPing < 30000) {
+              pingPresence();
+              if (typeof window.refreshPanelOnlineNow === 'function') {
+                window.refreshPanelOnlineNow();
+              }
+            }
+            lastRemoteForcePingAt = fPing;
           }
-        }, 45000);
+        }, () => {});
+        pingPresence();
+        window.restartPresencePingTimer();
+
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             exitSent = false;
@@ -13182,7 +13214,7 @@
         let todayPublicCount = 0;
         let lastSeenTs = Number(uData.lastLoginAt || regTs || 0);
         const now = Date.now();
-        let isOnlineNow = Boolean(lastSeenTs && (now - lastSeenTs) <= 65 * 1000);
+        let isOnlineNow = Boolean(lastSeenTs && (now - lastSeenTs) <= getOnlineThresholdMs());
         const profDayStart = new Date();
         profDayStart.setHours(0, 0, 0, 0);
         const profDayStartTs = profDayStart.getTime();
@@ -13211,9 +13243,10 @@
             if (p.hideActivity === true) uData.showLastActivity = false;
             const seen = Number(p.lastSeen || 0);
             if (seen > lastSeenTs) lastSeenTs = seen;
-            if (!p.isOffline && seen && (now - seen) <= 65 * 1000) {
+                        if (!p.isOffline && seen && (now - seen) <= getOnlineThresholdMs()) {
               isOnlineNow = true;
             }
+
           });
         }
 
@@ -16233,8 +16266,7 @@
             item.className = 'sms-thread-item' + (p.uid === activePeerUid ? ' is-active' : '');
             const peerInfo = resolvePeerInfo(p.uid, p.login);
             const nameStyle = peerInfo.color ? `color:${peerInfo.color}; font-weight:700;` : 'font-weight:600;';
-            const isOnline = Boolean(peerInfo.lastLoginAt && (Date.now() - peerInfo.lastLoginAt) <= 75 * 1000);
-
+           const isOnline = Boolean(peerInfo.lastLoginAt && (Date.now() - peerInfo.lastLoginAt) <= getOnlineThresholdMs() + 10000);
             let timeLabel = '';
             if (p.lastAt > 0) {
               const d = new Date(p.lastAt);
@@ -16314,7 +16346,7 @@
         if (resolvedPeer && resolvedPeer.login) activePeerLogin = resolvedPeer.login;
         const activePeerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
         const headerColor = activePeerInfo.color || 'inherit';
-        const isPeerOnlineNow = Boolean(activePeerInfo.lastLoginAt && (Date.now() - activePeerInfo.lastLoginAt) <= 75 * 1000);
+        const isPeerOnlineNow = Boolean(activePeerInfo.lastLoginAt && (Date.now() - activePeerInfo.lastLoginAt) <= getOnlineThresholdMs() + 10000);
                 const subStatusHtml = isPeerOnlineNow
           ? '<span style="font-size:11.5px; font-weight:600; color:#28a745; margin-left:8px;">в сети</span>'
           : (activePeerInfo.lastLoginAt ? `<span style="font-size:11.5px; font-weight:400; color:var(--muted); margin-left:8px;">был(а) ${formatRuDate(activePeerInfo.lastLoginAt)}</span>` : '');
@@ -16748,7 +16780,7 @@
         const tempId = 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
         const nowAt = Date.now();
         const peerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
-        const isPeerOnline = Boolean(peerInfo.lastLoginAt && (Date.now() - peerInfo.lastLoginAt) <= 75 * 1000);
+        const isPeerOnline = Boolean(peerInfo.lastLoginAt && (Date.now() - peerInfo.lastLoginAt) <= getOnlineThresholdMs() + 10000);
         try {
           if (!isAdmin(currentUser)) {
             if (globalDmDisabled) {
@@ -17052,14 +17084,15 @@
           </div>
 
           <div class="online-box" id="onlineBox">
-
             <div class="online-box-head">
               <span id="onlineBoxTitle">Онлайн сейчас (0)</span>
               <div style="display:flex; align-items:center; gap:6px;">
+                <button type="button" id="manualPingNowBtn" class="panel-online-btn" style="border-color:#28a745; color:#28a745;" title="Запросить мгновенный пинг со всех открытых вкладок и обновить онлайн">Пинг</button>
                 <button type="button" id="cleanOldPresenceBtn" class="panel-online-btn" title="Удалить вчерашние и более старые записи посетителей">Очистить старые</button>
                 <button type="button" id="toggleOnlineBoxBtn" class="panel-online-btn">Свернуть ▴</button>
               </div>
             </div>
+
             <div class="online-table-wrap">
               <table class="online-table">
                 <thead>
@@ -17396,7 +17429,7 @@
               </div>
             </div>
           </div>
-          <div class="panel-dual-row">
+                   <div class="panel-dual-row">
             <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Включить снег</div>
@@ -17419,6 +17452,19 @@
             </div>
           </div>
 
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1;">
+              <div>
+                <div class="panel-toggle-title">Интервал пинга онлайна (сек.)</div>
+                <div class="panel-toggle-desc">Как часто вкладки отправляют статус онлайна в базу (15–3600 сек., стандарт: 45 сек.)</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <input type="number" id="presencePingSecInput" min="15" max="3600" value="45" style="width:68px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                <button type="button" id="savePresencePingSecBtn" class="panel-online-btn">ОК</button>
+                <button type="button" id="resetPresencePingSecBtn" class="panel-online-btn" title="Вернуть 45 сек.">Сброс</button>
+              </div>
+            </div>
+          </div>
                     <div class="panel-dual-row">
             <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-direction:column; align-items:stretch; gap:10px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
@@ -17739,9 +17785,25 @@
         calibrateQuotaBox.style.display = 'none';
         showToast('Счётчики квоты синхронизированы');
       });
-
       const onlineBox = wrap.querySelector('#onlineBox');
+      const manualPingNowBtn = wrap.querySelector('#manualPingNowBtn');
       const cleanOldPresenceBtn = wrap.querySelector('#cleanOldPresenceBtn');
+
+      manualPingNowBtn?.addEventListener('click', async () => {
+        if (!db) return;
+        manualPingNowBtn.disabled = true;
+        try {
+          if (typeof window.triggerPresenceUpdate === 'function') window.triggerPresenceUpdate();
+          await db.collection('settings').doc('global').set({ forcePingAt: Date.now() }, { merge: true });
+          renderLivePanel();
+          showToast('Пинг отправлен всем вкладкам');
+        } catch (err) {
+          showToast('Ошибка пинга: ' + err.message, true);
+        } finally {
+          setTimeout(() => { manualPingNowBtn.disabled = false; }, 1200);
+        }
+      });
+
       const toggleTodayVisitorsBtn = wrap.querySelector('#toggleTodayVisitorsBtn');
       const todayVisitorsBox = wrap.querySelector('#todayVisitorsBox');
       const todayVisitorsBoxTitle = wrap.querySelector('#todayVisitorsBoxTitle');
@@ -20285,9 +20347,10 @@
             uniqueVisitorsSet.add('vid:' + (rec.id || fallbackIdx));
           }
         };
-                liveState.presenceDocs.forEach((d, idx) => {
+                const onlineThreshMs = getOnlineThresholdMs();
+        liveState.presenceDocs.forEach((d, idx) => {
           addUniqueVisitor(d, idx);
-          if (d && !d.isOffline && d.lastSeen && (now - d.lastSeen) <= 65 * 1000) {
+          if (d && !d.isOffline && d.lastSeen && (now - d.lastSeen) <= onlineThreshMs) {
             onlineUsersList.push(d);
           }
         });
@@ -20394,7 +20457,7 @@
               if (extraTag && !list.includes(extraTag)) list.push(extraTag);
               return list;
             };
-                        const isNowOnline = Boolean(!u.isOffline && u.lastSeen && (now - u.lastSeen) <= 65 * 1000);
+                        const isNowOnline = Boolean(!u.isOffline && u.lastSeen && (now - u.lastSeen) <= onlineThreshMs);
 
             const vStart = Number(u.visitStartedAt) || 0;
             const vEnd = isNowOnline ? now : (Number(u.lastSeen) || 0);
@@ -20817,9 +20880,15 @@
           const curPostsH = Number(liveState.cfg.maxPostsPerHour);
           maxPostsHourInput.value = (!isNaN(curPostsH) && curPostsH >= 1) ? String(Math.round(curPostsH)) : '10';
         }
-               if (loginLockMinsInput && document.activeElement !== loginLockMinsInput && !saveLoginLockMinsBtn.disabled) {
+                           if (loginLockMinsInput && document.activeElement !== loginLockMinsInput && !saveLoginLockMinsBtn.disabled) {
           const curCfgMins = Number(liveState.cfg.loginLockMinutes);
           loginLockMinsInput.value = (!isNaN(curCfgMins) && curCfgMins >= 1) ? String(Math.round(curCfgMins)) : '5';
+        }
+        const presencePingSecInput = wrap.querySelector('#presencePingSecInput');
+        const savePresencePingSecBtn = wrap.querySelector('#savePresencePingSecBtn');
+        if (presencePingSecInput && document.activeElement !== presencePingSecInput && !savePresencePingSecBtn?.disabled) {
+          const curCfgPing = Number(liveState.cfg.presencePingSec);
+          presencePingSecInput.value = (!isNaN(curCfgPing) && curCfgPing >= 15 && curCfgPing <= 3600) ? String(Math.round(curCfgPing)) : '45';
         }
 
                const curArticleLimitOn = liveState.cfg.articleLimitEnabled !== false;
@@ -21251,9 +21320,9 @@
               });
             });
           };
-
           liveState.presenceDocs.forEach(p => {
-            const pOnline = Boolean(!p.isOffline && p.lastSeen && (now - Number(p.lastSeen)) <= 65 * 1000);
+            const pOnline = Boolean(!p.isOffline && p.lastSeen && (now - Number(p.lastSeen)) <= onlineThreshMs);
+
             pushVisitEntries(p.pageHistory, {
               login: p.user || 'Гость',
               uid: p.uid || '',
@@ -21262,10 +21331,10 @@
               isOnline: pOnline
             });
           });
-
           Object.entries(liveState.userPrivateMap || {}).forEach(([uidKey, privObj]) => {
             const matchedU = liveState.userDocs.find(u => u.uid === uidKey);
-            const pOnline = Boolean(privObj.lastSeenAt && (now - Number(privObj.lastSeenAt)) <= 65 * 1000);
+            const pOnline = Boolean(privObj.lastSeenAt && (now - Number(privObj.lastSeenAt)) <= onlineThreshMs);
+
             pushVisitEntries(privObj.pageHistory, {
               login: matchedU?.login || uidKey,
               uid: uidKey,
@@ -21975,7 +22044,7 @@
           saveMaxPostsHourBtn.disabled = false;
         }
       };
-      if (saveMaxPostsHourBtn) saveMaxPostsHourBtn.addEventListener('click', applyMaxPostsHourSave);
+           if (saveMaxPostsHourBtn) saveMaxPostsHourBtn.addEventListener('click', applyMaxPostsHourSave);
       if (maxPostsHourInput) {
         maxPostsHourInput.addEventListener('keydown', e => {
           if (e.key === 'Enter') {
@@ -21984,6 +22053,40 @@
           }
         });
       }
+
+      const presencePingSecInp = wrap.querySelector('#presencePingSecInput');
+      const savePingSecBtn = wrap.querySelector('#savePresencePingSecBtn');
+      const resetPingSecBtn = wrap.querySelector('#resetPresencePingSecBtn');
+      const applyPresencePingSecSave = async (forcedVal = null) => {
+        const rawSec = forcedVal !== null ? forcedVal : parseInt(presencePingSecInp.value, 10);
+        const validSec = (!isNaN(rawSec) && rawSec >= 15) ? Math.min(3600, rawSec) : 45;
+        presencePingSecInp.value = String(validSec);
+        savePingSecBtn.disabled = true;
+        if (resetPingSecBtn) resetPingSecBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({ presencePingSec: validSec }, { merge: true });
+          presencePingSec = validSec;
+          localStorage.setItem('tgtype_ping_sec', String(validSec));
+          if (typeof window.restartPresencePingTimer === 'function') window.restartPresencePingTimer();
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor ? `${adminActor}: Изменён интервал пинга онлайна (${validSec} сек.)` : `Изменён интервал пинга онлайна (${validSec} сек.)`);
+          showToast(`Интервал пинга: ${validSec} сек.`);
+        } catch (err) {
+          alert('Ошибка сохранения: ' + err.message);
+        } finally {
+          savePingSecBtn.disabled = false;
+          if (resetPingSecBtn) resetPingSecBtn.disabled = false;
+        }
+      };
+      savePingSecBtn?.addEventListener('click', () => applyPresencePingSecSave());
+      resetPingSecBtn?.addEventListener('click', () => applyPresencePingSecSave(45));
+      presencePingSecInp?.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyPresencePingSecSave();
+        }
+      });
+
       toggleImgCompress?.addEventListener('change', async () => {
 
         const val = toggleImgCompress.checked;
