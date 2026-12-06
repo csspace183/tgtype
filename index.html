@@ -5244,7 +5244,6 @@
       if (quotaCountdownTimer) clearInterval(quotaCountdownTimer);
       quotaCountdownTimer = setInterval(updateTick, 1000);
     }
-
     function triggerQuotaExceededBanner(err) {
       const msg = String(err?.message || err || '').toLowerCase();
       const code = String(err?.code || '').toLowerCase();
@@ -5255,6 +5254,45 @@
       }
       return false;
     }
+
+    const FS_QUOTA_STORAGE_KEY = 'tgtype_fs_ops_period_v1';
+    function getCurrentFirestoreQuotaDayKey() {
+      const shifted = new Date(Date.now() - 8 * 3600 * 1000);
+      return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
+    }
+    function readFirestoreQuotaStats() {
+      const dayKey = getCurrentFirestoreQuotaDayKey();
+      try {
+        const raw = JSON.parse(localStorage.getItem(FS_QUOTA_STORAGE_KEY) || '{}') || {};
+        if (raw.dayKey === dayKey) {
+          return { dayKey, reads: Math.max(0, Number(raw.reads) || 0), writes: Math.max(0, Number(raw.writes) || 0) };
+        }
+      } catch (e) {}
+      const fresh = { dayKey, reads: 0, writes: 0 };
+      try { localStorage.setItem(FS_QUOTA_STORAGE_KEY, JSON.stringify(fresh)); } catch (e) {}
+      return fresh;
+    }
+    function recordFirestoreOps(readsDelta = 0, writesDelta = 0) {
+      const st = readFirestoreQuotaStats();
+      st.reads += Math.max(0, Math.round(readsDelta));
+      st.writes += Math.max(0, Math.round(writesDelta));
+      try { localStorage.setItem(FS_QUOTA_STORAGE_KEY, JSON.stringify(st)); } catch (e) {}
+      if (typeof window.__onFirestoreQuotaTick === 'function') {
+        window.__onFirestoreQuotaTick(st);
+      }
+    }
+    function setExactFirestoreQuotaStats(exactReads, exactWrites) {
+      const st = {
+        dayKey: getCurrentFirestoreQuotaDayKey(),
+        reads: Math.max(0, Math.round(Number(exactReads) || 0)),
+        writes: Math.max(0, Math.round(Number(exactWrites) || 0))
+      };
+      try { localStorage.setItem(FS_QUOTA_STORAGE_KEY, JSON.stringify(st)); } catch (e) {}
+      if (typeof window.__onFirestoreQuotaTick === 'function') {
+        window.__onFirestoreQuotaTick(st);
+      }
+    }
+
 
     function writeSiteLog(text) {
       if (!db || !text) return Promise.resolve();
@@ -5268,9 +5306,11 @@
       if (prevBanned) logPayload.lastBannedAccount = prevBanned;
       const prevKnown = getLastKnownAccount();
       if (prevKnown) logPayload.lastKnownAccount = prevKnown;
+            recordFirestoreOps(0, 1);
       return db.collection('logs').add(logPayload).catch(err => {
         triggerQuotaExceededBanner(err);
       });
+
     }
 
     let currentUser = null;
@@ -12006,7 +12046,7 @@
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
           };
-
+          recordFirestoreOps(0, uUid ? 3 : 1);
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(() => {});
           if (uUid) {
             db.collection('users').doc(uUid).set({
@@ -16934,12 +16974,25 @@
               </table>
             </div>
           </div>
-
           <div class="quota-box" id="quotaBox">
             <div class="quota-box-head">
-              <span class="quota-box-title">Лимиты базы Firestore (тариф Spark)</span>
-              <a href="https://google.com" target="_blank" class="quota-console-link" title="Открыть точную статистику квот в Firebase Console">Firebase Console ↗</a>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="quota-box-title">Лимиты базы Firestore (тариф Spark)</span>
+                <span id="quotaResetHintBadge" style="font-size:11px; color:var(--muted);">сброс в 11:00 МСК</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <button type="button" id="calibrateQuotaBtn" class="panel-online-btn" style="padding:2px 8px; font-size:11px;" title="Ввести точные значения из Firebase Console">Сверить</button>
+                <a href="https://google.com" target="_blank" class="quota-console-link" title="Открыть точную статистику квот в Firebase Console">Firebase Console ↗</a>
+              </div>
             </div>
+            <div id="calibrateQuotaBox" style="display:none; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; margin-bottom:10px; border:1px solid var(--border-light); border-radius:8px; background:var(--surface); font-size:12px;">
+              <span style="color:var(--muted);">Из консоли:</span>
+              <label style="display:inline-flex; align-items:center; gap:4px;">Reads: <input type="number" id="calReadsInp" min="0" max="999999" style="width:68px; padding:3px 6px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); font-weight:700;"></label>
+              <label style="display:inline-flex; align-items:center; gap:4px;">Writes: <input type="number" id="calWritesInp" min="0" max="999999" style="width:68px; padding:3px 6px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); font-weight:700;"></label>
+              <button type="button" id="applyCalibrateQuotaBtn" class="panel-online-btn" style="border-color:#28a745; color:#28a745;">Применить</button>
+              <button type="button" id="cancelCalibrateQuotaBtn" class="panel-online-btn">✕</button>
+            </div>
+
                         <div class="quota-bars-grid">
               <div>
                 <div class="quota-item-top">
@@ -17658,12 +17711,35 @@
       const quotaHeavySummary = wrap.querySelector('#quotaHeavySummary');
 
       const quotaHeavyList = wrap.querySelector('#quotaHeavyList');
-      const toggleHeavyListBtn = wrap.querySelector('#toggleHeavyListBtn');
+            const toggleHeavyListBtn = wrap.querySelector('#toggleHeavyListBtn');
 
       toggleHeavyListBtn.addEventListener('click', () => {
         const collapsed = quotaHeavyList.classList.toggle('is-collapsed');
         toggleHeavyListBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
       });
+
+      const calibrateQuotaBtn = wrap.querySelector('#calibrateQuotaBtn');
+      const calibrateQuotaBox = wrap.querySelector('#calibrateQuotaBox');
+      const calReadsInp = wrap.querySelector('#calReadsInp');
+      const calWritesInp = wrap.querySelector('#calWritesInp');
+      const applyCalibrateQuotaBtn = wrap.querySelector('#applyCalibrateQuotaBtn');
+      const cancelCalibrateQuotaBtn = wrap.querySelector('#cancelCalibrateQuotaBtn');
+
+      calibrateQuotaBtn?.addEventListener('click', () => {
+        const cur = readFirestoreQuotaStats();
+        calReadsInp.value = String(cur.reads);
+        calWritesInp.value = String(cur.writes);
+        calibrateQuotaBox.style.display = calibrateQuotaBox.style.display === 'none' ? 'flex' : 'none';
+      });
+      cancelCalibrateQuotaBtn?.addEventListener('click', () => {
+        calibrateQuotaBox.style.display = 'none';
+      });
+      applyCalibrateQuotaBtn?.addEventListener('click', () => {
+        setExactFirestoreQuotaStats(calReadsInp.value, calWritesInp.value);
+        calibrateQuotaBox.style.display = 'none';
+        showToast('Счётчики квоты синхронизированы');
+      });
+
       const onlineBox = wrap.querySelector('#onlineBox');
       const cleanOldPresenceBtn = wrap.querySelector('#cleanOldPresenceBtn');
       const toggleTodayVisitorsBtn = wrap.querySelector('#toggleTodayVisitorsBtn');
@@ -19974,15 +20050,26 @@
         const storagePct = (totalDbMb / 1024) * 100;
         quotaStorageText.textContent = `${totalDbMb.toFixed(2)} МБ / 1 024 МБ (${storagePct.toFixed(1)}%)`;
         applyBarLevel(quotaStorageFill, storagePct);
+        const renderFirestoreQuotaBars = () => {
+          const curStats = readFirestoreQuotaStats();
+          const readsPct = (curStats.reads / 50000) * 100;
+          const writesPct = (curStats.writes / 20000) * 100;
+          quotaReadsText.textContent = `${curStats.reads.toLocaleString('ru-RU')} / 50 000 (${readsPct.toFixed(1)}%)`;
+          applyBarLevel(quotaReadsFill, readsPct);
+          quotaWritesText.textContent = `${curStats.writes.toLocaleString('ru-RU')} / 20 000 (${writesPct.toFixed(1)}%)`;
+          applyBarLevel(quotaWritesFill, writesPct);
 
-        // Ориентировочные операции за сегодня (Spark: 50 000 чтений и 20 000 записей)
-        const todayLogsCount = liveState.logs.filter(l => Number(l?.at || 0) >= dayStartTs).length;
-        const estReadsToday = (liveState.presenceDocs.length * 4) + (todayViewsCount * 2) + (totalArticlesCount + liveState.userDocs.length);
-        const estWritesToday = (liveState.presenceDocs.length * 6) + todayViewsCount + todayLogsCount + todayArticlesCount;
-        quotaReadsText.textContent = `~${estReadsToday.toLocaleString('ru-RU')} / 50 000`;
-        applyBarLevel(quotaReadsFill, (estReadsToday / 50000) * 100);
-                quotaWritesText.textContent = `~${estWritesToday.toLocaleString('ru-RU')} / 20 000`;
-        applyBarLevel(quotaWritesFill, (estWritesToday / 20000) * 100);
+          const resetHintEl = wrap.querySelector('#quotaResetHintBadge');
+          if (resetHintEl) {
+            const leftMs = Math.max(0, getNextQuotaResetUtcMs() - Date.now());
+            const hh = String(Math.floor(leftMs / 3600000)).padStart(2, '0');
+            const mm = String(Math.floor((leftMs % 3600000) / 60000)).padStart(2, '0');
+            resetHintEl.textContent = `сброс в 11:00 МСК (через ${hh}:${mm})`;
+          }
+        };
+        window.__onFirestoreQuotaTick = () => renderFirestoreQuotaBars();
+        renderFirestoreQuotaBars();
+
         let totalCloudBytes = 0;
         let totalCloudFiles = 0;
         let totalImgbbPhotos = 0;
@@ -21481,11 +21568,18 @@
         hasFirestoreError = true;
         updatePanelSyncLabel();
       };
+      const trackSnapReads = (snap) => {
+        if (!snap) return;
+        const changes = typeof snap.docChanges === 'function' ? snap.docChanges().length : 0;
+        const count = changes > 0 ? changes : (snap.size || 1);
+        recordFirestoreOps(count, 0);
+      };
 
       // Live-подписки на коллекции Firestore
       panelUnsubs.push(
         db.collection('settings').doc('global').onSnapshot(doc => {
           hasFirestoreError = false;
+          recordFirestoreOps(1, 0);
           liveState.cfg = doc.exists ? doc.data() : {};
           loadedFlags.settings = true;
           renderLivePanel();
@@ -21499,11 +21593,14 @@
         }),
                 db.collection('presence').where('day', '==', todayKey).onSnapshot(snap => {
           hasFirestoreError = false;
+          trackSnapReads(snap);
           liveState.presenceDocs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           loadedFlags.presence = true;
           renderLivePanel();
         }, () => { loadedFlags.presence = true; onSnapErr(); renderLivePanel(); }),
                 db.collection('users').onSnapshot(snap => {
+          trackSnapReads(snap);
+
           const allRawUsers = snap.docs.map(d => ({ _docId: d.id, ...d.data() }));
           // Склеиваем дубли одного логина: переносим createdAt и premiumUntil в актуальный документ
           const byLoginMap = new Map();
@@ -21638,17 +21735,20 @@
           loadedFlags.bannedUas = true;
           renderLivePanel();
         }, () => { loadedFlags.bannedUas = true; renderLivePanel(); }),
-                                              db.collection('logs').orderBy('at', 'desc').limit(500).onSnapshot(snap => {
+                                                     db.collection('logs').orderBy('at', 'desc').limit(500).onSnapshot(snap => {
+          trackSnapReads(snap);
           liveState.logs = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
           loadedFlags.logs = true;
           renderLivePanel();
         }, () => { loadedFlags.logs = true; renderLivePanel(); }),
 
         db.collection('reports').orderBy('at', 'desc').limit(50).onSnapshot(snap => {
+          trackSnapReads(snap);
           liveState.reports = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
           loadedFlags.reports = true;
           renderLivePanel();
         }, () => { loadedFlags.reports = true; renderLivePanel(); })
+
       );
             // Проверка онлайна синхронно с 45-секундным циклом пинга
       window.refreshPanelOnlineNow = () => {
@@ -22932,9 +23032,10 @@
           exists = snap.exists;
           data = exists ? snap.data() : null;
         }
-
         if (exists && data) {
+          recordFirestoreOps(1 + (Number(data.chunksCount) || 0), 0);
           currentArticleOwner = data.ownerUid || null;
+
           currentArticleIsPrivate = Boolean(data.isPrivate);
 
           if (currentArticleIsPrivate) {
@@ -23547,9 +23648,11 @@ const titleText = titleEl.innerText.trim();
         if (payload.ownerLogin) metaPayload.ownerLogin = payload.ownerLogin;
         if (payload.createdAt) metaPayload.createdAt = payload.createdAt;
         if (isBrandNewPost) metaPayload.views = 0;
-        const savedStoryHtmlSnapshot = fullStoryStr;
+                const savedStoryHtmlSnapshot = fullStoryStr;
+        recordFirestoreOps(1, 2 + (isChunked ? storyChunks.length : 0));
         const articleRef = db.collection('articles').doc(targetSlug);
         await articleRef.set(payload, { merge: true });
+
         currentArticleUpdatedAt = now;
 
         const existingChunksSnap = await articleRef.collection('chunks').get().catch(() => null);
