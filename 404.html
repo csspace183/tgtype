@@ -3328,8 +3328,29 @@
     }
 
     .status { font-size: 13px; color: var(--muted); margin-top: 10px; font-weight: 500; min-height: 18px; }
-    .status.error { color: #d9534f; }
-    .status.ok { color: #28a745; }
+    .quota-exceeded-banner {
+      display: none;
+      background: #fff5f5;
+      border: 1px solid #ffc9c9;
+      color: #c92a2a;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      font-weight: 600;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    html.dark .quota-exceeded-banner {
+      background: rgba(217, 83, 79, 0.16);
+      border-color: rgba(217, 83, 79, 0.45);
+      color: #ff8787;
+    }
+    .quota-exceeded-banner.is-visible {
+      display: flex;
+    }
+
     .footer-bar {
       margin-top: 40px;
       display: flex;
@@ -4635,14 +4656,9 @@
     <div id="headerSpacer" style="display:none;"></div>
     <div id="editorHeader" class="editor-header is-editing">
       <div class="editor-header-inner">
-        <div class="top-bar">
-                    <div class="top-left">
-            <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
-            <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
-          </div>
-              <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.5</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span><span id="devDownloadWrap" class="dev-download-wrap"><a href="/dev" id="devPageLink" class="dev-page-link" title="Открыть /dev">/dev</a><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
-            </div>
-
+              <div id="quotaExceededBanner" class="quota-exceeded-banner">
+          <span>⚠️ Превышен суточный лимит базы данных (Firebase Spark). Запись временно недоступна до сброса квоты в 11:00 МСК.</span>
+        </div>
         <div class="title-wrap">
           <span id="titleSideLabel" class="side-label">Заголовок</span>
           <div id="title" class="editable" contenteditable="true" data-placeholder="Заголовок"></div>
@@ -5176,6 +5192,18 @@
     function buildBanTagsSuffix(parts) {
       return buildSessionTagsSuffix((parts || []).filter(Boolean).map(p => ({ text: p, banned: true })));
     }
+    window.__tgQuotaExceeded = false;
+    function triggerQuotaExceededBanner(err) {
+      const msg = String(err?.message || err || '').toLowerCase();
+      const code = String(err?.code || '').toLowerCase();
+      if (code === 'resource-exhausted' || msg.includes('quota') || msg.includes('resource-exhausted')) {
+        window.__tgQuotaExceeded = true;
+        const banner = document.getElementById('quotaExceededBanner');
+        if (banner) banner.classList.add('is-visible');
+        return true;
+      }
+      return false;
+    }
 
     function writeSiteLog(text) {
       if (!db || !text) return Promise.resolve();
@@ -5185,16 +5213,13 @@
         ip: cachedClientIp || '',
         userAgent: navigator.userAgent || ''
       };
-            const prevBanned = getLastBannedAccount();
-      if (prevBanned) {
-        logPayload.lastBannedAccount = prevBanned;
-      }
+      const prevBanned = getLastBannedAccount();
+      if (prevBanned) logPayload.lastBannedAccount = prevBanned;
       const prevKnown = getLastKnownAccount();
-      if (prevKnown) {
-        logPayload.lastKnownAccount = prevKnown;
-      }
-      return db.collection('logs').add(logPayload).catch(() => {});
-
+      if (prevKnown) logPayload.lastKnownAccount = prevKnown;
+      return db.collection('logs').add(logPayload).catch(err => {
+        triggerQuotaExceededBanner(err);
+      });
     }
 
     let currentUser = null;
@@ -23619,14 +23644,14 @@ const titleText = titleEl.innerText.trim();
         savedBtnTimer = setTimeout(() => {
           finishEditingTransition(false);
         }, 1100);
-
-
       } catch (e) {
+        const isQuota = triggerQuotaExceededBanner(e);
         actionBtn.classList.remove('is-saving');
         setActionBtnText('ОПУБЛИКОВАТЬ');
-        setStatus('Ошибка публикации: ' + e.message, 'error');
+        setStatus(isQuota ? 'Ошибка: исчерпан суточный лимит базы данных.' : ('Ошибка публикации: ' + e.message), 'error');
         updatePublishState();
       }
+
     });
         // Сохранение / публикация по Ctrl + S или Cmd + S в режиме редактирования
     document.addEventListener('keydown', e => {
