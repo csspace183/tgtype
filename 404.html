@@ -11258,35 +11258,42 @@
       ifr.style.display = 'none';
       ifr.after(placeholder);
     }
+    let ytRegionReachable = null;
+    function verifyYouTubeServerReachable() {
+      if (ytRegionReachable !== null) return Promise.resolve(ytRegionReachable);
+      return new Promise(resolve => {
+        const probe = new Image();
+        const tid = setTimeout(() => {
+          ytRegionReachable = false;
+          resolve(false);
+        }, 4000);
+        probe.onload = () => {
+          clearTimeout(tid);
+          ytRegionReachable = true;
+          resolve(true);
+        };
+        probe.onerror = () => {
+          clearTimeout(tid);
+          ytRegionReachable = false;
+          resolve(false);
+        };
+        const ytImgHost = ['i', 'ytimg', 'com'].join('.');
+        probe.src = ['https:', '', ytImgHost, 'vi', 'dQw4w9WgXcQ', 'default.jpg?_=' + Date.now()].join('/');
+      });
+    }
 
-    function checkAndReplaceBlockedYouTube(rootEl = document) {
+    async function checkAndReplaceBlockedYouTube(rootEl = document) {
       const ytIframes = Array.from(rootEl.querySelectorAll('iframe[src*="youtube.com"], iframe[src*="youtube-nocookie.com"]'))
         .filter(ifr => ifr.dataset.ytChecked !== '1');
       if (!ytIframes.length) return;
+      ytIframes.forEach(ifr => { ifr.dataset.ytChecked = '1'; });
 
-      ytIframes.forEach(ifr => {
-        ifr.dataset.ytChecked = '1';
-        let settled = false;
-        const fallbackTimer = setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          showYouTubeBlockedPlaceholder(ifr);
-        }, 6500);
-
-        ifr.addEventListener('load', () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(fallbackTimer);
-          ifr.dataset.ytLoaded = '1';
-        }, { once: true });
-
-        ifr.addEventListener('error', () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(fallbackTimer);
-          showYouTubeBlockedPlaceholder(ifr);
-        }, { once: true });
-      });
+      const isReachable = await verifyYouTubeServerReachable();
+      if (isReachable) {
+        ytIframes.forEach(ifr => { ifr.dataset.ytLoaded = '1'; });
+        return;
+      }
+      ytIframes.forEach(ifr => showYouTubeBlockedPlaceholder(ifr));
     }
 
     const ytEmbedObserver = new MutationObserver(() => {
