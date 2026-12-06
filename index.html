@@ -6743,7 +6743,8 @@
                 setTimeout(() => { pageLoader.style.display = 'none'; }, 150);
       }
     }
-        let currentArticleOwner = null;
+            let currentArticleOwner = null;
+    let currentArticleOwnerLogin = '';
     let currentAuthorRoleColor = '';
     let currentAuthorNickEmoji = '';
     let pendingAuthorMetaSync = null;
@@ -7235,11 +7236,14 @@
       const pickBtn = document.getElementById('newPostAuthorPickBtn');
       const pickMenu = document.getElementById('newPostAuthorPickMenu');
       if (!pickWrap || !pickBtn || !pickMenu) return;
-
       const renderMenu = () => {
-        const selected = getSelectedImpersonateAuthor();
+        const beforeDotCur = (metaInfoEl.innerText.split(' • ')[0] || '').replace(/[^\x20-\x7E]/g, '').trim();
+        const selected = currentSlug
+          ? (beforeDotCur || currentArticleOwnerLogin || ADMIN_LOGIN)
+          : getSelectedImpersonateAuthor();
         const customList = readImpersonateLogins();
         pickMenu.innerHTML = '';
+
         const addRow = (loginText, removable = false) => {
           const isSel = selected.toLowerCase() === loginText.toLowerCase();
           const lowKey = loginText.toLowerCase();
@@ -7250,10 +7254,11 @@
             <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText + rowEm)}${isSel ? ' ✓' : ''}</span>
             ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
           `;
-          row.addEventListener('click', async e => {
+                    row.addEventListener('click', async e => {
             if (e.target.closest('.imp-del-btn')) return;
-            setSelectedImpersonateAuthor(loginText);
+            if (!currentSlug) setSelectedImpersonateAuthor(loginText);
             pickMenu.classList.remove('open');
+
             const lowName = loginText.toLowerCase();
             let em = extractSingleEmoji(getUserNickEmoji(lowName) || localStorage.getItem('tgtype_nick_emoji_login_' + lowName) || '');
             const tailPart = (currentSlug && currentArticleUpdatedAt) ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
@@ -24719,10 +24724,10 @@
           exists = snap.exists;
           data = exists ? snap.data() : null;
         }
-        if (exists && data) {
+                if (exists && data) {
           recordFirestoreOps(1 + (Number(data.chunksCount) || 0), 0);
           currentArticleOwner = data.ownerUid || null;
-
+          currentArticleOwnerLogin = String(Array.isArray(data.ownerLogin) ? data.ownerLogin[0] : (data.ownerLogin || '')).trim();
           currentArticleIsPrivate = Boolean(data.isPrivate);
 
           if (currentArticleIsPrivate) {
@@ -25300,18 +25305,15 @@ const titleText = titleEl.innerText.trim();
         } else {
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
-                              if (!currentArticleOwner || (isAdmin(currentUser) && !isSystemSitePage)) {
-          let chosenUid = currentArticleOwner || currentUser.uid;
+                if (!currentArticleOwner) {
+          let chosenUid = currentUser.uid;
           let chosenLogin = getLoginName(currentUser);
           if (isAdmin(currentUser)) {
             const beforeDot = metaInfoEl.innerText.split(' • ')[0] || '';
             const rawMetaAuthor = beforeDot.replace(/[^\x20-\x7E]/g, '').trim();
             const chosenName = rawMetaAuthor || getSelectedImpersonateAuthor();
             const chosenLow = chosenName.toLowerCase();
-            if (chosenLow === ADMIN_LOGIN) {
-              chosenUid = currentUser.uid;
-              chosenLogin = ADMIN_LOGIN;
-            } else if (chosenLow) {
+            if (chosenLow && chosenLow !== ADMIN_LOGIN) {
               chosenLogin = chosenName;
               const uMatch = await db.collection('users').where('login', '==', chosenLow).limit(1).get().catch(() => null);
               if (uMatch && !uMatch.empty) {
@@ -25322,8 +25324,31 @@ const titleText = titleEl.innerText.trim();
           }
           payload.ownerUid = chosenUid;
           payload.ownerLogin = chosenLogin;
-          if (!currentArticleOwner) payload.createdAt = now;
+          payload.createdAt = now;
           currentArticleOwner = chosenUid;
+          currentArticleOwnerLogin = chosenLogin;
+        } else if (isAdmin(currentUser) && !isSystemSitePage) {
+          const beforeDot = metaInfoEl.innerText.split(' • ')[0] || '';
+          const rawMetaAuthor = beforeDot.replace(/[^\x20-\x7E]/g, '').trim();
+          const prevOwnerLow = String(currentArticleOwnerLogin || '').trim().toLowerCase();
+          if (rawMetaAuthor && rawMetaAuthor.toLowerCase() !== prevOwnerLow) {
+            let nextUid = currentArticleOwner;
+            let nextLogin = rawMetaAuthor;
+            if (rawMetaAuthor.toLowerCase() === ADMIN_LOGIN) {
+              nextUid = currentUser.uid;
+              nextLogin = ADMIN_LOGIN;
+            } else {
+              const uMatch = await db.collection('users').where('login', '==', rawMetaAuthor.toLowerCase()).limit(1).get().catch(() => null);
+              if (uMatch && !uMatch.empty) {
+                nextUid = uMatch.docs[0].id;
+                nextLogin = uMatch.docs[0].data()?.login || rawMetaAuthor;
+              }
+            }
+            payload.ownerUid = nextUid;
+            payload.ownerLogin = nextLogin;
+            currentArticleOwner = nextUid;
+            currentArticleOwnerLogin = nextLogin;
+          }
         }
         const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
         const cachedOwnerEmoji = extractSingleEmoji(
