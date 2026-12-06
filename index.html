@@ -13713,10 +13713,17 @@
         const profileEmojiVal = isTargetAdmin
           ? rawProfEm
           : (isTargetPremium ? (rawProfEm || (!uData.nickEmojiHidden ? '⭐' : '')) : '');
-
         const canEditProfileEmoji = Boolean(isSelf && (isTargetAdmin || isTargetPremium));
         let profileEmojiPartHtml = '';
         if (canEditProfileEmoji && !isGuestPreview) {
+          const profCustomSectionHtml = isTargetAdmin
+            ? `<div class="nick-emoji-custom-row">
+                <input type="text" id="profNickEmojiInput" value="${escapeHtml(profileEmojiVal)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
+                <button type="button" id="profSaveNickEmojiBtn" class="panel-online-btn" style="padding:5px 10px;">ОК</button>
+              </div>`
+            : `<div id="profCustomEmojiHintBox" style="display:none; margin-top:8px; padding-top:8px; border-top:1px solid var(--border-light); font-size:12px; font-weight:500; color:var(--text); line-height:1.4;">
+                Для добавления своего эмодзи обратитесь к <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" style="color:#58a6ff; font-weight:700; text-decoration:underline;">администратору</a>.
+              </div>`;
           profileEmojiPartHtml = `
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
               <button type="button" id="profNickEmojiBtn" class="${profileEmojiVal ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger'}" title="${profileEmojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${profileEmojiVal ? escapeHtml(profileEmojiVal) : '+'}</button>
@@ -13726,10 +13733,7 @@
                   <button type="button" id="profClearNickEmojiBtn" class="panel-online-btn" style="padding:2px 8px; font-size:11px; color:#d9534f; border-color:rgba(217,83,79,0.45); display:${profileEmojiVal ? 'inline-block' : 'none'};">Убрать</button>
                 </div>
                 <div class="nick-emoji-grid" id="profNickEmojiGrid"></div>
-                <div class="nick-emoji-custom-row">
-                  <input type="text" id="profNickEmojiInput" value="${escapeHtml(profileEmojiVal)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
-                  <button type="button" id="profSaveNickEmojiBtn" class="panel-online-btn" style="padding:5px 10px;">ОК</button>
-                </div>
+                ${profCustomSectionHtml}
               </div>
             </div>
           `;
@@ -13825,9 +13829,12 @@
             const profClearBtn = wrap.querySelector('#profClearNickEmojiBtn');
             const PROF_PRESETS = ['☀️','🔆','🌟','🔥','⚡','👑','💎','⭐','❤️','✨','🚀','🎯','🎵','🍀','🦊','🐺','🐱','👾','🛡️','💯','✔️','🌙','🌸','🌈','❄️','💫','🦄','🍷','🌵'];
             let curProfEmoji = profileEmojiVal;
-
             const saveProfEmoji = async (rawVal) => {
               const cleanEm = extractSingleEmoji(rawVal);
+              if (!isTargetAdmin && cleanEm && !PROF_PRESETS.includes(cleanEm)) {
+                showToast('Выберите эмодзи из списка сайта', true);
+                return;
+              }
               if (String(rawVal || '').trim() && !cleanEm) {
                 showToast('Вставьте любой 1 смайлик (эмодзи)', true);
                 profInput?.focus();
@@ -13836,8 +13843,23 @@
               if (profSaveBtn) profSaveBtn.disabled = true;
               if (profClearBtn) profClearBtn.disabled = true;
                            try {
+                if (isTargetAdmin) {
+                  globalAdminEmoji = cleanEm;
+                  localStorage.setItem('tgtype_admin_emoji', cleanEm);
+                  await db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true });
+                } else {
+                  const curEntry = (globalPremiumUsers[displayLoginLow] && typeof globalPremiumUsers[displayLoginLow] === 'object')
+                    ? globalPremiumUsers[displayLoginLow]
+                    : { until: getUserPremiumUntil(displayLoginLow), uid: currentUser.uid };
+                  globalPremiumUsers[displayLoginLow] = { ...curEntry, emoji: cleanEm };
+                  localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+                  await db.collection('settings').doc('global').set({
+                    premiumUsers: { [displayLoginLow]: { emoji: cleanEm } }
+                  }, { merge: true });
+                }
                 const profEmPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
                 await db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login: displayLoginLow, ...profEmPatch }, { merge: true });
+
                 const dupSnap = await db.collection('users').where('login', '==', displayLoginLow).get().catch(() => null);
                 if (dupSnap && !dupSnap.empty) {
                   await Promise.all(dupSnap.docs.map(d => d.id !== currentUser.uid ? d.ref.set(profEmPatch, { merge: true }).catch(() => {}) : Promise.resolve()));
@@ -13904,10 +13926,33 @@
                 }
                 saveProfEmoji(em);
               });
-              profGrid.appendChild(b);
+                           profGrid.appendChild(b);
             });
 
+            if (!isTargetAdmin) {
+              const plusHintCell = document.createElement('button');
+              plusHintCell.type = 'button';
+              plusHintCell.className = 'nick-emoji-opt';
+              plusHintCell.title = 'Добавить свой эмодзи';
+              plusHintCell.style.cssText = 'font-weight:700; color:var(--muted); border:1px dashed var(--border);';
+              plusHintCell.textContent = '+';
+              const hintBox = wrap.querySelector('#profCustomEmojiHintBox');
+              let hintHideTimer = null;
+              plusHintCell.addEventListener('click', e => {
+                e.stopPropagation();
+                if (!hintBox) return;
+                const willOpen = hintBox.style.display === 'none';
+                hintBox.style.display = willOpen ? 'block' : 'none';
+                if (hintHideTimer) clearTimeout(hintHideTimer);
+                if (willOpen) {
+                  hintHideTimer = setTimeout(() => { hintBox.style.display = 'none'; }, 3500);
+                }
+              });
+              profGrid.appendChild(plusHintCell);
+            }
+
             profInput?.addEventListener('input', () => {
+
               if (profInput.value.trim()) {
                 const first = extractSingleEmoji(profInput.value);
                 if (first) profInput.value = first;
@@ -14717,7 +14762,7 @@
           </div>
                                           <div class="social-profile-name-row" style="margin-top:2px; gap:6px;">
             <span class="settings-profile-login" id="settingsHeroLoginSpan" style="margin-top:0;">${escapeHtml(login)}</span>
-            ${canUseNickEmoji ? `
+                       ${canUseNickEmoji ? `
             <div class="nick-emoji-picker-wrap" id="nickEmojiPickerWrap">
               <button type="button" id="nickEmojiTriggerBtn" class="nick-emoji-trigger${currentNickEmoji ? ' has-emoji' : ''}" title="${currentNickEmoji ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${currentNickEmoji ? escapeHtml(currentNickEmoji) : '+'}</button>
               <div class="nick-emoji-popover" id="nickEmojiPopover">
@@ -14726,13 +14771,20 @@
                   <button type="button" id="clearNickEmojiBtn" class="panel-online-btn" style="padding:2px 8px; font-size:11px; color:#d9534f; border-color:rgba(217,83,79,0.45); display:${currentNickEmoji ? 'inline-block' : 'none'};">Убрать</button>
                 </div>
                 <div class="nick-emoji-grid" id="nickEmojiGrid"></div>
+                ${isSettingsAdmin ? `
                 <div class="nick-emoji-custom-row">
                   <input type="text" id="settingsNickEmojiInput" value="${escapeHtml(currentNickEmoji)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
                   <button type="button" id="saveNickEmojiBtn" class="panel-online-btn" style="padding:5px 10px;">ОК</button>
                 </div>
+                ` : `
+                <div id="settingsCustomEmojiHintBox" style="display:none; margin-top:8px; padding-top:8px; border-top:1px solid var(--border-light); font-size:12px; font-weight:500; color:var(--text); line-height:1.4;">
+                  Для добавления своего эмодзи обратитесь к <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}" style="color:#58a6ff; font-weight:700; text-decoration:underline;">администратору</a>.
+                </div>
+                `}
               </div>
             </div>
             ` : ''}
+
             ${settingsRoleBadge}
           </div>
 
@@ -14915,15 +14967,19 @@
           }
         });
       };
-
       const applyNickEmojiSave = async (rawVal) => {
         if (!canUseNickEmoji) return;
         const cleanEmoji = extractSingleEmoji(rawVal);
+        if (!isSettingsAdmin && cleanEmoji && !PRESET_NICK_EMOJIS.includes(cleanEmoji)) {
+          showToast('Выберите эмодзи из списка сайта', true);
+          return;
+        }
         if (String(rawVal || '').trim() && !cleanEmoji) {
           showToast('Вставьте любой 1 смайлик (эмодзи)', true);
           nickEmojiInput?.focus();
           return;
         }
+
         if (saveNickEmojiBtn) saveNickEmojiBtn.disabled = true;
         if (clearNickEmojiBtn) clearNickEmojiBtn.disabled = true;
                try {
@@ -14992,10 +15048,33 @@
             }
             applyNickEmojiSave(em);
           });
-          nickGrid.appendChild(btn);
+                    nickGrid.appendChild(btn);
         });
 
+        if (!isSettingsAdmin) {
+          const settingsPlusCell = document.createElement('button');
+          settingsPlusCell.type = 'button';
+          settingsPlusCell.className = 'nick-emoji-opt';
+          settingsPlusCell.title = 'Добавить свой эмодзи';
+          settingsPlusCell.style.cssText = 'font-weight:700; color:var(--muted); border:1px dashed var(--border);';
+          settingsPlusCell.textContent = '+';
+          const sHintBox = wrap.querySelector('#settingsCustomEmojiHintBox');
+          let sHintTimer = null;
+          settingsPlusCell.addEventListener('click', e => {
+            e.stopPropagation();
+            if (!sHintBox) return;
+            const willOpen = sHintBox.style.display === 'none';
+            sHintBox.style.display = willOpen ? 'block' : 'none';
+            if (sHintTimer) clearTimeout(sHintTimer);
+            if (willOpen) {
+              sHintTimer = setTimeout(() => { sHintBox.style.display = 'none'; }, 3500);
+            }
+          });
+          nickGrid.appendChild(settingsPlusCell);
+        }
+
         nickTriggerBtn.addEventListener('click', e => {
+
           e.stopPropagation();
           nickPopover.classList.toggle('open');
         });
@@ -20716,11 +20795,14 @@
           const untilTs = Number(typeof val === 'object' ? (val?.until || 0) : (val || 0));
           if (untilTs <= now) return;
           const uDoc = liveState.userDocs.find(u => String(u.login || '').trim().toLowerCase() === lk);
+                    const curEm = extractSingleEmoji((typeof val === 'object' ? val?.emoji : '') || uDoc?.nickEmoji || '');
           premEntriesMap.set(lk, {
             login: uDoc?.login || lk,
             uid: uDoc?.uid || (typeof val === 'object' ? (val?.uid || '') : ''),
-            premiumUntil: untilTs
+            premiumUntil: untilTs,
+            emoji: curEm
           });
+
         });
 
         const activePremUsers = Array.from(premEntriesMap.values())
@@ -20747,18 +20829,66 @@
               const pUid = pu.uid || '';
               const untilTs = Number(pu.premiumUntil || 0);
               const timeLeftStr = formatPremiumTimeLeft(untilTs);
+                            const pEmoji = pu.emoji || '';
               const tr = document.createElement('tr');
               tr.innerHTML = `
-                <td><a href="/user/${encodeURIComponent(pLoginLow)}" target="_blank" style="color:#58a6ff; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a></td>
+                <td><a href="/user/${encodeURIComponent(pLoginLow)}" target="_blank" style="color:#58a6ff; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a>${pEmoji ? ` <span title="Эмодзи-статус">${escapeHtml(pEmoji)}</span>` : ''}</td>
                 <td>${formatRuDate(untilTs)}</td>
                 <td>${timeLeftStr}</td>
                 <td style="width:1%; white-space:nowrap;">
                   <div style="display:inline-flex; align-items:center; gap:6px;">
+                    <input type="text" class="prem-row-emoji-inp" value="${escapeHtml(pEmoji)}" placeholder="⭐" maxlength="12" title="Любой эмодзи для пользователя" style="width:34px; padding:3px 4px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--text); font-size:13px; text-align:center; outline:none;">
+                    <button type="button" class="panel-online-btn save-prem-emoji-btn" title="Установить эмодзи пользователю">ОК</button>
                     <button type="button" class="panel-online-btn extend-prem-row-btn" style="border-color:#58a6ff; color:#58a6ff;">Продлить</button>
                     <button type="button" class="online-ban-btn revoke-prem-row-btn">Забрать</button>
                   </div>
                 </td>
               `;
+              const rowEmInp = tr.querySelector('.prem-row-emoji-inp');
+              const rowSaveEmBtn = tr.querySelector('.save-prem-emoji-btn');
+              const applyAdminSetUserEmoji = async () => {
+                const rawVal = rowEmInp.value.trim();
+                const cleanEm = extractSingleEmoji(rawVal);
+                if (rawVal && !cleanEm) {
+                  showToast('Введите 1 эмодзи или оставьте пустым', true);
+                  rowEmInp.focus();
+                  return;
+                }
+                rowSaveEmBtn.disabled = true;
+                try {
+                  const curEntry = (globalPremiumUsers[pLoginLow] && typeof globalPremiumUsers[pLoginLow] === 'object')
+                    ? globalPremiumUsers[pLoginLow]
+                    : { until: untilTs, uid: pUid };
+                  globalPremiumUsers[pLoginLow] = { ...curEntry, emoji: cleanEm };
+                  localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+                  await db.collection('settings').doc('global').set({
+                    premiumUsers: { [pLoginLow]: { emoji: cleanEm } }
+                  }, { merge: true });
+                  const matchingUsers = liveState.userDocs.filter(d => d.uid && String(d.login || '').toLowerCase() === pLoginLow);
+                  await Promise.all(matchingUsers.map(d =>
+                    db.collection('users').doc(d.uid).set({ nickEmoji: cleanEm, nickEmojiHidden: !cleanEm }, { merge: true }).catch(() => {})
+                  ));
+                  syncArticlesOwnerEmojiBg(pLoginLow, cleanEm);
+                  const adminActor = getLoginName(currentUser);
+                  writeSiteLog(adminActor
+                    ? `${adminActor}: ${cleanEm ? `Установлен эмодзи (${cleanEm}) пользователю ${pLogin}` : `Убран эмодзи у пользователя ${pLogin}`}`
+                    : (cleanEm ? `Установлен эмодзи (${cleanEm}) пользователю ${pLogin}` : `Убран эмодзи у пользователя ${pLogin}`));
+                  showToast(cleanEm ? `Эмодзи ${cleanEm} установлен для ${pLogin}` : `Эмодзи убран у ${pLogin}`);
+                  renderLivePanel();
+                } catch (err) {
+                  alert('Ошибка сохранения эмодзи: ' + err.message);
+                } finally {
+                  rowSaveEmBtn.disabled = false;
+                }
+              };
+              rowSaveEmBtn?.addEventListener('click', applyAdminSetUserEmoji);
+              rowEmInp?.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  applyAdminSetUserEmoji();
+                }
+              });
+
               tr.querySelector('.extend-prem-row-btn').addEventListener('click', async () => {
                 const addDays = await openExtendPremModal(pLogin);
                 if (!addDays) return;
