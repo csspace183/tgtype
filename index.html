@@ -7240,15 +7240,17 @@
         const selected = getSelectedImpersonateAuthor();
         const customList = readImpersonateLogins();
         pickMenu.innerHTML = '';
-
         const addRow = (loginText, removable = false) => {
           const isSel = selected.toLowerCase() === loginText.toLowerCase();
+          const lowKey = loginText.toLowerCase();
+          const rowEm = extractSingleEmoji(getUserNickEmoji(lowKey) || localStorage.getItem('tgtype_nick_emoji_login_' + lowKey) || '');
           const row = document.createElement('div');
           row.className = 'imp-opt-row' + (isSel ? ' is-selected' : '');
           row.innerHTML = `
-            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${isSel ? ' ✓' : ''}</span>
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText + rowEm)}${isSel ? ' ✓' : ''}</span>
             ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
           `;
+
                    row.addEventListener('click', async e => {
             if (e.target.closest('.imp-del-btn')) return;
             setSelectedImpersonateAuthor(loginText);
@@ -17399,20 +17401,27 @@
               }
               if (!foundUid) foundUid = 'admin_lordman';
             } else {
-              const uSnap = await db.collection('users').where('login', '==', targetLogin).limit(1).get().catch(() => null);
+                           const uSnap = await db.collection('users').where('login', '==', targetLogin).limit(1).get().catch(() => null);
               if (uSnap && !uSnap.empty) {
+                const uD = uSnap.docs[0].data() || {};
                 foundUid = uSnap.docs[0].id;
-                foundLogin = uSnap.docs[0].data()?.login || targetLogin;
+                foundLogin = uD.login || targetLogin;
+                const dbEm = extractSingleEmoji(uD.nickEmoji || '');
+                if (dbEm) localStorage.setItem('tgtype_nick_emoji_login_' + foundLogin.toLowerCase(), dbEm);
               } else {
                 const allUSnap = await db.collection('users').get().catch(() => null);
                 if (allUSnap && !allUSnap.empty) {
                   const hit = allUSnap.docs.find(d => String(d.data()?.login || '').trim().toLowerCase() === targetLogin);
                   if (hit) {
+                    const hitD = hit.data() || {};
                     foundUid = hit.id;
-                    foundLogin = hit.data()?.login || targetLogin;
+                    foundLogin = hitD.login || targetLogin;
+                    const dbEm = extractSingleEmoji(hitD.nickEmoji || '');
+                    if (dbEm) localStorage.setItem('tgtype_nick_emoji_login_' + foundLogin.toLowerCase(), dbEm);
                   }
                 }
               }
+
             }
 
             if (!foundUid) {
@@ -23906,15 +23915,17 @@
             const selected = getSelectedImpersonateAuthor();
             const customList = readImpersonateLogins();
             impMenu.innerHTML = '';
-
             const addOptionRow = (loginText, removable = false) => {
               const isSel = selected.toLowerCase() === loginText.toLowerCase();
+              const lowKey = loginText.toLowerCase();
+              const rowEm = extractSingleEmoji(getUserNickEmoji(lowKey) || localStorage.getItem('tgtype_nick_emoji_login_' + lowKey) || '');
               const row = document.createElement('div');
               row.className = 'imp-opt-row' + (isSel ? ' is-selected' : '');
               row.innerHTML = `
-                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${isSel ? ' ✓' : ''}</span>
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText + rowEm)}${isSel ? ' ✓' : ''}</span>
                 ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
               `;
+
               row.addEventListener('click', e => {
                 if (e.target.closest('.imp-del-btn')) return;
                 setSelectedImpersonateAuthor(loginText);
@@ -23979,15 +23990,19 @@
                 okBtn.disabled = true;
                 try {
                   let resolvedName = val;
-                  if (val !== ADMIN_LOGIN && db) {
+                                   if (val !== ADMIN_LOGIN && db) {
                     const uSnap = await db.collection('users').where('login', '==', val).limit(1).get().catch(() => null);
                     if (!uSnap || uSnap.empty) {
                       setBlogImpErr('Пользователь не найден');
                       inp.focus();
                       return;
                     }
-                    resolvedName = uSnap.docs[0].data()?.login || val;
+                    const uData = uSnap.docs[0].data() || {};
+                    resolvedName = uData.login || val;
+                    const dbEm = extractSingleEmoji(uData.nickEmoji || '');
+                    if (dbEm) localStorage.setItem('tgtype_nick_emoji_login_' + resolvedName.toLowerCase(), dbEm);
                   }
+
                   if (resolvedName.toLowerCase() !== ADMIN_LOGIN) {
                     const list = readImpersonateLogins();
                     if (!list.some(x => x.toLowerCase() === resolvedName.toLowerCase())) {
