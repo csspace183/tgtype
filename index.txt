@@ -3350,10 +3350,9 @@
          .quota-exceeded-banner.is-visible {
       display: flex;
     }
-
     .role-preview-bar {
       display: none;
-      margin-left: auto;
+      margin-left: 4px;
       align-items: center;
       gap: 2px;
       padding: 2px;
@@ -3365,6 +3364,70 @@
     .role-preview-bar.is-visible {
       display: inline-flex;
     }
+    .author-impersonate-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .author-impersonate-pill:hover {
+      border-color: var(--text);
+    }
+    .author-impersonate-menu {
+      display: none;
+      position: absolute;
+      left: 0;
+      top: calc(100% + 6px);
+      width: 220px;
+      background: var(--popover-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 10px 28px var(--shadow);
+      z-index: 85;
+      padding: 5px;
+      text-align: left;
+    }
+    .author-impersonate-menu.open {
+      display: block;
+    }
+    .imp-opt-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      padding: 6px 9px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-sizing: border-box;
+      text-align: left;
+    }
+    .imp-opt-row:hover {
+      background: var(--hover-bg);
+    }
+    .imp-opt-row.is-selected {
+      background: var(--hover-bg);
+      color: #58a6ff;
+    }
+    .imp-sep {
+      height: 1px;
+      background: var(--border-light);
+      margin: 5px 4px;
+    }
+
     .role-prev-btn {
       background: none;
       border: none;
@@ -7117,20 +7180,21 @@
 
       actionBtn.disabled = !hasUnsavedChanges();
     }
-    function updateNewPostAuthorPreview() {
+       function updateNewPostAuthorPreview() {
       if (isViewMode || currentSlug || pathSlug) return;
       const login = getLoginName(currentUser);
       if (login) {
         metaInfoEl.style.display = '';
+        const preferredAuthor = isAdmin(currentUser) ? getSelectedImpersonateAuthor() : login;
+        const prefLow = preferredAuthor.toLowerCase();
         const canHaveEm = isAdmin(currentUser) || localStorage.getItem('tgtype_is_premium') === '1';
-        const em = canHaveEm
+        const em = (prefLow === login && canHaveEm)
           ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || localStorage.getItem('tgtype_nick_emoji_login_' + login) || '')
-          : '';
-               const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
-        if (!isAdmin(currentUser) || !curClean || curClean === login || curClean === initialSnapshot.meta.replace(/[^\x20-\x7E]/g, '').trim()) {
-          metaInfoEl.textContent = login + em;
+          : extractSingleEmoji(getUserNickEmoji(prefLow) || localStorage.getItem('tgtype_nick_emoji_login_' + prefLow) || '');
+        const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
+        if (!isAdmin(currentUser) || !curClean || curClean === login || curClean === preferredAuthor || curClean === initialSnapshot.meta.replace(/[^\x20-\x7E]/g, '').trim()) {
+          metaInfoEl.textContent = preferredAuthor + em;
         }
-
       } else {
         metaInfoEl.textContent = '';
         metaInfoEl.style.display = 'none';
@@ -7295,7 +7359,32 @@
       statusEl.textContent = text || '';
       statusEl.className = 'status' + (kind ? ' ' + kind : '');
     }
-        const ROLE_PREVIEW_KEY = 'tgtype_role_preview_v1';
+            const ROLE_PREVIEW_KEY = 'tgtype_role_preview_v1';
+    let roleEmulatorEnabled = localStorage.getItem('tgtype_role_emulator_enabled') !== '0';
+
+    const IMPERSONATE_LIST_KEY = 'tgtype_impersonate_list_v1';
+    const IMPERSONATE_ACTIVE_KEY = 'tgtype_impersonate_active_v1';
+    function readImpersonateLogins() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(IMPERSONATE_LIST_KEY) || '[]');
+        return Array.isArray(arr) ? arr.map(s => String(s || '').trim()).filter(Boolean) : [];
+      } catch (e) { return []; }
+    }
+    function writeImpersonateLogins(arr) {
+      try {
+        const clean = Array.from(new Set((arr || []).map(s => String(s || '').trim()).filter(s => s && s.toLowerCase() !== ADMIN_LOGIN)));
+        localStorage.setItem(IMPERSONATE_LIST_KEY, JSON.stringify(clean));
+      } catch (e) {}
+    }
+    function getSelectedImpersonateAuthor() {
+      const saved = (localStorage.getItem(IMPERSONATE_ACTIVE_KEY) || '').trim();
+      return saved || ADMIN_LOGIN;
+    }
+    function setSelectedImpersonateAuthor(loginVal) {
+      const clean = String(loginVal || '').trim() || ADMIN_LOGIN;
+      localStorage.setItem(IMPERSONATE_ACTIVE_KEY, clean);
+    }
+
     function getRawAuthLogin(user) {
       if (!user) return '';
       if (user.displayName) return String(user.displayName).trim().toLowerCase();
@@ -7306,10 +7395,11 @@
       return getRawAuthLogin(user) === ADMIN_LOGIN;
     }
     function getActivePreviewRole(user) {
-      if (!isRealLordman(user)) return 'admin';
+      if (!isRealLordman(user) || !roleEmulatorEnabled) return 'admin';
       const r = (sessionStorage.getItem(ROLE_PREVIEW_KEY) || 'admin').toLowerCase();
       return ['admin', 'premium', 'user', 'guest'].includes(r) ? r : 'admin';
     }
+
     function getEffectiveUser(user) {
       if (!user) return null;
       if (isRealLordman(user) && getActivePreviewRole(user) === 'guest') return null;
@@ -7328,12 +7418,13 @@
     function isAdmin(user) {
       return Boolean(user && isRealLordman(user) && getActivePreviewRole(user) === 'admin');
     }
-    function syncRolePreviewBarUI(rawUser) {
+       function syncRolePreviewBarUI(rawUser) {
       const bar = document.getElementById('rolePreviewBar');
       if (!bar) return;
-      const show = isRealLordman(rawUser);
+      const show = isRealLordman(rawUser) && roleEmulatorEnabled;
       bar.classList.toggle('is-visible', show);
       if (!show) return;
+
       const activeRole = getActivePreviewRole(rawUser);
       bar.querySelectorAll('.role-prev-btn').forEach(btn => {
         btn.classList.toggle('is-active', btn.dataset.role === activeRole);
@@ -12522,11 +12613,15 @@
             else if (pathSlug === 'premium' && !document.querySelector('.panel-wrap')) loadPremiumPage();
             else if (isUserProfileRoute && !document.querySelector('.panel-wrap')) loadUserProfilePage();
           }
+          roleEmulatorEnabled = cfg.roleEmulatorEnabled !== false;
+          localStorage.setItem('tgtype_role_emulator_enabled', roleEmulatorEnabled ? '1' : '0');
+          if (typeof auth !== 'undefined' && auth) syncRolePreviewBarUI(auth.currentUser);
 
           const nextDevMode = Boolean(cfg.devMode);
           localStorage.setItem('tgtype_dev_mode', nextDevMode ? '1' : '0');
           document.body.classList.toggle('is-dev-mode', nextDevMode);
           if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(nextDevMode);
+
                     imagesUploadAllowed = cfg.imagesUploadAllowed !== false;
           localStorage.setItem('tgtype_images_allowed', imagesUploadAllowed ? '1' : '0');
           allowImagesInSmsOnly = Boolean(cfg.allowImagesInSmsOnly);
@@ -18230,7 +18325,7 @@
                 <span class="tg-switch-slider"></span>
               </label>
             </div>
-                                                <div class="panel-dual-cell">
+             <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Кнопка смены аккаунта (admin)</div>
                 <div class="panel-toggle-desc">Быстрое переключение lordman ↔ admin слева от темы</div>
@@ -18241,6 +18336,20 @@
               </label>
             </div>
           </div>
+
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1;">
+              <div>
+                <div class="panel-toggle-title">Эмуляция ролей в шапке (Админ / Премиум / Юзер / Гость)</div>
+                <div class="panel-toggle-desc">Показывает быстрый переключатель режимов просмотра в верхней панели (только для lordman)</div>
+              </div>
+              <label class="tg-switch">
+                <input type="checkbox" id="toggleRoleEmulator" checked>
+                <span class="tg-switch-slider"></span>
+              </label>
+            </div>
+          </div>
+
                     <div class="panel-dual-row">
             <div class="panel-dual-cell">
               <div>
@@ -20642,8 +20751,9 @@
       const maintToggle = wrap.querySelector('#toggleMaintenanceMode');
       const disableRegToggle = wrap.querySelector('#toggleDisableReg');
       const disablePubToggle = wrap.querySelector('#toggleDisablePublish');
-            const showBuildAllToggle = wrap.querySelector('#toggleShowBuildAll');
-            const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
+      const showBuildAllToggle = wrap.querySelector('#toggleShowBuildAll');
+      const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
+      const roleEmulatorToggle = wrap.querySelector('#toggleRoleEmulator');
       const clickableAuthorsToggle = wrap.querySelector('#toggleClickableAuthors');
       const allowDelProfileToggle = wrap.querySelector('#toggleAllowDeleteProfile');
       const disableDmToggle = wrap.querySelector('#toggleDisableDm');
@@ -21905,7 +22015,8 @@
         if (!disableRegToggle.disabled) disableRegToggle.checked = Boolean(liveState.cfg.disableRegistration);
                 if (!disablePubToggle.disabled) disablePubToggle.checked = Boolean(liveState.cfg.disableNewPosts);
                 if (!showBuildAllToggle.disabled) showBuildAllToggle.checked = Boolean(liveState.cfg.showBuildForAll);
-                                if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
+                                               if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
+                                if (roleEmulatorToggle && !roleEmulatorToggle.disabled) roleEmulatorToggle.checked = liveState.cfg.roleEmulatorEnabled !== false;
                 if (clickableAuthorsToggle && !clickableAuthorsToggle.disabled) clickableAuthorsToggle.checked = liveState.cfg.clickableAuthorsEnabled !== false;
                 if (allowDelProfileToggle && !allowDelProfileToggle.disabled) allowDelProfileToggle.checked = liveState.cfg.allowDeleteProfile !== false;
 
@@ -22985,10 +23096,32 @@
           switchAccToggle.checked = !val;
           alert('Ошибка сохранения настройки: ' + err.message);
         } finally {
-          switchAccToggle.disabled = false;
+                  switchAccToggle.disabled = false;
+        }
+      });
+      roleEmulatorToggle?.addEventListener('change', async () => {
+        const val = roleEmulatorToggle.checked;
+        roleEmulatorToggle.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({ roleEmulatorEnabled: val }, { merge: true });
+          roleEmulatorEnabled = val;
+          localStorage.setItem('tgtype_role_emulator_enabled', val ? '1' : '0');
+          if (!val) sessionStorage.removeItem(ROLE_PREVIEW_KEY);
+          syncRolePreviewBarUI(auth?.currentUser);
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: ${val ? 'Включена эмуляция ролей в шапке' : 'Выключена эмуляция ролей в шапке'}`
+            : (val ? 'Включена эмуляция ролей в шапке' : 'Выключена эмуляция ролей в шапке'));
+          showToast(val ? 'Эмуляция ролей включена' : 'Эмуляция ролей выключена');
+        } catch (err) {
+          roleEmulatorToggle.checked = !val;
+          alert('Ошибка сохранения: ' + err.message);
+        } finally {
+          roleEmulatorToggle.disabled = false;
         }
       });
       if (clickableAuthorsToggle) {
+
         clickableAuthorsToggle.addEventListener('change', async () => {
           const val = clickableAuthorsToggle.checked;
           clickableAuthorsToggle.disabled = true;
@@ -23516,7 +23649,6 @@
       searchInput.placeholder = adminMode
         ? 'Поиск по заголовку, ссылке или логину автора...'
         : 'Поиск по вашим публикациям...';
-
       function updateBlogHeaderUI() {
         if (!adminMode) {
           titleEl.textContent = 'Мои публикации';
@@ -23526,8 +23658,128 @@
         const innerLabel = onlyTodayFilter
           ? 'За сегодня'
           : (adminOnlyMine ? 'Мои публикации' : 'Все публикации');
-        titleEl.innerHTML = `Все публикации (<span id="blogScopeToggleBtn" class="blog-scope-toggle" title="Нажмите, чтобы переключить: Все публикации ↔ Мои публикации">${innerLabel}</span>)`;
+        const curDefaultAuthor = getSelectedImpersonateAuthor();
+        titleEl.innerHTML = `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <span>Все публикации (<span id="blogScopeToggleBtn" class="blog-scope-toggle" title="Нажмите, чтобы переключить: Все публикации ↔ Мои публикации">${innerLabel}</span>)</span>
+            <div id="blogImpersonateWrap" style="position:relative; display:inline-flex; align-items:center;">
+              <button type="button" id="blogImpersonateBtn" class="author-impersonate-pill" title="Выберите логин, от имени которого будут создаваться новые статьи">
+                <span style="color:var(--muted); font-weight:400;">Автор:</span>
+                <span id="blogImpersonateLabel">${escapeHtml(curDefaultAuthor)}</span>
+                <span style="font-size:10px; opacity:0.75;">▾</span>
+              </button>
+              <div id="blogImpersonateMenu" class="author-impersonate-menu"></div>
+            </div>
+          </div>
+        `;
         document.title = `Все публикации (${innerLabel}) — tgtype`;
+
+        const impWrap = titleEl.querySelector('#blogImpersonateWrap');
+        const impBtn = titleEl.querySelector('#blogImpersonateBtn');
+        const impMenu = titleEl.querySelector('#blogImpersonateMenu');
+        if (impWrap && impBtn && impMenu) {
+          const renderImpMenu = () => {
+            const selected = getSelectedImpersonateAuthor();
+            const customList = readImpersonateLogins();
+            impMenu.innerHTML = '';
+
+            const addOptionRow = (loginText, removable = false) => {
+              const isSel = selected.toLowerCase() === loginText.toLowerCase();
+              const row = document.createElement('div');
+              row.className = 'imp-opt-row' + (isSel ? ' is-selected' : '');
+              row.innerHTML = `
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${isSel ? ' ✓' : ''}</span>
+                ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
+              `;
+              row.addEventListener('click', e => {
+                if (e.target.closest('.imp-del-btn')) return;
+                setSelectedImpersonateAuthor(loginText);
+                impMenu.classList.remove('open');
+                updateBlogHeaderUI();
+                showToast(`Автор по умолчанию: ${loginText}`);
+              });
+              row.querySelector('.imp-del-btn')?.addEventListener('click', e => {
+                e.stopPropagation();
+                const nextList = readImpersonateLogins().filter(x => x.toLowerCase() !== loginText.toLowerCase());
+                writeImpersonateLogins(nextList);
+                if (getSelectedImpersonateAuthor().toLowerCase() === loginText.toLowerCase()) {
+                  setSelectedImpersonateAuthor(ADMIN_LOGIN);
+                }
+                renderImpMenu();
+                const lbl = titleEl.querySelector('#blogImpersonateLabel');
+                if (lbl) lbl.textContent = getSelectedImpersonateAuthor();
+              });
+              impMenu.appendChild(row);
+            };
+
+            addOptionRow(ADMIN_LOGIN, false);
+            const sep = document.createElement('div');
+            sep.className = 'imp-sep';
+            impMenu.appendChild(sep);
+
+            customList.forEach(itemLogin => addOptionRow(itemLogin, true));
+
+            const addWrap = document.createElement('div');
+            addWrap.style.cssText = 'display:flex; justify-content:center; padding-top:6px; margin-top:4px; border-top:1px dashed var(--border-light);';
+            addWrap.innerHTML = '<button type="button" class="prem-add-row-btn" id="impPlusAddBtn" title="Добавить логин автора">+</button>';
+            impMenu.appendChild(addWrap);
+
+            addWrap.querySelector('#impPlusAddBtn').addEventListener('click', e => {
+              e.stopPropagation();
+              addWrap.style.justifyContent = 'stretch';
+              addWrap.innerHTML = `
+                <div style="display:flex; gap:5px; width:100%;">
+                  <input type="text" id="impNewLoginInp" placeholder="Логин..." maxlength="24" style="flex:1; min-width:0; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; outline:none;">
+                  <button type="button" id="impSaveNewLoginBtn" class="panel-online-btn" style="padding:4px 8px;">ОК</button>
+                </div>
+              `;
+              const inp = addWrap.querySelector('#impNewLoginInp');
+              const okBtn = addWrap.querySelector('#impSaveNewLoginBtn');
+              const commitNewLogin = () => {
+                const val = cleanLogin(inp.value);
+                if (!val) {
+                  inp.focus();
+                  return;
+                }
+                if (val !== ADMIN_LOGIN) {
+                  const list = readImpersonateLogins();
+                  if (!list.some(x => x.toLowerCase() === val)) {
+                    list.push(val);
+                    writeImpersonateLogins(list);
+                  }
+                }
+                setSelectedImpersonateAuthor(val);
+                impMenu.classList.remove('open');
+                updateBlogHeaderUI();
+                showToast(`Автор по умолчанию: ${val}`);
+              };
+              okBtn.addEventListener('click', commitNewLogin);
+              inp.addEventListener('keydown', ev => {
+                if (ev.key === 'Enter') {
+                  ev.preventDefault();
+                  commitNewLogin();
+                } else if (ev.key === 'Escape') {
+                  renderImpMenu();
+                }
+              });
+              setTimeout(() => inp.focus(), 20);
+            });
+          };
+
+          impBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            const willOpen = !impMenu.classList.contains('open');
+            if (willOpen) renderImpMenu();
+            impMenu.classList.toggle('open', willOpen);
+          });
+          impMenu.addEventListener('click', e => e.stopPropagation());
+          if (!window.__tgImpDocCloseBound) {
+            window.__tgImpDocCloseBound = true;
+            document.addEventListener('click', () => {
+              document.querySelectorAll('.author-impersonate-menu.open').forEach(m => m.classList.remove('open'));
+            });
+          }
+        }
       }
 
       titleEl.onclick = e => {
@@ -24781,12 +25033,28 @@ const titleText = titleEl.innerText.trim();
         } else {
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
-                if (!currentArticleOwner) {
-          payload.ownerUid = currentUser.uid;
-          payload.ownerLogin = getLoginName(currentUser);
+                       if (!currentArticleOwner) {
+          let chosenUid = currentUser.uid;
+          let chosenLogin = getLoginName(currentUser);
+          if (isAdmin(currentUser)) {
+            const rawMetaAuthor = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
+            const chosenName = rawMetaAuthor || getSelectedImpersonateAuthor();
+            const chosenLow = chosenName.toLowerCase();
+            if (chosenLow && chosenLow !== ADMIN_LOGIN) {
+              chosenLogin = chosenName;
+              const uMatch = await db.collection('users').where('login', '==', chosenLow).limit(1).get().catch(() => null);
+              if (uMatch && !uMatch.empty) {
+                chosenUid = uMatch.docs[0].id;
+                chosenLogin = uMatch.docs[0].data()?.login || chosenName;
+              }
+            }
+          }
+          payload.ownerUid = chosenUid;
+          payload.ownerLogin = chosenLogin;
           payload.createdAt = now;
-          currentArticleOwner = currentUser.uid;
+          currentArticleOwner = chosenUid;
         }
+
         const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
         const cachedOwnerEmoji = extractSingleEmoji(
           localStorage.getItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow) ||
