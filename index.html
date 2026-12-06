@@ -17173,14 +17173,23 @@
               <ul class="quota-heavy-list is-collapsed" id="quotaHeavyList"></ul>
             </div>
           </div>
-          <div class="quota-box" id="mediaQuotaBox">
+                    <div class="quota-box" id="mediaQuotaBox">
             <div class="quota-box-head">
               <span class="quota-box-title">Облачные хранилища</span>
-              <div style="display:flex; align-items:center; gap:10px;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <button type="button" id="calibrateCloudBtn" class="panel-online-btn" style="padding:2px 8px; font-size:11px;" title="Ввести точные кредиты из панели Cloudinary">Сверить</button>
                 <a href="https://cloudinary.com" target="_blank" class="quota-console-link" title="Открыть точную статистику кредитов в Cloudinary">Cloudinary ↗</a>
                 <a href="https://ibb.co" target="_blank" class="quota-console-link" title="Открыть профиль ImgBB">ImgBB ↗</a>
               </div>
             </div>
+            <div id="calibrateCloudBox" style="display:none; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; margin-bottom:10px; border:1px solid var(--border-light); border-radius:8px; background:var(--surface); font-size:12px;">
+              <span style="color:var(--muted);">Из Cloudinary:</span>
+              <label style="display:inline-flex; align-items:center; gap:4px;">Credits: <input type="number" id="calCloudCreditsInp" min="0" max="25" step="0.01" style="width:68px; padding:3px 6px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); font-weight:700;"> / 25</label>
+              <button type="button" id="applyCalibrateCloudBtn" class="panel-online-btn" style="border-color:#28a745; color:#28a745;">Применить</button>
+              <button type="button" id="resetCalibrateCloudBtn" class="panel-online-btn" title="Вернуть авторасчёт по весу файлов">Сброс</button>
+              <button type="button" id="cancelCalibrateCloudBtn" class="panel-online-btn">✕</button>
+            </div>
+
             <div class="quota-bars-grid" style="grid-template-columns: 1fr;">
               <div>
                 <div class="quota-item-top">
@@ -17904,10 +17913,43 @@
       cancelCalibrateQuotaBtn?.addEventListener('click', () => {
         calibrateQuotaBox.style.display = 'none';
       });
-      applyCalibrateQuotaBtn?.addEventListener('click', () => {
+            applyCalibrateQuotaBtn?.addEventListener('click', () => {
         setExactFirestoreQuotaStats(calReadsInp.value, calWritesInp.value);
         calibrateQuotaBox.style.display = 'none';
         showToast('Счётчики квоты синхронизированы');
+      });
+
+      const calibrateCloudBtn = wrap.querySelector('#calibrateCloudBtn');
+      const calibrateCloudBox = wrap.querySelector('#calibrateCloudBox');
+      const calCloudCreditsInp = wrap.querySelector('#calCloudCreditsInp');
+      const applyCalibrateCloudBtn = wrap.querySelector('#applyCalibrateCloudBtn');
+      const resetCalibrateCloudBtn = wrap.querySelector('#resetCalibrateCloudBtn');
+      const cancelCalibrateCloudBtn = wrap.querySelector('#cancelCalibrateCloudBtn');
+
+      calibrateCloudBtn?.addEventListener('click', () => {
+        const curSaved = localStorage.getItem('tgtype_cloud_cal_credits');
+        calCloudCreditsInp.value = curSaved !== null ? curSaved : '4.01';
+        calibrateCloudBox.style.display = calibrateCloudBox.style.display === 'none' ? 'flex' : 'none';
+      });
+      cancelCalibrateCloudBtn?.addEventListener('click', () => {
+        calibrateCloudBox.style.display = 'none';
+      });
+      applyCalibrateCloudBtn?.addEventListener('click', () => {
+        const val = Math.min(25, Math.max(0, Number(calCloudCreditsInp.value) || 0));
+        let curTotalBytes = 0;
+        liveState.articleDocs.forEach(a => { curTotalBytes += Number(a.cloudBytes || 0); });
+        localStorage.setItem('tgtype_cloud_cal_credits', val.toFixed(2));
+        localStorage.setItem('tgtype_cloud_cal_base_mb', (curTotalBytes / (1024 * 1024)).toFixed(4));
+        calibrateCloudBox.style.display = 'none';
+        renderLivePanel();
+        showToast(`Cloudinary синхронизирован: ${val.toFixed(2)} / 25 cr`);
+      });
+      resetCalibrateCloudBtn?.addEventListener('click', () => {
+        localStorage.removeItem('tgtype_cloud_cal_credits');
+        localStorage.removeItem('tgtype_cloud_cal_base_mb');
+        calibrateCloudBox.style.display = 'none';
+        renderLivePanel();
+        showToast('Сброшено на авторасчёт');
       });
             const onlineBox = wrap.querySelector('#onlineBox');
       const manualPingNowBtn = wrap.querySelector('#manualPingNowBtn');
@@ -20276,16 +20318,22 @@
           totalImgbbPhotos += Number(a.imgbbCount || 0);
           totalImgbbBytes += Number(a.imgbbBytes || 0);
         });
-        const cloudMb = totalCloudBytes / (1024 * 1024);
-        const cloudLimitMb = 25 * 1024;
-        const cloudPct = (cloudMb / cloudLimitMb) * 100;
-                if (quotaCloudText && quotaCloudFill) {
+                const cloudMb = totalCloudBytes / (1024 * 1024);
+        const autoCredits = cloudMb / 1024;
+        const savedCalCreditsRaw = localStorage.getItem('tgtype_cloud_cal_credits');
+        const savedCalBaseMb = Number(localStorage.getItem('tgtype_cloud_cal_base_mb') || 0);
+        const usedCredits = savedCalCreditsRaw !== null
+          ? Math.max(0, Number(savedCalCreditsRaw) + Math.max(0, (cloudMb - savedCalBaseMb) / 1024))
+          : autoCredits;
+        const cloudPct = (usedCredits / 25) * 100;
+        if (quotaCloudText && quotaCloudFill) {
           const fMod10 = totalCloudFiles % 10;
           const fMod100 = totalCloudFiles % 100;
           const fileWord = (fMod100 >= 11 && fMod100 <= 14) ? 'файлов' : (fMod10 === 1 ? 'файл' : (fMod10 >= 2 && fMod10 <= 4 ? 'файла' : 'файлов'));
-          quotaCloudText.textContent = `${totalCloudFiles} ${fileWord} • ${cloudMb.toFixed(1)} МБ / 25 600 МБ (${cloudPct.toFixed(1)}%)`;
+          quotaCloudText.textContent = `${totalCloudFiles} ${fileWord} (${cloudMb.toFixed(0)} МБ) • ${usedCredits.toFixed(2)} / 25 cr (${cloudPct.toFixed(1)}%)`;
           applyBarLevel(quotaCloudFill, cloudPct);
         }
+
         if (quotaImgbbText) {
           const imgbbSizeStr = totalImgbbBytes >= 1024 * 1024
             ? `${(totalImgbbBytes / (1024 * 1024)).toFixed(1)} МБ`
