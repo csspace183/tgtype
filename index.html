@@ -7710,9 +7710,9 @@
             const fallbackThumb = thumbsList[thumbIdx++] || m.slice(5, -1);
             return `alt="__TG_CLIP_IMG_${clipId}_${idx}__" data-clip-ref="__TG_CLIP_IMG_${clipId}_${idx}__" src="${fallbackThumb}"`;
           });
-                      window.__tgClipImages[clipId] = imgsList;
+                    window.__tgClipImages[clipId] = imgsList;
           saveClipImagesToIdb(clipId, imgsList);
-          if ((!imgCompressEnabled || isAdmin(currentUser)) && db) {
+          if (!getActiveImgCompressConfig().enabled && db) {
             let doneCount = 0;
 
             showProgressPill(`Подождите, копирую оригиналы (0/${imgsList.length})...`);
@@ -11675,20 +11675,20 @@
             maxPostsPerHour = Math.round(cfgPostsHour);
             localStorage.setItem('tgtype_max_posts_hour', String(maxPostsPerHour));
           }
-
-                    const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
+          const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
           const incomingAdminEm = extractSingleEmoji(cfg.adminEmoji || '');
-          if (incomingAdminEm || !snap.metadata?.fromCache) {
+          if (incomingAdminEm || !doc.metadata?.fromCache) {
             globalAdminEmoji = incomingAdminEm;
             localStorage.setItem('tgtype_admin_emoji', globalAdminEmoji);
           }
           if (cfg.premiumUsers && typeof cfg.premiumUsers === 'object') {
             globalPremiumUsers = { ...cfg.premiumUsers };
             localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
-          } else if (!snap.metadata?.fromCache) {
+          } else if (!doc.metadata?.fromCache) {
             globalPremiumUsers = {};
             localStorage.setItem('tgtype_prem_users_map', '{}');
           }
+
           const nextPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
 
 
@@ -13978,7 +13978,7 @@
     }
         let isLoadingSettingsPage = false;
     window.__needReloadSettingsPage = false;
-    async function loadSettingsPage() {
+        async function loadSettingsPage() {
       if (isLoadingSettingsPage) {
         window.__needReloadSettingsPage = true;
         return;
@@ -13986,7 +13986,6 @@
       isLoadingSettingsPage = true;
       window.__needReloadSettingsPage = false;
 
-      try {
       metaInfoEl.style.display = 'none';
 
       toolbarRow.style.display = 'none';
@@ -14787,10 +14786,10 @@
                 tmpDiv.innerHTML = art.title || rawSlug || 'Без названия';
                 const cleanTitle = tmpDiv.innerText.trim() || 'Без названия';
                 const fullStoryStr = sanitizePastedHtml(String(art.story || ''));
-
-                if (articleLimitEnabled && !isAdmin(currentUser)) {
+                const backupLimitCfg = getActiveArticleLimitConfig();
+                if (backupLimitCfg.enabled) {
                   const sz = enc.encode(String(art.title || '') + fullStoryStr).length;
-                  if (sz > maxArticleSizeKb * 1024) {
+                  if (sz > backupLimitCfg.maxKb * 1024) {
                     skippedCount++;
                     processedCount++;
                     userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
