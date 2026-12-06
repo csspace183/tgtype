@@ -7223,13 +7223,13 @@
 
       actionBtn.disabled = !hasUnsavedChanges();
     }
-           function syncNewPostAuthorPickerUI() {
+              function syncNewPostAuthorPickerUI() {
       const pickWrap = document.getElementById('newPostAuthorPickWrap');
       if (!pickWrap) return;
-      const canShow = Boolean(!isViewMode && !currentSlug && !pathSlug && currentUser && isAdmin(currentUser));
+      const isSpecialRoute = pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || pathSlug === 'changelog' || isSmsRoute || isUserProfileRoute;
+      const canShow = Boolean(!isViewMode && !isSpecialRoute && currentUser && isAdmin(currentUser));
       pickWrap.style.display = canShow ? 'inline-flex' : 'none';
     }
-
     (function initNewPostAuthorPicker() {
       const pickWrap = document.getElementById('newPostAuthorPickWrap');
       const pickBtn = document.getElementById('newPostAuthorPickBtn');
@@ -7250,15 +7250,16 @@
             <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText + rowEm)}${isSel ? ' ✓' : ''}</span>
             ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
           `;
-
-                   row.addEventListener('click', async e => {
+          row.addEventListener('click', async e => {
             if (e.target.closest('.imp-del-btn')) return;
             setSelectedImpersonateAuthor(loginText);
             pickMenu.classList.remove('open');
             const lowName = loginText.toLowerCase();
             let em = extractSingleEmoji(getUserNickEmoji(lowName) || localStorage.getItem('tgtype_nick_emoji_login_' + lowName) || '');
-            metaInfoEl.textContent = loginText + em;
-            captureInitialSnapshot();
+            const tailPart = (currentSlug && currentArticleUpdatedAt) ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
+            metaInfoEl.textContent = loginText + em + tailPart;
+            if (!currentSlug) captureInitialSnapshot();
+            else updatePublishState();
             showToast(`Автор публикации: ${loginText}`);
             if (!em && lowName !== ADMIN_LOGIN && db) {
               const uSnap = await db.collection('users').where('login', '==', lowName).limit(1).get().catch(() => null);
@@ -25298,14 +25299,18 @@ const titleText = titleEl.innerText.trim();
         } else {
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
-                       if (!currentArticleOwner) {
-          let chosenUid = currentUser.uid;
+                              if (!currentArticleOwner || (isAdmin(currentUser) && !isSystemSitePage)) {
+          let chosenUid = currentArticleOwner || currentUser.uid;
           let chosenLogin = getLoginName(currentUser);
           if (isAdmin(currentUser)) {
-            const rawMetaAuthor = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
+            const beforeDot = metaInfoEl.innerText.split(' • ')[0] || '';
+            const rawMetaAuthor = beforeDot.replace(/[^\x20-\x7E]/g, '').trim();
             const chosenName = rawMetaAuthor || getSelectedImpersonateAuthor();
             const chosenLow = chosenName.toLowerCase();
-            if (chosenLow && chosenLow !== ADMIN_LOGIN) {
+            if (chosenLow === ADMIN_LOGIN) {
+              chosenUid = currentUser.uid;
+              chosenLogin = ADMIN_LOGIN;
+            } else if (chosenLow) {
               chosenLogin = chosenName;
               const uMatch = await db.collection('users').where('login', '==', chosenLow).limit(1).get().catch(() => null);
               if (uMatch && !uMatch.empty) {
@@ -25316,10 +25321,9 @@ const titleText = titleEl.innerText.trim();
           }
           payload.ownerUid = chosenUid;
           payload.ownerLogin = chosenLogin;
-          payload.createdAt = now;
+          if (!currentArticleOwner) payload.createdAt = now;
           currentArticleOwner = chosenUid;
         }
-
         const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
         const cachedOwnerEmoji = extractSingleEmoji(
           localStorage.getItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow) ||
