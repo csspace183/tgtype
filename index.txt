@@ -11243,54 +11243,50 @@
         handleBlockedRegionalMedia(target);
       }
     }, true);
-
-    // Проверка доступности YouTube в регионе пользователя для встроенных виджетов
-    let ytReachableCache = null;
-    function checkYouTubeAvailable() {
-      if (ytReachableCache !== null) return Promise.resolve(ytReachableCache);
-      return new Promise(resolve => {
-        const probe = new Image();
-        const tid = setTimeout(() => {
-          ytReachableCache = false;
-          resolve(false);
-        }, 3200);
-        probe.onload = () => {
-          clearTimeout(tid);
-          ytReachableCache = true;
-          resolve(true);
-        };
-        probe.onerror = () => {
-          clearTimeout(tid);
-          ytReachableCache = false;
-          resolve(false);
-        };
-        probe.src = 'https://ytimg.com' + '/vi/dQw4w9WgXcQ/default.jpg?_=' + Date.now();
-      });
+    // Проверка реальной загрузки YouTube-плеера (показываем заглушку только если сам iframe не загрузился)
+    function showYouTubeBlockedPlaceholder(ifr) {
+      if (!ifr || !ifr.isConnected || ifr.dataset.ytLoaded === '1') return;
+      const wrap = ifr.closest('.tg-ymusic-embed');
+      if (wrap && wrap.querySelector('.tg-yt-blocked-box')) return;
+      const placeholder = document.createElement('div');
+      placeholder.className = 'tg-yt-blocked-box';
+      placeholder.innerHTML = `
+        <div style="font-size:24px; line-height:1;">⚠️</div>
+        <div class="tg-yt-blocked-title">YouTube недоступен в вашем регионе</div>
+        <div class="tg-yt-blocked-sub">Включите или смените регион VPN, чтобы посмотреть видео</div>
+      `;
+      ifr.style.display = 'none';
+      ifr.after(placeholder);
     }
 
-    async function checkAndReplaceBlockedYouTube(rootEl = document) {
+    function checkAndReplaceBlockedYouTube(rootEl = document) {
       const ytIframes = Array.from(rootEl.querySelectorAll('iframe[src*="youtube.com"], iframe[src*="youtube-nocookie.com"]'))
         .filter(ifr => ifr.dataset.ytChecked !== '1');
       if (!ytIframes.length) return;
-      ytIframes.forEach(ifr => { ifr.dataset.ytChecked = '1'; });
 
-      const isAvailable = await checkYouTubeAvailable();
-      if (isAvailable) return;
       ytIframes.forEach(ifr => {
-        if (!ifr.isConnected) return;
-        const wrap = ifr.closest('.tg-ymusic-embed');
-        if (wrap && wrap.querySelector('.tg-yt-blocked-box')) return;
-        const placeholder = document.createElement('div');
-        placeholder.className = 'tg-yt-blocked-box';
-        placeholder.innerHTML = `
-          <div style="font-size:24px; line-height:1;">⚠️</div>
-          <div class="tg-yt-blocked-title">YouTube недоступен в вашем регионе</div>
-          <div class="tg-yt-blocked-sub">Включите или смените регион VPN, чтобы посмотреть видео</div>
-        `;
-        ifr.style.display = 'none';
-        ifr.after(placeholder);
-      });
+        ifr.dataset.ytChecked = '1';
+        let settled = false;
+        const fallbackTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          showYouTubeBlockedPlaceholder(ifr);
+        }, 6500);
 
+        ifr.addEventListener('load', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(fallbackTimer);
+          ifr.dataset.ytLoaded = '1';
+        }, { once: true });
+
+        ifr.addEventListener('error', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(fallbackTimer);
+          showYouTubeBlockedPlaceholder(ifr);
+        }, { once: true });
+      });
     }
 
     const ytEmbedObserver = new MutationObserver(() => {
