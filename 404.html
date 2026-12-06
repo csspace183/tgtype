@@ -16431,11 +16431,20 @@
 
       layout.innerHTML = `
         <div class="sms-threads-card">
-          <div id="smsThreadsHeadRow" style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+                   <div id="smsThreadsHeadRow" style="position:relative; display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
             <div id="smsThreadsHeader" style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--muted);">Диалоги</div>
-            <button type="button" id="smsNewDialogBtn" title="Новый диалог" style="width:24px; height:24px; border-radius:50%; border:none; background:transparent; color:var(--muted); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; padding:0; flex-shrink:0; transition:background-color 0.15s ease, color 0.15s ease;" onmouseover="this.style.background='var(--hover-bg)';this.style.color='var(--text)'" onmouseout="this.style.background='transparent';this.style.color='var(--muted)'">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            </button>
+            <div id="smsNewDialogWrap" style="position:relative; display:inline-flex; align-items:center;">
+              <button type="button" id="smsNewDialogBtn" title="Новый диалог" style="width:24px; height:24px; border-radius:50%; border:none; background:transparent; color:var(--muted); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; padding:0; flex-shrink:0; transition:background-color 0.15s ease, color 0.15s ease;" onmouseover="this.style.background='var(--hover-bg)';this.style.color='var(--text)'" onmouseout="this.style.background='transparent';this.style.color='var(--muted)'">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <div id="smsNewChatPopover" class="author-impersonate-menu" style="left:auto; right:0; width:215px; padding:6px;">
+                <form id="smsNewChatForm" style="display:flex; gap:5px; width:100%; margin:0;">
+                  <input type="text" id="smsNewChatLoginInput" placeholder="Логин..." maxlength="24" autocomplete="off" style="flex:1; min-width:0; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; outline:none;">
+                  <button type="submit" id="smsNewChatSubmitBtn" class="panel-online-btn" style="padding:4px 8px;">ОК</button>
+                </form>
+                <div id="smsNewChatErr" style="display:none; font-size:11px; color:#d9534f; margin-top:5px; padding:0 2px;"></div>
+              </div>
+            </div>
           </div>
           <div class="sms-scroll-wrap">
             <div id="smsThreadsList" class="sms-threads-list"></div>
@@ -17275,55 +17284,54 @@
           openSmsDeleteDialog(msgObj);
         });
       };
-      const threadsHeaderEl = layout.querySelector('#smsThreadsHeader');
+            const threadsHeaderEl = layout.querySelector('#smsThreadsHeader');
       const newDialogBtnEl = layout.querySelector('#smsNewDialogBtn');
-      const openNewSmsDialogModal = () => {
-        document.getElementById('smsNewChatModalOverlay')?.remove();
-        const overlay = document.createElement('div');
-        overlay.id = 'smsNewChatModalOverlay';
-        overlay.className = 'modal-bg';
-        overlay.style.display = 'flex';
-        overlay.innerHTML = `
-          <div class="modal-box" style="max-width:320px;">
-            <h3>Новое сообщение</h3>
-            <div style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">Введите логин пользователя, которому хотите написать:</div>
-            <form id="smsNewChatForm">
-              <input type="text" id="smsNewChatLoginInput" placeholder="Логин пользователя..." autocomplete="off">
-              <div id="smsNewChatErr" style="font-size:12px; color:#d9534f; margin-bottom:8px; min-height:16px;"></div>
-              <div class="modal-btns">
-                <button type="submit" id="smsNewChatSubmitBtn" class="btn-primary">Написать</button>
-                <button type="button" id="smsNewChatCancelBtn" class="btn-secondary">Отмена</button>
-              </div>
-            </form>
-          </div>
-        `;
-        document.body.appendChild(overlay);
+      const newChatPopEl = layout.querySelector('#smsNewChatPopover');
+      const newChatFormEl = layout.querySelector('#smsNewChatForm');
+      const newChatInpEl = layout.querySelector('#smsNewChatLoginInput');
+      const newChatSubBtn = layout.querySelector('#smsNewChatSubmitBtn');
+      const newChatErrEl = layout.querySelector('#smsNewChatErr');
 
-        const closeNewModal = () => overlay.remove();
-        overlay.addEventListener('click', e => { if (e.target === overlay) closeNewModal(); });
-        overlay.querySelector('#smsNewChatCancelBtn').addEventListener('click', closeNewModal);
+      if (newDialogBtnEl && newChatPopEl && newChatFormEl && newChatInpEl) {
+        const setPopErr = (msg) => {
+          if (!newChatErrEl) return;
+          newChatErrEl.textContent = msg || '';
+          newChatErrEl.style.display = msg ? 'block' : 'none';
+        };
 
-        const formEl = overlay.querySelector('#smsNewChatForm');
-        const inpEl = overlay.querySelector('#smsNewChatLoginInput');
-        const errEl = overlay.querySelector('#smsNewChatErr');
-        const subBtn = overlay.querySelector('#smsNewChatSubmitBtn');
-        setTimeout(() => inpEl.focus(), 30);
+        newDialogBtnEl.addEventListener('click', e => {
+          e.stopPropagation();
+          const willOpen = !newChatPopEl.classList.contains('open');
+          newChatPopEl.classList.toggle('open', willOpen);
+          if (willOpen) {
+            newChatInpEl.value = '';
+            setPopErr('');
+            setTimeout(() => newChatInpEl.focus(), 20);
+          }
+        });
 
-        formEl.addEventListener('submit', async e => {
+        newChatPopEl.addEventListener('click', e => e.stopPropagation());
+        document.addEventListener('click', () => newChatPopEl.classList.remove('open'));
+        newChatInpEl.addEventListener('keydown', e => {
+          if (e.key === 'Escape') {
+            newChatPopEl.classList.remove('open');
+          }
+        });
+
+        newChatFormEl.addEventListener('submit', async e => {
           e.preventDefault();
-          const targetLogin = cleanLogin(inpEl.value);
-          errEl.textContent = '';
+          const targetLogin = cleanLogin(newChatInpEl.value);
+          setPopErr('');
           if (!targetLogin) {
-            errEl.textContent = 'Введите логин пользователя.';
-            inpEl.focus();
+            newChatInpEl.focus();
             return;
           }
           if (targetLogin === String(myLogin || '').toLowerCase()) {
-            errEl.textContent = 'Нельзя написать самому себе.';
-            inpEl.focus();
+            setPopErr('Нельзя написать себе');
+            newChatInpEl.focus();
             return;
           }
-          subBtn.disabled = true;
+          newChatSubBtn.disabled = true;
           try {
             let foundUid = '';
             let foundLogin = targetLogin;
@@ -17364,13 +17372,14 @@
             }
 
             if (!foundUid) {
-              errEl.textContent = `Пользователь «${targetLogin}» не найден.`;
-              subBtn.disabled = false;
-              inpEl.focus();
+              setPopErr('Пользователь не найден');
+              newChatInpEl.focus();
               return;
             }
 
-            closeNewModal();
+            newChatPopEl.classList.remove('open');
+            newChatInpEl.value = '';
+            setPopErr('');
             stopEditingSms();
             stopReplyingSms();
             activePeerUid = foundUid;
@@ -17380,15 +17389,12 @@
             renderChatAndThreads();
             setTimeout(() => msgInputEl.focus(), 40);
           } catch (err) {
-            errEl.textContent = 'Ошибка поиска: ' + err.message;
-            subBtn.disabled = false;
+            setPopErr('Ошибка поиска');
+          } finally {
+            newChatSubBtn.disabled = false;
           }
         });
-      };
-      if (newDialogBtnEl) {
-        newDialogBtnEl.addEventListener('click', openNewSmsDialogModal);
       }
-
       function renderChatAndThreads() {
         if (activePeerUid === 'admin_lordman' && allMessages.length > 0) {
           const existingAdminMsg = allMessages.find(m =>
