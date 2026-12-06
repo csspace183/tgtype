@@ -23304,16 +23304,27 @@ const titleText = titleEl.innerText.trim();
           }
         }
       }
-
-             clearEdgeCaret();
+      clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
-               await ensureImgbbConfigReady();
-            if (imgbbApiKey && imgbbUploadEnabled) {
+      await ensureImgbbConfigReady();
+      if (imgbbApiKey && imgbbUploadEnabled) {
         const rawImgs = Array.from(storyEl.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
         if (rawImgs.length > 0) {
           setActionBtnText('ЗАГРУЗКА ФОТО...');
           await Promise.all(rawImgs.map(im => scheduleImgbbUploadForElement(im)));
+          const failedImgs = rawImgs.filter(im => im.src && im.src.startsWith('data:image/'));
+          if (failedImgs.length > 0 && !window.__imgbbFallbackConfirmed) {
+            window.__imgbbFallbackConfirmed = true;
+            wrapStandaloneImagesInEditor();
+            actionBtn.classList.remove('is-saving');
+            setActionBtnText('ОПУБЛИКОВАТЬ');
+            const reasonTxt = window.__lastImgbbFailReason ? ` (${window.__lastImgbbFailReason})` : '';
+            showToast(`Ошибка загрузки на ImgBB${reasonTxt}. Нажмите «Опубликовать» ещё раз для сохранения в базу.`, true);
+            updatePublishState();
+            return;
+          }
+          window.__imgbbFallbackConfirmed = false;
           setActionBtnText('СОХРАНЕНИЕ...');
         }
       }
@@ -23441,47 +23452,53 @@ const titleText = titleEl.innerText.trim();
         const allSavedImgs = allSavedImgEls.map(im => im.getAttribute('src') || '');
         const imgbbImgEls = allSavedImgEls.filter(im => /^https?:\/\/[^/]*ibb\.co\//i.test(im.getAttribute('src') || ''));
         const imgbbImgsCount = imgbbImgEls.length;
-        const imgbbSizes = await Promise.all(imgbbImgEls.map(async im => {
-          const cached = Number(im.dataset?.imgbbBytes) || 0;
-          if (cached > 0) return cached;
-          const srcUrl = im.getAttribute('src') || '';
-          try {
-            const headRes = await fetch(srcUrl, { method: 'HEAD' });
-            const len = Number(headRes.headers.get('content-length') || 0);
-            if (len > 0) return len;
-          } catch (e) {}
-          try {
-            const getRes = await fetch(srcUrl);
-            const buf = await getRes.arrayBuffer();
-            return buf.byteLength || 0;
-          } catch (e) {
-            return 0;
-          }
-        }));
-        const imgbbImgsBytes = imgbbSizes.reduce((acc, b) => acc + b, 0);
-        const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
+                const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
         const cloudMediaEls = Array.from(tmpLogBox.querySelectorAll('.tg-cloud-media')).filter(el => el.querySelector('audio[src], video[src]'));
         const cloudMediaCount = cloudMediaEls.length;
-        const cloudSizes = await Promise.all(cloudMediaEls.map(async el => {
-          const cached = Number(el.dataset?.bytes) || 0;
-          if (cached > 0) return cached;
-          const mediaUrl = el.querySelector('audio[src], video[src]')?.getAttribute('src') || '';
-          if (!mediaUrl) return 0;
-          try {
-            const headRes = await fetch(mediaUrl, { method: 'HEAD' });
-            const len = Number(headRes.headers.get('content-length') || 0);
-            if (len > 0) return len;
-          } catch (e) {}
-          return 0;
-        }));
-        const cloudMediaBytes = cloudSizes.reduce((acc, b) => acc + b, 0);
 
-        db.collection('articles_meta').doc(targetSlug).set({
-          imgbbCount: imgbbImgsCount,
-          imgbbBytes: imgbbImgsBytes,
-          cloudCount: cloudMediaCount,
-          cloudBytes: cloudMediaBytes
-        }, { merge: true }).catch(() => {});
+        const fetchUrlBytesWithTimeout = async (url, useGet = false) => {
+          if (!url) return 0;
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 3000);
+          try {
+            const res = await fetch(url, { method: useGet ? 'GET' : 'HEAD', signal: ctrl.signal });
+            clearTimeout(tid);
+            if (!useGet) {
+              return Number(res.headers.get('content-length') || 0);
+            }
+            const buf = await res.arrayBuffer();
+            return buf.byteLength || 0;
+          } catch (e) {
+            clearTimeout(tid);
+            return 0;
+          }
+        };
+
+        Promise.all([
+          Promise.all(imgbbImgEls.map(async im => {
+            const cached = Number(im.dataset?.imgbbBytes) || 0;
+            if (cached > 0) return cached;
+            const srcUrl = im.getAttribute('src') || '';
+            const headLen = await fetchUrlBytesWithTimeout(srcUrl, false);
+            return headLen > 0 ? headLen : fetchUrlBytesWithTimeout(srcUrl, true);
+          })),
+          Promise.all(cloudMediaEls.map(async el => {
+            const cached = Number(el.dataset?.bytes) || 0;
+            if (cached > 0) return cached;
+            const mediaUrl = el.querySelector('audio[src], video[src]')?.getAttribute('src') || '';
+            return fetchUrlBytesWithTimeout(mediaUrl, false);
+          }))
+        ]).then(([imgbbSizes, cloudSizes]) => {
+          const imgbbImgsBytes = imgbbSizes.reduce((acc, b) => acc + b, 0);
+          const cloudMediaBytes = cloudSizes.reduce((acc, b) => acc + b, 0);
+          db.collection('articles_meta').doc(targetSlug).set({
+            imgbbCount: imgbbImgsCount,
+            imgbbBytes: imgbbImgsBytes,
+            cloudCount: cloudMediaCount,
+            cloudBytes: cloudMediaBytes
+          }, { merge: true }).catch(() => {});
+        }).catch(() => {});
+
                 const articleSizeLabel = approxBytes >= 1024 * 1024
           ? `${(approxBytes / (1024 * 1024)).toFixed(1)}МБ`
           : `${Math.max(1, Math.round(approxBytes / 1024))}КБ`;
