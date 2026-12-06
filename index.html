@@ -3405,12 +3405,53 @@
       overflow: hidden;
       position: relative;
     }
-    .tg-media-fb-fill {
+        .tg-media-fb-fill {
       height: 100%;
       width: 18%;
       border-radius: 999px;
       background: #3b82f6;
       transition: width 0.35s ease;
+    }
+
+    .tg-yt-blocked-box {
+      width: 100%;
+      height: 450px;
+      border-radius: 9px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      box-sizing: border-box;
+      gap: 8px;
+    }
+    .sms-msg-embed .tg-yt-blocked-box {
+      width: 260px;
+      max-width: 100%;
+      height: 150px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      padding: 12px;
+      gap: 4px;
+    }
+    .tg-yt-blocked-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .tg-yt-blocked-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .sms-msg-embed .tg-yt-blocked-title {
+      font-size: 12px;
+    }
+    .sms-msg-embed .tg-yt-blocked-sub {
+      font-size: 11px;
     }
 
     .footer-bar {
@@ -11195,7 +11236,6 @@
         }
       })();
     }
-
     document.addEventListener('error', e => {
       const target = e.target;
       if (!target || target.nodeType !== 1) return;
@@ -11204,6 +11244,57 @@
         handleBlockedRegionalMedia(target);
       }
     }, true);
+
+    // Проверка доступности YouTube в регионе пользователя для встроенных виджетов
+    let ytReachableCache = null;
+    function checkYouTubeAvailable() {
+      if (ytReachableCache !== null) return Promise.resolve(ytReachableCache);
+      return new Promise(resolve => {
+        const probe = new Image();
+        const tid = setTimeout(() => {
+          ytReachableCache = false;
+          resolve(false);
+        }, 3200);
+        probe.onload = () => {
+          clearTimeout(tid);
+          ytReachableCache = true;
+          resolve(true);
+        };
+        probe.onerror = () => {
+          clearTimeout(tid);
+          ytReachableCache = false;
+          resolve(false);
+        };
+        probe.src = 'https://youtube.com' + Date.now();
+      });
+    }
+
+    async function checkAndReplaceBlockedYouTube(rootEl = document) {
+      const ytIframes = Array.from(rootEl.querySelectorAll('iframe[src*="youtube.com"], iframe[src*="youtube-nocookie.com"]'))
+        .filter(ifr => ifr.dataset.ytChecked !== '1');
+      if (!ytIframes.length) return;
+      ytIframes.forEach(ifr => { ifr.dataset.ytChecked = '1'; });
+
+      const isAvailable = await checkYouTubeAvailable();
+      if (isAvailable) return;
+
+      ytIframes.forEach(ifr => {
+        if (!ifr.isConnected) return;
+        const placeholder = document.createElement('div');
+        placeholder.className = 'tg-yt-blocked-box';
+        placeholder.innerHTML = `
+          <div style="font-size:24px; line-height:1;">⚠️</div>
+          <div class="tg-yt-blocked-title">YouTube недоступен в вашем регионе</div>
+          <div class="tg-yt-blocked-sub">Включите или смените регион VPN, чтобы посмотреть видео</div>
+        `;
+        ifr.replaceWith(placeholder);
+      });
+    }
+
+    const ytEmbedObserver = new MutationObserver(() => {
+      checkAndReplaceBlockedYouTube(document);
+    });
+    ytEmbedObserver.observe(document.body, { childList: true, subtree: true });
 
     const CLOUD_AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i;
 
