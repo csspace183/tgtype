@@ -3347,8 +3347,63 @@
       border-color: rgba(217, 83, 79, 0.45);
       color: #ff8787;
     }
-       .quota-exceeded-banner.is-visible {
+         .quota-exceeded-banner.is-visible {
       display: flex;
+    }
+
+    .role-preview-bar {
+      display: none;
+      margin-left: auto;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .role-preview-bar.is-visible {
+      display: inline-flex;
+    }
+    .role-prev-btn {
+      background: none;
+      border: none;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      line-height: 1.2;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .role-prev-btn:hover {
+      color: var(--text);
+    }
+    .role-prev-btn.is-active[data-role="admin"] {
+      background: rgba(255, 59, 48, 0.14);
+      color: #ff3b30;
+    }
+    .role-prev-btn.is-active[data-role="premium"] {
+      background: rgba(88, 166, 255, 0.16);
+      color: #58a6ff;
+    }
+    .role-prev-btn.is-active[data-role="user"] {
+      background: rgba(40, 167, 69, 0.15);
+      color: #28a745;
+    }
+    .role-prev-btn.is-active[data-role="guest"] {
+      background: var(--text);
+      color: var(--bg);
+    }
+    @media (max-width: 640px) {
+      .role-preview-bar {
+        margin-left: 0;
+      }
+      .top-bar {
+        flex-wrap: wrap;
+        gap: 8px 12px;
+      }
     }
 
     .tg-media-fallback-card {
@@ -4764,7 +4819,13 @@
             <a href="/" id="newPostLink" class="new-link">+ Новая запись</a>
             <a href="/blog" id="adminBlogLink" class="new-link">Блог</a>
           </div>
-          <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.5</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span><span id="devDownloadWrap" class="dev-download-wrap"><a href="/dev" id="devPageLink" class="dev-page-link" title="Открыть /dev">/dev</a><a href="/panel" id="devPanelPageLink" class="dev-page-link" title="Открыть /panel">/panel</a><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
+                    <a href="/changelog" id="siteVerBadge" class="site-ver-badge" title="Список обновлений">beta v1.7.5</a><span id="devModeBadge" class="dev-mode-badge" title="Режим разработки активен">⚡️</span><span id="devDownloadWrap" class="dev-download-wrap"><a href="/dev" id="devPageLink" class="dev-page-link" title="Открыть /dev">/dev</a><a href="/panel" id="devPanelPageLink" class="dev-page-link" title="Открыть /panel">/panel</a><button id="devDownloadCodeBtn" class="dev-download-btn" type="button" title="Скачать актуальный код сайта в index.txt"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button><span id="devUpdatedLabel" class="dev-updated-label"></span></span>
+          <div id="rolePreviewBar" class="role-preview-bar" title="Предпросмотр сайта от лица выбранной роли">
+            <button type="button" class="role-prev-btn is-active" data-role="admin">Админ</button>
+            <button type="button" class="role-prev-btn" data-role="premium">Премиум</button>
+            <button type="button" class="role-prev-btn" data-role="user">Юзер</button>
+            <button type="button" class="role-prev-btn" data-role="guest">Гость</button>
+          </div>
         </div>
         <div id="quotaExceededBanner" class="quota-exceeded-banner">
           <span id="quotaExceededText">⚠️ Достигнут суточный лимит базы данных, обновится через (00:00:00)</span>
@@ -5840,9 +5901,12 @@
       const entry = globalPremiumUsers[low];
       return Number(typeof entry === 'object' ? (entry?.until || 0) : (entry || 0));
     }
-    function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
+        function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
+      const low = String(rawLogin || '').trim().toLowerCase();
+      if (low === 'preview_premium') return true;
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
+
         let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
     function buildAuthorEmojiBadgeHtml(emStr, targetLogin = '', targetUid = '') {
       if (!emStr) return '';
@@ -7231,15 +7295,59 @@
       statusEl.textContent = text || '';
       statusEl.className = 'status' + (kind ? ' ' + kind : '');
     }
-    function getLoginName(user) {
+        const ROLE_PREVIEW_KEY = 'tgtype_role_preview_v1';
+    function getRawAuthLogin(user) {
       if (!user) return '';
       if (user.displayName) return String(user.displayName).trim().toLowerCase();
       if (user.email) return user.email.split('@').at(0).split('.').at(0).toLowerCase();
       return '';
     }
-        function isAdmin(user) {
-      return getLoginName(user) === ADMIN_LOGIN;
+    function isRealLordman(user) {
+      return getRawAuthLogin(user) === ADMIN_LOGIN;
     }
+    function getActivePreviewRole(user) {
+      if (!isRealLordman(user)) return 'admin';
+      const r = (sessionStorage.getItem(ROLE_PREVIEW_KEY) || 'admin').toLowerCase();
+      return ['admin', 'premium', 'user', 'guest'].includes(r) ? r : 'admin';
+    }
+    function getEffectiveUser(user) {
+      if (!user) return null;
+      if (isRealLordman(user) && getActivePreviewRole(user) === 'guest') return null;
+      return user;
+    }
+    function getLoginName(user) {
+      if (!user) return '';
+      if (isRealLordman(user)) {
+        const mode = getActivePreviewRole(user);
+        if (mode === 'guest') return '';
+        if (mode === 'premium') return 'preview_premium';
+        if (mode === 'user') return 'preview_user';
+      }
+      return getRawAuthLogin(user);
+    }
+    function isAdmin(user) {
+      return Boolean(user && isRealLordman(user) && getActivePreviewRole(user) === 'admin');
+    }
+    function syncRolePreviewBarUI(rawUser) {
+      const bar = document.getElementById('rolePreviewBar');
+      if (!bar) return;
+      const show = isRealLordman(rawUser);
+      bar.classList.toggle('is-visible', show);
+      if (!show) return;
+      const activeRole = getActivePreviewRole(rawUser);
+      bar.querySelectorAll('.role-prev-btn').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.role === activeRole);
+      });
+    }
+    document.getElementById('rolePreviewBar')?.addEventListener('click', e => {
+      const btn = e.target.closest('.role-prev-btn');
+      if (!btn || !auth || !isRealLordman(auth.currentUser)) return;
+      const nextRole = btn.dataset.role || 'admin';
+      if (nextRole === getActivePreviewRole(auth.currentUser)) return;
+      sessionStorage.setItem(ROLE_PREVIEW_KEY, nextRole);
+      window.location.reload();
+    });
+
     function extractSingleEmoji(raw) {
       const s = String(raw || '').trim();
       if (!s) return '';
@@ -13051,9 +13159,12 @@
             enforceLiveBan();
           }
         });
-               auth.onAuthStateChanged(user => {
+                              auth.onAuthStateChanged(rawUser => {
+          syncRolePreviewBarUI(rawUser);
+          const user = getEffectiveUser(rawUser);
           currentUser = user;
           window.__tgAuthReady = true;
+
           if (pendingAuthorMetaSync) {
             const pMeta = pendingAuthorMetaSync;
             pendingAuthorMetaSync = null;
@@ -13121,7 +13232,11 @@
             localStorage.removeItem('tgtype_cloud_name');
             localStorage.removeItem('tgtype_cloud_preset');
           }
-          updateSwitchAccButtonVisibility();
+                    if (switchAccBtn && isRealLordman(rawUser)) {
+            switchAccBtn.classList.toggle('is-visible', switchFeatureEnabled);
+          } else {
+            updateSwitchAccButtonVisibility();
+          }
           applyPersonalSnowState();
           if (adminFlag && db && user?.uid) {
             db.collection('settings').doc('global').set({ adminUid: user.uid }, { merge: true }).catch(() => {});
