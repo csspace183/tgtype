@@ -11277,9 +11277,10 @@
 
       const isAvailable = await checkYouTubeAvailable();
       if (isAvailable) return;
-
       ytIframes.forEach(ifr => {
         if (!ifr.isConnected) return;
+        const wrap = ifr.closest('.tg-ymusic-embed');
+        if (wrap && wrap.querySelector('.tg-yt-blocked-box')) return;
         const placeholder = document.createElement('div');
         placeholder.className = 'tg-yt-blocked-box';
         placeholder.innerHTML = `
@@ -11287,8 +11288,10 @@
           <div class="tg-yt-blocked-title">YouTube недоступен в вашем регионе</div>
           <div class="tg-yt-blocked-sub">Включите или смените регион VPN, чтобы посмотреть видео</div>
         `;
-        ifr.replaceWith(placeholder);
+        ifr.style.display = 'none';
+        ifr.after(placeholder);
       });
+
     }
 
     const ytEmbedObserver = new MutationObserver(() => {
@@ -23852,12 +23855,18 @@
     function setEditable(canEdit, animateOpen = false) {
       titleEl.contentEditable = Boolean(canEdit);
       storyEl.contentEditable = Boolean(canEdit);
-      if (canEdit) {
+           if (canEdit) {
+        storyEl.querySelectorAll('.tg-yt-blocked-box').forEach(b => b.remove());
+        storyEl.querySelectorAll('iframe[data-yt-checked]').forEach(ifr => {
+          ifr.style.display = '';
+          delete ifr.dataset.ytChecked;
+        });
         wrapStandaloneImagesInEditor();
         ensureLeadingParagraphBeforeMedia();
       } else {
         unwrapImageBlocksToPlainImg();
       }
+
       syncCodeEditableState();
 
       cancelEditBtn.style.display = (canEdit && currentSlug) ? 'inline-flex' : 'none';
