@@ -5605,9 +5605,12 @@
     const SWITCH_SESSION_KEY = 'tgtype_sw_sess_v2';
     const SWITCH_LINKED_KEY = 'tgtype_quick_switch_linked';
     localStorage.removeItem('tgtype_quick_switch_creds_v1');
-       let switchFeatureEnabled = localStorage.getItem('tgtype_switch_btn_enabled') !== '0';
+        let switchFeatureEnabled = localStorage.getItem('tgtype_switch_btn_enabled') !== '0';
     let clickableAuthorsEnabled = localStorage.getItem('tgtype_clickable_authors') !== '0';
     let allowDeleteProfileEnabled = localStorage.getItem('tgtype_allow_del_profile') !== '0';
+    let globalDmDisabled = localStorage.getItem('tgtype_disable_dm') === '1';
+    let maxPostsPerHour = Math.max(1, Number(localStorage.getItem('tgtype_max_posts_hour') || 10) || 10);
+
 
     let globalPremiumUsers = {};
     try { globalPremiumUsers = JSON.parse(localStorage.getItem('tgtype_prem_users_map') || '{}') || {}; } catch (e) {}
@@ -11625,11 +11628,18 @@
           updateSwitchAccButtonVisibility();
                              clickableAuthorsEnabled = cfg.clickableAuthorsEnabled !== false;
           localStorage.setItem('tgtype_clickable_authors', clickableAuthorsEnabled ? '1' : '0');
-          allowDeleteProfileEnabled = cfg.allowDeleteProfile !== false;
+                    allowDeleteProfileEnabled = cfg.allowDeleteProfile !== false;
           localStorage.setItem('tgtype_allow_del_profile', allowDeleteProfileEnabled ? '1' : '0');
           const liveDelAccBtn = document.getElementById('settingsDeleteAccountBtn');
           if (liveDelAccBtn && liveDelAccBtn.parentElement) {
             liveDelAccBtn.parentElement.style.display = allowDeleteProfileEnabled ? 'flex' : 'none';
+          }
+          globalDmDisabled = Boolean(cfg.disableDirectMessages);
+          localStorage.setItem('tgtype_disable_dm', globalDmDisabled ? '1' : '0');
+          const cfgPostsHour = Number(cfg.maxPostsPerHour);
+          if (!isNaN(cfgPostsHour) && cfgPostsHour >= 1) {
+            maxPostsPerHour = Math.round(cfgPostsHour);
+            localStorage.setItem('tgtype_max_posts_hour', String(maxPostsPerHour));
           }
 
                     const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
@@ -16573,10 +16583,15 @@
         const nowAt = Date.now();
         const peerInfo = resolvePeerInfo(activePeerUid, activePeerLogin);
         const isPeerOnline = Boolean(peerInfo.lastLoginAt && (Date.now() - peerInfo.lastLoginAt) <= 75 * 1000);
-
         try {
           if (!isAdmin(currentUser)) {
+            if (globalDmDisabled) {
+              showToast('Личные сообщения временно отключены администратором', true);
+              sendBtnEl.disabled = false;
+              return;
+            }
             const mySnap = await db.collection('users').doc(myUid).get();
+
             if (mySnap.exists && mySnap.data()?.dmBanned === true) {
               showToast('Администратор запретил вам отправлять сообщения', true);
               sendBtnEl.disabled = false;
@@ -17133,7 +17148,29 @@
               </div>
             </div>
           </div>
-                   <div class="panel-dual-row">
+                    <div class="panel-dual-row">
+            <div class="panel-dual-cell">
+              <div>
+                <div class="panel-toggle-title">Запретить личные сообщения</div>
+                <div class="panel-toggle-desc">Блокирует отправку ЛС в /sms для всех (кроме админа)</div>
+              </div>
+              <label class="tg-switch">
+                <input type="checkbox" id="toggleDisableDm">
+                <span class="tg-switch-slider"></span>
+              </label>
+            </div>
+            <div class="panel-dual-cell">
+              <div>
+                <div class="panel-toggle-title">Лимит статей в час</div>
+                <div class="panel-toggle-desc">Только для обычных аккаунтов (без Админ и Премиум)</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <input type="number" id="maxPostsHourInput" min="1" max="500" value="10" style="width:62px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                <button type="button" id="saveMaxPostsHourBtn" class="panel-online-btn">ОК</button>
+              </div>
+            </div>
+          </div>
+          <div class="panel-dual-row">
             <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Включить снег</div>
@@ -17155,6 +17192,7 @@
               </div>
             </div>
           </div>
+
                     <div class="panel-dual-row">
             <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-direction:column; align-items:stretch; gap:10px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
@@ -19318,9 +19356,12 @@
             const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
       const clickableAuthorsToggle = wrap.querySelector('#toggleClickableAuthors');
       const allowDelProfileToggle = wrap.querySelector('#toggleAllowDeleteProfile');
-
+      const disableDmToggle = wrap.querySelector('#toggleDisableDm');
+      const maxPostsHourInput = wrap.querySelector('#maxPostsHourInput');
+      const saveMaxPostsHourBtn = wrap.querySelector('#saveMaxPostsHourBtn');
       const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
       const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
+
             const toggleImagesAllowed = wrap.querySelector('#toggleImagesAllowed');
       const toggleImagesSmsOnly = wrap.querySelector('#toggleImagesSmsOnly');
       const toggleCloudSmsOnly = wrap.querySelector('#toggleCloudSmsOnly');
@@ -20495,10 +20536,18 @@
           const wVal = Number(liveState.cfg.imgCompressMaxWidth);
           imgMaxWidthInput.value = (!isNaN(wVal) && wVal >= 200 && wVal <= 4000) ? String(Math.round(wVal)) : '850';
         }
+                       if (disableDmToggle && !disableDmToggle.disabled) {
+          disableDmToggle.checked = Boolean(liveState.cfg.disableDirectMessages);
+        }
+               if (maxPostsHourInput && document.activeElement !== maxPostsHourInput && !saveMaxPostsHourBtn.disabled) {
+          const curPostsH = Number(liveState.cfg.maxPostsPerHour);
+          maxPostsHourInput.value = (!isNaN(curPostsH) && curPostsH >= 1) ? String(Math.round(curPostsH)) : '10';
+        }
                if (loginLockMinsInput && document.activeElement !== loginLockMinsInput && !saveLoginLockMinsBtn.disabled) {
           const curCfgMins = Number(liveState.cfg.loginLockMinutes);
           loginLockMinsInput.value = (!isNaN(curCfgMins) && curCfgMins >= 1) ? String(Math.round(curCfgMins)) : '5';
         }
+
                const curArticleLimitOn = liveState.cfg.articleLimitEnabled !== false;
         if (toggleArticleLimit && !toggleArticleLimit.disabled) {
           toggleArticleLimit.checked = curArticleLimitOn;
@@ -21555,13 +21604,66 @@
           saveLoginLockMinsBtn.disabled = false;
         }
       };
-      saveLoginLockMinsBtn.addEventListener('click', applyLoginLockMinutesSave);
+            saveLoginLockMinsBtn.addEventListener('click', applyLoginLockMinutesSave);
       loginLockMinsInput.addEventListener('keydown', e => {
         if (e.key === 'Enter') {
           e.preventDefault();
           applyLoginLockMinutesSave();
         }
       });
+
+      if (disableDmToggle) {
+        disableDmToggle.addEventListener('change', async () => {
+          const val = disableDmToggle.checked;
+          disableDmToggle.disabled = true;
+          try {
+            await db.collection('settings').doc('global').set({
+              disableDirectMessages: val
+            }, { merge: true });
+            globalDmDisabled = val;
+            localStorage.setItem('tgtype_disable_dm', val ? '1' : '0');
+            const adminActor = getLoginName(currentUser);
+            const msg = val ? 'Глобально запрещены личные сообщения' : 'Глобально разрешены личные сообщения';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(val ? 'Личные сообщения отключены для всех' : 'Личные сообщения снова разрешены', val);
+          } catch (err) {
+            disableDmToggle.checked = !val;
+            alert('Ошибка сохранения настройки: ' + err.message);
+          } finally {
+            disableDmToggle.disabled = false;
+          }
+        });
+      }
+
+      const applyMaxPostsHourSave = async () => {
+        const rawVal = parseInt(maxPostsHourInput.value, 10);
+        const validLimit = (!isNaN(rawVal) && rawVal >= 1) ? Math.min(500, rawVal) : 10;
+        maxPostsHourInput.value = String(validLimit);
+        saveMaxPostsHourBtn.disabled = true;
+        try {
+          await db.collection('settings').doc('global').set({
+            maxPostsPerHour: validLimit
+          }, { merge: true });
+          maxPostsPerHour = validLimit;
+          localStorage.setItem('tgtype_max_posts_hour', String(validLimit));
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor ? `${adminActor}: Изменён лимит статей в час (${validLimit})` : `Изменён лимит статей в час (${validLimit})`);
+          showToast(`Лимит статей в час: ${validLimit}`);
+        } catch (err) {
+          alert('Ошибка сохранения настройки: ' + err.message);
+        } finally {
+          saveMaxPostsHourBtn.disabled = false;
+        }
+      };
+      if (saveMaxPostsHourBtn) saveMaxPostsHourBtn.addEventListener('click', applyMaxPostsHourSave);
+      if (maxPostsHourInput) {
+        maxPostsHourInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyMaxPostsHourSave();
+          }
+        });
+      }
 
       toggleImgCompress.addEventListener('change', async () => {
         const val = toggleImgCompress.checked;
@@ -22930,23 +23032,25 @@ const titleText = titleEl.innerText.trim();
           return;
         }
       }
-
-      if (!isAdmin(currentUser)) {
+      const isUserPremiumExempt = isLoginPremiumNow(getLoginName(currentUser));
+      if (!isAdmin(currentUser) && !isUserPremiumExempt) {
         if (!currentSlug) {
           let hourPosts = [];
           try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
           const hourAgo = Date.now() - ONE_HOUR;
           hourPosts = hourPosts.filter(ts => Number(ts) > hourAgo);
-          if (hourPosts.length >= 30) {
-            const waitMin = Math.max(1, Math.ceil((hourPosts + ONE_HOUR - Date.now()) / 60000));
+          if (hourPosts.length >= maxPostsPerHour) {
+            const oldestTs = Number(hourPosts[0] || Date.now());
+            const waitMin = Math.max(1, Math.ceil((oldestTs + ONE_HOUR - Date.now()) / 60000));
             actionBtn.classList.remove('is-saving');
             setActionBtnText('ОПУБЛИКОВАТЬ');
-            setStatus(`Достигнут лимит: не более 30 статей в час. Попробуйте через ${waitMin} мин.`, 'error');
+            setStatus(`Достигнут лимит: не более ${maxPostsPerHour} статей в час. Попробуйте через ${waitMin} мин.`, 'error');
             updatePublishState();
             return;
           }
         }
       }
+
              clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
