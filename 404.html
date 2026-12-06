@@ -11970,6 +11970,80 @@
             sessionStorage.setItem(PAGE_HIST_KEY, JSON.stringify(trimmed));
           } catch (e) {}
         }
+        const ACTIVE_LEADER_KEY = 'tgtype_active_leader_v1';
+        const CURRENT_TAB_ID = 't_' + Math.random().toString(36).slice(2, 9) + '_' + Date.now().toString(36);
+
+        const claimTabAsLeader = () => {
+          try {
+            localStorage.setItem(ACTIVE_LEADER_KEY, JSON.stringify({
+              tabId: CURRENT_TAB_ID,
+              path: window.location.pathname || '/',
+              at: Date.now()
+            }));
+          } catch (e) {}
+        };
+
+        const isCurrentTabLeader = () => {
+          try {
+            const raw = localStorage.getItem(ACTIVE_LEADER_KEY);
+            if (!raw) {
+              claimTabAsLeader();
+              return true;
+            }
+            const info = JSON.parse(raw);
+            if (!info || !info.tabId) {
+              claimTabAsLeader();
+              return true;
+            }
+            if (info.tabId === CURRENT_TAB_ID) return true;
+            // Если лидер давно не пинговал (вкладка закрыта/зависла) — перехватываем лидерство
+            if (Date.now() - Number(info.at || 0) > (presencePingSec + 15) * 1000) {
+              claimTabAsLeader();
+              return true;
+            }
+            return false;
+          } catch (e) {
+            return true;
+          }
+        };
+
+        const pauseCurrentTabVisitTimer = (nowTs = Date.now()) => {
+          try {
+            const curRaw = sessionStorage.getItem(PAGE_CUR_KEY);
+            if (!curRaw) return;
+            const cur = JSON.parse(curRaw);
+            if (cur && cur.path && cur.at && !cur.paused) {
+              const spent = Math.max(1000, nowTs - Number(cur.at));
+              const hist = readLocalPageHistory();
+              hist.push({
+                path: cur.path,
+                at: Number(cur.at),
+                ms: spent
+              });
+              writeLocalPageHistory(hist);
+              sessionStorage.setItem(PAGE_CUR_KEY, JSON.stringify({
+                path: cur.path,
+                at: nowTs,
+                paused: true
+              }));
+            }
+          } catch (e) {}
+        };
+
+        const resumeCurrentTabVisitTimer = (nowTs = Date.now()) => {
+          try {
+            const curPath = window.location.pathname || '/';
+            const curRaw = sessionStorage.getItem(PAGE_CUR_KEY);
+            if (!curRaw) {
+              sessionStorage.setItem(PAGE_CUR_KEY, JSON.stringify({ path: curPath, at: nowTs, paused: false }));
+              return;
+            }
+            const cur = JSON.parse(curRaw);
+            if (!cur || cur.paused || cur.path !== curPath) {
+              sessionStorage.setItem(PAGE_CUR_KEY, JSON.stringify({ path: curPath, at: nowTs, paused: false }));
+            }
+          } catch (e) {}
+        };
 
         const initCurPath = window.location.pathname || '/';
         const initNowTs = Date.now();
@@ -11977,7 +12051,7 @@
           const prevCurRaw = sessionStorage.getItem(PAGE_CUR_KEY);
           if (prevCurRaw) {
             const prevCur = JSON.parse(prevCurRaw);
-            if (prevCur && prevCur.path && prevCur.at) {
+            if (prevCur && prevCur.path && prevCur.at && !prevCur.paused) {
               const spent = Math.max(1000, initNowTs - Number(prevCur.at));
               const hist = readLocalPageHistory();
               hist.push({
@@ -11988,7 +12062,15 @@
               writeLocalPageHistory(hist);
             }
           }
-          sessionStorage.setItem(PAGE_CUR_KEY, JSON.stringify({ path: initCurPath, at: initNowTs }));
+          const isInitiallyVisible = document.visibilityState === 'visible';
+          sessionStorage.setItem(PAGE_CUR_KEY, JSON.stringify({
+            path: initCurPath,
+            at: initNowTs,
+            paused: !isInitiallyVisible
+          }));
+          if (isInitiallyVisible || !localStorage.getItem(ACTIVE_LEADER_KEY)) {
+            claimTabAsLeader();
+          }
         } catch (e) {}
 
         function buildFullPageHistorySnapshot(nowTs = Date.now()) {
@@ -11997,7 +12079,7 @@
             const curRaw = sessionStorage.getItem(PAGE_CUR_KEY);
             if (curRaw) {
               const cur = JSON.parse(curRaw);
-              if (cur && cur.path && cur.at) {
+              if (cur && cur.path && cur.at && !cur.paused) {
                 hist.push({
                   path: cur.path,
                   at: Number(cur.at),
@@ -12009,10 +12091,15 @@
           } catch (e) {}
           return hist.slice(-50);
         }
-
-        const pingPresence = async () => {
-
+        const pingPresence = async (forcePing = false) => {
           if (!db) return;
+          if (!forcePing && !isCurrentTabLeader()) return;
+          if (isCurrentTabLeader()) {
+            claimTabAsLeader();
+          }
+          if (document.visibilityState === 'visible') {
+            resumeCurrentTabVisitTimer(Date.now());
+          }
 
           const net = await getClientNetworkInfo();
                         const uLogin = auth && auth.currentUser ? getLoginName(auth.currentUser) : '';
@@ -12072,11 +12159,11 @@
           }
 
         };
-        let presenceIntervalId = null;
+                let presenceIntervalId = null;
         window.restartPresencePingTimer = () => {
           if (presenceIntervalId) clearInterval(presenceIntervalId);
           presenceIntervalId = setInterval(() => {
-            if (document.visibilityState === 'visible') {
+            if (isCurrentTabLeader()) {
               pingPresence();
               if (typeof window.refreshPanelOnlineNow === 'function') {
                 window.refreshPanelOnlineNow();
@@ -12089,8 +12176,8 @@
           if (!doc.exists) return;
           const fPing = Number(doc.data()?.forcePingAt || 0);
           if (fPing > 0 && fPing !== lastRemoteForcePingAt) {
-            if (lastRemoteForcePingAt > 0 && Date.now() - fPing < 30000) {
-              pingPresence();
+            if (lastRemoteForcePingAt > 0 && Date.now() - fPing < 30000 && isCurrentTabLeader()) {
+              pingPresence(true);
               if (typeof window.refreshPanelOnlineNow === 'function') {
                 window.refreshPanelOnlineNow();
               }
@@ -12101,19 +12188,45 @@
         pingPresence();
         window.restartPresencePingTimer();
 
+        window.addEventListener('storage', e => {
+          if (e.key === ACTIVE_LEADER_KEY && e.newValue) {
+            try {
+              const info = JSON.parse(e.newValue);
+              if (info && info.tabId && info.tabId !== CURRENT_TAB_ID) {
+                pauseCurrentTabVisitTimer(Date.now());
+              }
+            } catch (err) {}
+          }
+        });
+
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             exitSent = false;
-            pingPresence();
+            claimTabAsLeader();
+            resumeCurrentTabVisitTimer(Date.now());
+            pingPresence(true);
             if (typeof window.refreshPanelOnlineNow === 'function') {
               window.refreshPanelOnlineNow();
             }
+          } else {
+            pauseCurrentTabVisitTimer(Date.now());
           }
         });
+
         let exitSent = false;
-        const saveLastExitTab = () => {
+               const saveLastExitTab = () => {
           if (exitSent || !db || !visitorId) return;
           exitSent = true;
+          try {
+            const rawLeader = localStorage.getItem(ACTIVE_LEADER_KEY);
+            if (rawLeader) {
+              const parsedLeader = JSON.parse(rawLeader);
+              if (parsedLeader && parsedLeader.tabId === CURRENT_TAB_ID) {
+                localStorage.removeItem(ACTIVE_LEADER_KEY);
+              }
+            }
+          } catch (e) {}
+
                     const exitPath = window.location.pathname || '/';
           const exitNowTs = Date.now();
           const finalHistory = buildFullPageHistorySnapshot(exitNowTs).map(item => {
