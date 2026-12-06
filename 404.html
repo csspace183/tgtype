@@ -7306,27 +7306,47 @@
               <button type="button" id="newPostImpOkBtn" class="panel-online-btn" style="padding:4px 8px;">ОК</button>
             </div>
           `;
-          const inp = addWrap.querySelector('#newPostImpInp');
+                    const inp = addWrap.querySelector('#newPostImpInp');
           const okBtn = addWrap.querySelector('#newPostImpOkBtn');
-          const commit = () => {
+          const commit = async () => {
             const val = cleanLogin(inp.value);
             if (!val) {
               inp.focus();
               return;
             }
-            if (val !== ADMIN_LOGIN) {
-              const list = readImpersonateLogins();
-              if (!list.some(x => x.toLowerCase() === val)) {
-                list.push(val);
-                writeImpersonateLogins(list);
+            okBtn.disabled = true;
+            try {
+              let resolvedName = val;
+              let dbEmoji = '';
+              if (val !== ADMIN_LOGIN && db) {
+                const uSnap = await db.collection('users').where('login', '==', val).limit(1).get().catch(() => null);
+                if (!uSnap || uSnap.empty) {
+                  showToast(`Пользователь «${val}» не найден`, true);
+                  inp.focus();
+                  return;
+                }
+                const uData = uSnap.docs[0].data() || {};
+                resolvedName = uData.login || val;
+                dbEmoji = extractSingleEmoji(uData.nickEmoji || '');
               }
+              const lowRes = resolvedName.toLowerCase();
+              if (lowRes !== ADMIN_LOGIN) {
+                const list = readImpersonateLogins();
+                if (!list.some(x => x.toLowerCase() === lowRes)) {
+                  list.push(resolvedName);
+                  writeImpersonateLogins(list);
+                }
+              }
+              setSelectedImpersonateAuthor(resolvedName);
+              pickMenu.classList.remove('open');
+              const em = dbEmoji || extractSingleEmoji(getUserNickEmoji(lowRes) || localStorage.getItem('tgtype_nick_emoji_login_' + lowRes) || '');
+              if (em) localStorage.setItem('tgtype_nick_emoji_login_' + lowRes, em);
+              metaInfoEl.textContent = resolvedName + em;
+              captureInitialSnapshot();
+              showToast(`Автор публикации: ${resolvedName}`);
+            } finally {
+              okBtn.disabled = false;
             }
-            setSelectedImpersonateAuthor(val);
-            pickMenu.classList.remove('open');
-            const em = extractSingleEmoji(getUserNickEmoji(val) || localStorage.getItem('tgtype_nick_emoji_login_' + val) || '');
-            metaInfoEl.textContent = val + em;
-            captureInitialSnapshot();
-            showToast(`Автор публикации: ${val}`);
           };
           okBtn.addEventListener('click', commit);
           inp.addEventListener('keydown', ev => {
@@ -23925,25 +23945,40 @@
                   <button type="button" id="impSaveNewLoginBtn" class="panel-online-btn" style="padding:4px 8px;">ОК</button>
                 </div>
               `;
-              const inp = addWrap.querySelector('#impNewLoginInp');
+                            const inp = addWrap.querySelector('#impNewLoginInp');
               const okBtn = addWrap.querySelector('#impSaveNewLoginBtn');
-              const commitNewLogin = () => {
+              const commitNewLogin = async () => {
                 const val = cleanLogin(inp.value);
                 if (!val) {
                   inp.focus();
                   return;
                 }
-                if (val !== ADMIN_LOGIN) {
-                  const list = readImpersonateLogins();
-                  if (!list.some(x => x.toLowerCase() === val)) {
-                    list.push(val);
-                    writeImpersonateLogins(list);
+                okBtn.disabled = true;
+                try {
+                  let resolvedName = val;
+                  if (val !== ADMIN_LOGIN && db) {
+                    const uSnap = await db.collection('users').where('login', '==', val).limit(1).get().catch(() => null);
+                    if (!uSnap || uSnap.empty) {
+                      showToast(`Пользователь «${val}» не найден`, true);
+                      inp.focus();
+                      return;
+                    }
+                    resolvedName = uSnap.docs[0].data()?.login || val;
                   }
+                  if (resolvedName.toLowerCase() !== ADMIN_LOGIN) {
+                    const list = readImpersonateLogins();
+                    if (!list.some(x => x.toLowerCase() === resolvedName.toLowerCase())) {
+                      list.push(resolvedName);
+                      writeImpersonateLogins(list);
+                    }
+                  }
+                  setSelectedImpersonateAuthor(resolvedName);
+                  impMenu.classList.remove('open');
+                  updateBlogHeaderUI();
+                  showToast(`Автор по умолчанию: ${resolvedName}`);
+                } finally {
+                  okBtn.disabled = false;
                 }
-                setSelectedImpersonateAuthor(val);
-                impMenu.classList.remove('open');
-                updateBlogHeaderUI();
-                showToast(`Автор по умолчанию: ${val}`);
               };
               okBtn.addEventListener('click', commitNewLogin);
               inp.addEventListener('keydown', ev => {
