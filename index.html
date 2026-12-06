@@ -590,7 +590,8 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .editor-header.is-fixed #metaInfo { margin-bottom: 10px; font-size: 12px; }
+    .editor-header.is-fixed #metaRowWrap { margin-bottom: 10px; }
+    .editor-header.is-fixed #metaInfo { margin-bottom: 0; font-size: 12px; }
     .editor-header.is-fixed .toolbar-row { margin-bottom: 0; }
     .editor-header.is-fixed .side-label { font-size: 18px; }
 
@@ -633,7 +634,8 @@
       margin-bottom: 16px;
       min-height: 18px;
     }
-    #metaInfo.no-toolbar { margin-bottom: 28px; }
+    #metaRowWrap:has(#metaInfo.no-toolbar) { margin-bottom: 28px; }
+    #metaInfo.no-toolbar { margin-bottom: 0; }
     /* Строка с панелью инструментов и кнопкой ОПУБЛИКОВАТЬ вровень (всегда в 1 линию) */
     .toolbar-row {
       display: flex;
@@ -4898,8 +4900,13 @@
           <span id="titleSideLabel" class="side-label">Заголовок</span>
           <div id="title" class="editable" contenteditable="true" data-placeholder="Заголовок"></div>
         </div>
-        <div id="metaInfo" class="editable" data-placeholder="Автор"></div>
-
+                <div id="metaRowWrap" style="position:relative; display:flex; align-items:center; gap:6px; margin-bottom:16px; min-height:18px;">
+          <div id="newPostAuthorPickWrap" style="position:relative; display:none; align-items:center; flex-shrink:0;">
+            <button type="button" id="newPostAuthorPickBtn" class="panel-online-btn" style="padding:2px 7px; font-size:11px; line-height:1.2;" title="Выбрать автора публикации">▾</button>
+            <div id="newPostAuthorPickMenu" class="author-impersonate-menu"></div>
+          </div>
+          <div id="metaInfo" class="editable" data-placeholder="Автор" style="margin-bottom:0; flex:1; min-width:0;"></div>
+        </div>
         <div id="toolbarRow" class="toolbar-row">
           <div id="toolbar" class="toolbar">
             <button class="tool-btn" type="button" data-cmd="bold" title="Жирный">
@@ -7185,11 +7192,129 @@
 
       actionBtn.disabled = !hasUnsavedChanges();
     }
-       function updateNewPostAuthorPreview() {
+           function syncNewPostAuthorPickerUI() {
+      const pickWrap = document.getElementById('newPostAuthorPickWrap');
+      if (!pickWrap) return;
+      const canShow = Boolean(!isViewMode && !currentSlug && !pathSlug && currentUser && isAdmin(currentUser));
+      pickWrap.style.display = canShow ? 'inline-flex' : 'none';
+    }
+
+    (function initNewPostAuthorPicker() {
+      const pickWrap = document.getElementById('newPostAuthorPickWrap');
+      const pickBtn = document.getElementById('newPostAuthorPickBtn');
+      const pickMenu = document.getElementById('newPostAuthorPickMenu');
+      if (!pickWrap || !pickBtn || !pickMenu) return;
+
+      const renderMenu = () => {
+        const selected = getSelectedImpersonateAuthor();
+        const customList = readImpersonateLogins();
+        pickMenu.innerHTML = '';
+
+        const addRow = (loginText, removable = false) => {
+          const isSel = selected.toLowerCase() === loginText.toLowerCase();
+          const row = document.createElement('div');
+          row.className = 'imp-opt-row' + (isSel ? ' is-selected' : '');
+          row.innerHTML = `
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${isSel ? ' ✓' : ''}</span>
+            ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
+          `;
+          row.addEventListener('click', e => {
+            if (e.target.closest('.imp-del-btn')) return;
+            setSelectedImpersonateAuthor(loginText);
+            pickMenu.classList.remove('open');
+            const em = extractSingleEmoji(getUserNickEmoji(loginText.toLowerCase()) || localStorage.getItem('tgtype_nick_emoji_login_' + loginText.toLowerCase()) || '');
+            metaInfoEl.textContent = loginText + em;
+            captureInitialSnapshot();
+            showToast(`Автор публикации: ${loginText}`);
+          });
+          row.querySelector('.imp-del-btn')?.addEventListener('click', e => {
+            e.stopPropagation();
+            const nextList = readImpersonateLogins().filter(x => x.toLowerCase() !== loginText.toLowerCase());
+            writeImpersonateLogins(nextList);
+            if (getSelectedImpersonateAuthor().toLowerCase() === loginText.toLowerCase()) {
+              setSelectedImpersonateAuthor(ADMIN_LOGIN);
+              const admEm = extractSingleEmoji(globalAdminEmoji || localStorage.getItem('tgtype_nick_emoji_login_' + ADMIN_LOGIN) || '');
+              metaInfoEl.textContent = ADMIN_LOGIN + admEm;
+              captureInitialSnapshot();
+            }
+            renderMenu();
+          });
+          pickMenu.appendChild(row);
+        };
+
+        addRow(ADMIN_LOGIN, false);
+        const sep = document.createElement('div');
+        sep.className = 'imp-sep';
+        pickMenu.appendChild(sep);
+
+        customList.forEach(itemLogin => addRow(itemLogin, true));
+
+        const addWrap = document.createElement('div');
+        addWrap.style.cssText = 'display:flex; justify-content:center; padding-top:6px; margin-top:4px; border-top:1px dashed var(--border-light);';
+        addWrap.innerHTML = '<button type="button" class="prem-add-row-btn" id="newPostImpPlusBtn" title="Добавить логин автора">+</button>';
+        pickMenu.appendChild(addWrap);
+
+        addWrap.querySelector('#newPostImpPlusBtn').addEventListener('click', e => {
+          e.stopPropagation();
+          addWrap.style.justifyContent = 'stretch';
+          addWrap.innerHTML = `
+            <div style="display:flex; gap:5px; width:100%;">
+              <input type="text" id="newPostImpInp" placeholder="Логин..." maxlength="24" style="flex:1; min-width:0; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; outline:none;">
+              <button type="button" id="newPostImpOkBtn" class="panel-online-btn" style="padding:4px 8px;">ОК</button>
+            </div>
+          `;
+          const inp = addWrap.querySelector('#newPostImpInp');
+          const okBtn = addWrap.querySelector('#newPostImpOkBtn');
+          const commit = () => {
+            const val = cleanLogin(inp.value);
+            if (!val) {
+              inp.focus();
+              return;
+            }
+            if (val !== ADMIN_LOGIN) {
+              const list = readImpersonateLogins();
+              if (!list.some(x => x.toLowerCase() === val)) {
+                list.push(val);
+                writeImpersonateLogins(list);
+              }
+            }
+            setSelectedImpersonateAuthor(val);
+            pickMenu.classList.remove('open');
+            const em = extractSingleEmoji(getUserNickEmoji(val) || localStorage.getItem('tgtype_nick_emoji_login_' + val) || '');
+            metaInfoEl.textContent = val + em;
+            captureInitialSnapshot();
+            showToast(`Автор публикации: ${val}`);
+          };
+          okBtn.addEventListener('click', commit);
+          inp.addEventListener('keydown', ev => {
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              commit();
+            } else if (ev.key === 'Escape') {
+              renderMenu();
+            }
+          });
+          setTimeout(() => inp.focus(), 20);
+        });
+      };
+
+      pickBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const willOpen = !pickMenu.classList.contains('open');
+        if (willOpen) renderMenu();
+        pickMenu.classList.toggle('open', willOpen);
+      });
+      pickMenu.addEventListener('click', e => e.stopPropagation());
+      document.addEventListener('click', () => pickMenu.classList.remove('open'));
+    })();
+
+    function updateNewPostAuthorPreview() {
+      syncNewPostAuthorPickerUI();
       if (isViewMode || currentSlug || pathSlug) return;
       const login = getLoginName(currentUser);
       if (login) {
         metaInfoEl.style.display = '';
+
         const preferredAuthor = isAdmin(currentUser) ? getSelectedImpersonateAuthor() : login;
         const prefLow = preferredAuthor.toLowerCase();
         const canHaveEm = isAdmin(currentUser) || localStorage.getItem('tgtype_is_premium') === '1';
@@ -13890,8 +14015,9 @@
         }
       }
     });
-            function updateEditVisibility() {
+             function updateEditVisibility() {
       updateReportButtonVisibility();
+      if (typeof syncNewPostAuthorPickerUI === 'function') syncNewPostAuthorPickerUI();
       if (!isViewMode) {
         actionBtn.style.display = 'inline-block';
 
