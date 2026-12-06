@@ -14684,130 +14684,93 @@
             userBackupMsg.style.display = 'block';
             userBackupMsg.style.color = 'var(--muted)';
             userBackupMsg.textContent = 'Восстановление публикаций...';
-                        const netInfo = await getClientNetworkInfo();
+            const netInfo = await getClientNetworkInfo();
             const enc = new TextEncoder();
             let restoredCount = 0;
             let skippedCount = 0;
             let restoredTotalBytes = 0;
-            let processedCount = 0;
 
-            const myExistingSnap = await db.collection('articles_meta').where('ownerUid', '==', currentUser.uid).get().catch(() => null);
-            const myExistingSlugs = new Set(myExistingSnap ? myExistingSnap.docs.map(d => d.id) : []);
-            const reservedSystemSlugs = new Set(['changelog', 'start', 'security', 'rules', 'premium']);
+            for (let i = 0; i < entries.length; i++) {
+              const [rawSlug, art] = entries[i];
+              if (!art || typeof art !== 'object') continue;
+              userBackupMsg.textContent = `Загрузка статей: ${i + 1} из ${entries.length}...`;
 
-            const checkSlugStatus = async (slugToTest) => {
-              try {
-                const snap = await db.collection('articles').doc(slugToTest).get();
-                if (!snap.exists) return 'free';
-                const d = snap.data() || {};
-                return d.ownerUid === currentUser.uid ? 'mine' : 'taken';
-              } catch (e) {
-                return 'taken';
-              }
-            };
+              const tmpDiv = document.createElement('div');
+              tmpDiv.innerHTML = art.title || rawSlug || 'Без названия';
+              const cleanTitle = tmpDiv.innerText.trim() || 'Без названия';
+              const fullStoryStr = sanitizePastedHtml(String(art.story || ''));
 
-            const validEntries = entries.filter(([rawSlug, art]) => art && typeof art === 'object' && !reservedSystemSlugs.has(String(rawSlug || '').toLowerCase()));
-            skippedCount += entries.length - validEntries.length;
-
-            let poolIdx = 0;
-            const workerCount = Math.min(10, validEntries.length);
-            const workers = Array.from({ length: workerCount }, async () => {
-              while (poolIdx < validEntries.length) {
-                const [rawSlug, art] = validEntries[poolIdx++];
-                const tmpDiv = document.createElement('div');
-                tmpDiv.innerHTML = art.title || rawSlug || 'Без названия';
-                const cleanTitle = tmpDiv.innerText.trim() || 'Без названия';
-                const fullStoryStr = sanitizePastedHtml(String(art.story || ''));
-
-                if (articleLimitEnabled && !isAdmin(currentUser)) {
-                  const sz = enc.encode(String(art.title || '') + fullStoryStr).length;
-                  if (sz > maxArticleSizeKb * 1024) {
-                    skippedCount++;
-                    processedCount++;
-                    userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
-                    continue;
-                  }
-                }
-
-                let targetSlug = slugify(rawSlug || cleanTitle);
-                if (myExistingSlugs.has(targetSlug)) {
+              if (articleLimitEnabled && !isAdmin(currentUser)) {
+                const sz = enc.encode(String(art.title || '') + fullStoryStr).length;
+                if (sz > maxArticleSizeKb * 1024) {
                   skippedCount++;
-                  processedCount++;
-                  userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
                   continue;
                 }
+              }
 
-                const status = await checkSlugStatus(targetSlug);
-                if (status === 'mine') {
-                  myExistingSlugs.add(targetSlug);
+              let targetSlug = slugify(rawSlug || cleanTitle);
+              const existingDoc = await db.collection('articles').doc(targetSlug).get().catch(() => null);
+              if (existingDoc && existingDoc.exists) {
+                const exData = existingDoc.data() || {};
+                if (exData.ownerUid === currentUser.uid) {
                   skippedCount++;
-                  processedCount++;
-                  userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
                   continue;
                 }
-                if (status === 'taken') {
-                  let suffix = 1;
-                  const baseS = targetSlug;
-                  while ((await checkSlugStatus(targetSlug)) !== 'free') {
-                    targetSlug = `${baseS}-${suffix++}`;
-                  }
+                let suffix = 1;
+                const baseS = targetSlug;
+                while ((await db.collection('articles').doc(targetSlug).get()).exists) {
+                  targetSlug = `${baseS}-${suffix++}`;
                 }
-                myExistingSlugs.add(targetSlug);
-
-                const nowTs = Date.now();
-                const createdTs = Number(art.createdAt || nowTs);
-                const updatedTs = Number(art.updatedAt || nowTs);
-                const storyChunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
-                const isChunked = storyChunks.length > 1;
-
-                const articleDoc = {
-                  title: sanitizePastedHtml(String(art.title || cleanTitle)),
-                  story: isChunked ? '' : fullStoryStr,
-                  chunksCount: isChunked ? storyChunks.length : 0,
-                  ownerUid: currentUser.uid,
-                  ownerLogin: login,
-                  isPrivate: Boolean(art.isPrivate),
-                  createdAt: createdTs,
-                  updatedAt: updatedTs,
-                  views: 0,
-                  ip: netInfo.ip || '',
-                  countryCode: netInfo.countryCode || '',
-                  userAgent: navigator.userAgent || ''
-                };
-
-                const artRef = db.collection('articles').doc(targetSlug);
-                await artRef.set(articleDoc);
-                if (isChunked) {
-                  await Promise.all(storyChunks.map((part, c) =>
-                    artRef.collection('chunks').doc(String(c)).set({ idx: c, part })
-                  ));
-                }
-
-                const approxBytes = enc.encode(articleDoc.title + fullStoryStr).length + 256;
-                const imgCnt = (fullStoryStr.match(/<img\b/gi) || []).length;
-                await db.collection('articles_meta').doc(targetSlug).set({
-                  title: articleDoc.title,
-                  ownerUid: currentUser.uid,
-                  ownerLogin: login,
-                  createdAt: createdTs,
-                  updatedAt: updatedTs,
-                  isPrivate: Boolean(art.isPrivate),
-                  views: 0,
-                  ip: netInfo.ip || '',
-                  countryCode: netInfo.countryCode || '',
-                  userAgent: navigator.userAgent || '',
-                  bytesSize: approxBytes,
-                  imgCount: imgCnt
-                }, { merge: true }).catch(() => {});
-
-                restoredTotalBytes += approxBytes;
-                restoredCount++;
-                processedCount++;
-                userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
               }
-            });
-            await Promise.all(workers);
 
+              const nowTs = Date.now();
+              const createdTs = Number(art.createdAt || nowTs);
+              const updatedTs = Number(art.updatedAt || nowTs);
+              const storyChunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
+              const isChunked = storyChunks.length > 1;
+
+              const articleDoc = {
+                title: sanitizePastedHtml(String(art.title || cleanTitle)),
+                story: isChunked ? '' : fullStoryStr,
+                chunksCount: isChunked ? storyChunks.length : 0,
+                ownerUid: currentUser.uid,
+                ownerLogin: login,
+                isPrivate: Boolean(art.isPrivate),
+                createdAt: createdTs,
+                updatedAt: updatedTs,
+                views: 0,
+                ip: netInfo.ip || '',
+                countryCode: netInfo.countryCode || '',
+                userAgent: navigator.userAgent || ''
+              };
+
+              const artRef = db.collection('articles').doc(targetSlug);
+              await artRef.set(articleDoc);
+              if (isChunked) {
+                for (let c = 0; c < storyChunks.length; c++) {
+                  await artRef.collection('chunks').doc(String(c)).set({ idx: c, part: storyChunks[c] });
+                }
+              }
+
+              const approxBytes = enc.encode(articleDoc.title + fullStoryStr).length + 256;
+              const imgCnt = (fullStoryStr.match(/<img\b/gi) || []).length;
+              await db.collection('articles_meta').doc(targetSlug).set({
+                title: articleDoc.title,
+                ownerUid: currentUser.uid,
+                ownerLogin: login,
+                createdAt: createdTs,
+                updatedAt: updatedTs,
+                isPrivate: Boolean(art.isPrivate),
+                views: 0,
+                ip: netInfo.ip || '',
+                countryCode: netInfo.countryCode || '',
+                userAgent: navigator.userAgent || '',
+                bytesSize: approxBytes,
+                imgCount: imgCnt
+              }, { merge: true }).catch(() => {});
+              restoredTotalBytes += approxBytes;
+              restoredCount++;
+            }
 
             const restoredSizeLabel = restoredTotalBytes >= 1024 * 1024
               ? `${(restoredTotalBytes / (1024 * 1024)).toFixed(1)}МБ`
