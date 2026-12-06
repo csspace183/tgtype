@@ -6013,9 +6013,47 @@
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
     let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
-    const SITE_NICK_EMOJIS = ['⭐️','🔆','🌟','🔥','⚡','👑','💎','❤️','✨','🚀','🎯','🎵','🍀','🦊','🐺','🐱','👾','🛡️','💯','✔️','🌙','🌸','🌈','❄️','💫','🦄','🍷','🌵'];
+        const SITE_NICK_EMOJIS = ['⭐️','🔆','🌟','🔥','⚡','👑','💎','❤️','✨','🚀','🎯','🎵','🍀','🦊','🐺','🐱','👾','🛡️','💯','✔️','🌙','🌸','🌈','❄️','💫','🦄','🍷','🌵'];
     function getSiteNickEmojis() {
       return SITE_NICK_EMOJIS;
+    }
+    async function applyUserNickEmojiEverywhere(targetLogin, targetUid, rawEmoji) {
+      const lowLogin = String(targetLogin || '').trim().toLowerCase();
+      const cleanEm = extractSingleEmoji(rawEmoji);
+      if (!lowLogin || !db) return cleanEm;
+
+      if (lowLogin === ADMIN_LOGIN) {
+        globalAdminEmoji = cleanEm;
+        localStorage.setItem('tgtype_admin_emoji', cleanEm);
+        await db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true });
+      } else {
+        const curEntry = (globalPremiumUsers[lowLogin] && typeof globalPremiumUsers[lowLogin] === 'object')
+          ? globalPremiumUsers[lowLogin]
+          : { until: getUserPremiumUntil(lowLogin), uid: targetUid || '' };
+        globalPremiumUsers[lowLogin] = { ...curEntry, emoji: cleanEm };
+        localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+        await db.collection('settings').doc('global').set({
+          premiumUsers: { [lowLogin]: { emoji: cleanEm } }
+        }, { merge: true });
+      }
+
+      const emPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
+      if (targetUid) {
+        await db.collection('users').doc(targetUid).set({ uid: targetUid, login: lowLogin, ...emPatch }, { merge: true }).catch(() => {});
+        localStorage.setItem('tgtype_nick_emoji_' + targetUid, cleanEm);
+      }
+      const dupSnap = await db.collection('users').where('login', '==', lowLogin).get().catch(() => null);
+      if (dupSnap && !dupSnap.empty) {
+        await Promise.all(dupSnap.docs.map(d => (d.id !== targetUid ? d.ref.set(emPatch, { merge: true }).catch(() => {}) : Promise.resolve())));
+      }
+      if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + lowLogin, cleanEm);
+      else localStorage.removeItem('tgtype_nick_emoji_login_' + lowLogin);
+
+      const artsSnap = await db.collection('articles').where('ownerLogin', '==', lowLogin).get().catch(() => null);
+      if (artsSnap && !artsSnap.empty) {
+        await Promise.all(artsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
+      }
+      return cleanEm;
     }
     function buildAuthorEmojiBadgeHtml(emStr, targetLogin = '', targetUid = '') {
       if (!emStr) return '';
@@ -6073,38 +6111,8 @@
               }
               if (saveBtn) saveBtn.disabled = true;
               if (clearBtn) clearBtn.disabled = true;
-              try {
-                if (targetLogin === ADMIN_LOGIN) {
-                  globalAdminEmoji = cleanEm;
-                  localStorage.setItem('tgtype_admin_emoji', cleanEm);
-                  await db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true });
-                } else {
-                  const curEntry = (globalPremiumUsers[targetLogin] && typeof globalPremiumUsers[targetLogin] === 'object')
-                    ? globalPremiumUsers[targetLogin]
-                    : { until: getUserPremiumUntil(targetLogin), uid: targetUid };
-                  globalPremiumUsers[targetLogin] = { ...curEntry, emoji: cleanEm };
-                  localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
-                  await db.collection('settings').doc('global').set({
-                    premiumUsers: { [targetLogin]: { emoji: cleanEm } }
-                  }, { merge: true });
-                }
-                const emPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
-                if (targetUid) {
-                  await db.collection('users').doc(targetUid).set({ uid: targetUid, login: targetLogin, ...emPatch }, { merge: true }).catch(() => {});
-                  localStorage.setItem('tgtype_nick_emoji_' + targetUid, cleanEm);
-                }
-                const dupSnap = await db.collection('users').where('login', '==', targetLogin).get().catch(() => null);
-                if (dupSnap && !dupSnap.empty) {
-                  await Promise.all(dupSnap.docs.map(d => d.ref.set(emPatch, { merge: true }).catch(() => {})));
-                }
-                if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + targetLogin, cleanEm);
-                else localStorage.removeItem('tgtype_nick_emoji_login_' + targetLogin);
-
-                const artsSnap = await db.collection('articles').where('ownerLogin', '==', targetLogin).get().catch(() => null);
-                if (artsSnap && !artsSnap.empty) {
-                  await Promise.all(artsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
-                }
-
+                              try {
+                  await applyUserNickEmojiEverywhere(targetLogin, targetUid, cleanEm);
                 document.querySelectorAll(`.author-emoji-info-wrap[data-target-login="${targetLogin}"]`).forEach(w => {
                   if (cleanEm) {
                     const b = w.querySelector('.author-emoji-info-btn');
@@ -14610,37 +14618,7 @@
               if (profClearBtn) profClearBtn.disabled = true;
               const targetProfileUid = resolvedUid || currentUser.uid;
               try {
-                if (isTargetAdmin) {
-                  globalAdminEmoji = cleanEm;
-                  localStorage.setItem('tgtype_admin_emoji', cleanEm);
-                  await db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true });
-                } else {
-                  const curEntry = (globalPremiumUsers[displayLoginLow] && typeof globalPremiumUsers[displayLoginLow] === 'object')
-                    ? globalPremiumUsers[displayLoginLow]
-                    : { until: getUserPremiumUntil(displayLoginLow), uid: targetProfileUid };
-                  globalPremiumUsers[displayLoginLow] = { ...curEntry, emoji: cleanEm };
-                  localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
-                  await db.collection('settings').doc('global').set({
-                    premiumUsers: { [displayLoginLow]: { emoji: cleanEm } }
-                  }, { merge: true });
-                }
-                const profEmPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
-                if (targetProfileUid) {
-                  await db.collection('users').doc(targetProfileUid).set({ uid: targetProfileUid, login: displayLoginLow, ...profEmPatch }, { merge: true });
-                  localStorage.setItem('tgtype_nick_emoji_' + targetProfileUid, cleanEm);
-                }
-
-                const dupSnap = await db.collection('users').where('login', '==', displayLoginLow).get().catch(() => null);
-                if (dupSnap && !dupSnap.empty) {
-                  await Promise.all(dupSnap.docs.map(d => d.id !== targetProfileUid ? d.ref.set(profEmPatch, { merge: true }).catch(() => {}) : Promise.resolve()));
-                }
-
-                if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + displayLoginLow, cleanEm);
-                else localStorage.removeItem('tgtype_nick_emoji_login_' + displayLoginLow);
-                const profArtsSnap = await db.collection('articles').where('ownerLogin', '==', displayLoginLow).get().catch(() => null);
-                if (profArtsSnap && !profArtsSnap.empty) {
-                  await Promise.all(profArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
-                }
+                await applyUserNickEmojiEverywhere(displayLoginLow, targetProfileUid, cleanEm);
                 curProfEmoji = cleanEm;
 
                 if (isSelf && authProfileBtn) authProfileBtn.textContent = displayLoginLow;
@@ -15750,28 +15728,8 @@
 
         if (saveNickEmojiBtn) saveNickEmojiBtn.disabled = true;
         if (clearNickEmojiBtn) clearNickEmojiBtn.disabled = true;
-               try {
-                             const lowLogin = login.toLowerCase();
-          if (lowLogin === ADMIN_LOGIN) {
-            globalAdminEmoji = cleanEmoji;
-            localStorage.setItem('tgtype_admin_emoji', cleanEmoji);
-            await db.collection('settings').doc('global').set({ adminEmoji: cleanEmoji }, { merge: true });
-          } else {
-            const curEntry = (globalPremiumUsers[lowLogin] && typeof globalPremiumUsers[lowLogin] === 'object')
-              ? globalPremiumUsers[lowLogin]
-              : { until: getUserPremiumUntil(lowLogin), uid: currentUser.uid };
-            globalPremiumUsers[lowLogin] = { ...curEntry, emoji: cleanEmoji };
-            localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
-            await db.collection('settings').doc('global').set({
-              premiumUsers: { [lowLogin]: { emoji: cleanEmoji } }
-            }, { merge: true });
-          }
-          await updateAllUserDocsForLogin({ nickEmoji: cleanEmoji, nickEmojiHidden: !cleanEmoji });
-          localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEmoji);
-
-          if (cleanEmoji) localStorage.setItem('tgtype_nick_emoji_login_' + login, cleanEmoji);
-          else localStorage.removeItem('tgtype_nick_emoji_login_' + login);
-
+                       try {
+          await applyUserNickEmojiEverywhere(login, currentUser.uid, cleanEmoji);
           syncNickEmojiPickerUI(cleanEmoji);
           nickPopover?.classList.remove('open');
           writeSiteLog(cleanEmoji
@@ -21655,20 +21613,9 @@
                   return;
                 }
                 rowSaveEmBtn.disabled = true;
-                try {
-                  const curEntry = (globalPremiumUsers[pLoginLow] && typeof globalPremiumUsers[pLoginLow] === 'object')
-                    ? globalPremiumUsers[pLoginLow]
-                    : { until: untilTs, uid: pUid };
-                  globalPremiumUsers[pLoginLow] = { ...curEntry, emoji: cleanEm };
-                  localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
-                  await db.collection('settings').doc('global').set({
-                    premiumUsers: { [pLoginLow]: { emoji: cleanEm } }
-                  }, { merge: true });
-                  const matchingUsers = liveState.userDocs.filter(d => d.uid && String(d.login || '').toLowerCase() === pLoginLow);
-                  await Promise.all(matchingUsers.map(d =>
-                    db.collection('users').doc(d.uid).set({ nickEmoji: cleanEm, nickEmojiHidden: !cleanEm }, { merge: true }).catch(() => {})
-                  ));
-                  syncArticlesOwnerEmojiBg(pLoginLow, cleanEm);
+                              try {
+                  const matchedUser = liveState.userDocs.find(d => d.uid && String(d.login || '').toLowerCase() === pLoginLow);
+                  await applyUserNickEmojiEverywhere(pLoginLow, pUid || matchedUser?.uid || '', cleanEm);
                   const adminActor = getLoginName(currentUser);
                   writeSiteLog(adminActor
                     ? `${adminActor}: ${cleanEm ? `Установлен эмодзи (${cleanEm}) пользователю ${pLogin}` : `Убран эмодзи у пользователя ${pLogin}`}`
