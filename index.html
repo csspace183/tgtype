@@ -5843,8 +5843,162 @@
     function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
-    let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
+        let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
+    function buildAuthorEmojiBadgeHtml(emStr, targetLogin = '', targetUid = '') {
+      if (!emStr) return '';
+      const lowTarget = String(targetLogin || '').trim().toLowerCase();
+      return `<span class="author-emoji-info-wrap" data-target-login="${escapeHtml(lowTarget)}" data-target-uid="${escapeHtml(String(targetUid || ''))}" contenteditable="false"><button type="button" class="author-emoji-info-btn" title="Эмодзи-статус Премиум">${escapeHtml(emStr)}</button><div class="nick-emoji-popover" style="width:220px;"><div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div></div></span>`;
+    }
+    function bindAuthorEmojiPopover(rootScope = document) {
+      (rootScope || document).querySelectorAll('.author-emoji-info-wrap').forEach(wrap => {
+        if (wrap.dataset.tgEmojiBound === '1') return;
+        wrap.dataset.tgEmojiBound = '1';
+        const btn = wrap.querySelector('.author-emoji-info-btn');
+        const pop = wrap.querySelector('.nick-emoji-popover');
+        if (!btn || !pop) return;
+
+        btn.addEventListener('click', async e => {
+          e.preventDefault();
+          e.stopPropagation();
+          const willOpen = !pop.classList.contains('open');
+          document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
+          if (window.__tgAuthorEmojiAutoTimer) {
+            clearTimeout(window.__tgAuthorEmojiAutoTimer);
+            window.__tgAuthorEmojiAutoTimer = null;
+          }
+          if (!willOpen) return;
+
+          const targetLogin = (wrap.dataset.targetLogin || '').trim().toLowerCase();
+          const targetUid = (wrap.dataset.targetUid || '').trim();
+          const isAdminEditingPrem = Boolean(currentUser && isAdmin(currentUser) && targetLogin && (targetLogin === ADMIN_LOGIN || isLoginPremiumNow(targetLogin)));
+
+          if (isAdminEditingPrem) {
+            pop.style.width = '238px';
+            const curEm = extractSingleEmoji(btn.textContent || '');
+            const PRESETS = ['☀️','🔆','🌟','🔥','⚡','👑','💎','⭐','❤️','✨','🚀','🎯','🎵','🍀','🦊','🐺','🐱','👾','🛡️','💯','✔️','🌙','🌸','🌈','❄️','💫','🦄','🍷','🌵'];
+            pop.innerHTML = `
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+                <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи: ${escapeHtml(targetLogin)}</span>
+                <button type="button" class="panel-online-btn adm-em-clear" style="padding:2px 8px; font-size:11px; color:#d9534f; border-color:rgba(217,83,79,0.45); display:${curEm ? 'inline-block' : 'none'};">Убрать</button>
+              </div>
+              <div class="nick-emoji-grid adm-em-grid"></div>
+              <div class="nick-emoji-custom-row">
+                <input type="text" class="adm-em-inp" value="${escapeHtml(curEm)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
+                <button type="button" class="panel-online-btn adm-em-save" style="padding:5px 10px;">ОК</button>
+              </div>
+            `;
+            const gridEl = pop.querySelector('.adm-em-grid');
+            const inpEl = pop.querySelector('.adm-em-inp');
+            const saveBtn = pop.querySelector('.adm-em-save');
+            const clearBtn = pop.querySelector('.adm-em-clear');
+
+            const applyEmojiForTarget = async (rawVal) => {
+              const cleanEm = extractSingleEmoji(rawVal);
+              if (String(rawVal || '').trim() && !cleanEm) {
+                showToast('Вставьте любой 1 смайлик (эмодзи)', true);
+                inpEl?.focus();
+                return;
+              }
+              if (saveBtn) saveBtn.disabled = true;
+              if (clearBtn) clearBtn.disabled = true;
+              try {
+                if (targetLogin === ADMIN_LOGIN) {
+                  globalAdminEmoji = cleanEm;
+                  localStorage.setItem('tgtype_admin_emoji', cleanEm);
+                  await db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true });
+                } else {
+                  const curEntry = (globalPremiumUsers[targetLogin] && typeof globalPremiumUsers[targetLogin] === 'object')
+                    ? globalPremiumUsers[targetLogin]
+                    : { until: getUserPremiumUntil(targetLogin), uid: targetUid };
+                  globalPremiumUsers[targetLogin] = { ...curEntry, emoji: cleanEm };
+                  localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+                  await db.collection('settings').doc('global').set({
+                    premiumUsers: { [targetLogin]: { emoji: cleanEm } }
+                  }, { merge: true });
+                }
+                const emPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
+                if (targetUid) {
+                  await db.collection('users').doc(targetUid).set({ uid: targetUid, login: targetLogin, ...emPatch }, { merge: true }).catch(() => {});
+                  localStorage.setItem('tgtype_nick_emoji_' + targetUid, cleanEm);
+                }
+                const dupSnap = await db.collection('users').where('login', '==', targetLogin).get().catch(() => null);
+                if (dupSnap && !dupSnap.empty) {
+                  await Promise.all(dupSnap.docs.map(d => d.ref.set(emPatch, { merge: true }).catch(() => {})));
+                }
+                if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + targetLogin, cleanEm);
+                else localStorage.removeItem('tgtype_nick_emoji_login_' + targetLogin);
+
+                const artsSnap = await db.collection('articles').where('ownerLogin', '==', targetLogin).get().catch(() => null);
+                if (artsSnap && !artsSnap.empty) {
+                  await Promise.all(artsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
+                }
+
+                document.querySelectorAll(`.author-emoji-info-wrap[data-target-login="${targetLogin}"]`).forEach(w => {
+                  if (cleanEm) {
+                    const b = w.querySelector('.author-emoji-info-btn');
+                    if (b) b.textContent = cleanEm;
+                  } else {
+                    w.remove();
+                  }
+                });
+                pop.classList.remove('open');
+                const actorName = getLoginName(currentUser) || ADMIN_LOGIN;
+                writeSiteLog(cleanEm
+                  ? `${actorName}: Установил эмодзи (${cleanEm}) пользователю ${targetLogin}`
+                  : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`);
+                showToast(cleanEm ? `Эмодзи ${cleanEm} установлен для ${targetLogin}` : `Эмодзи убран у ${targetLogin}`);
+              } catch (err) {
+                showToast('Ошибка: ' + err.message, true);
+              } finally {
+                if (saveBtn) saveBtn.disabled = false;
+                if (clearBtn) clearBtn.disabled = false;
+              }
+            };
+
+            PRESETS.forEach(em => {
+              const ob = document.createElement('button');
+              ob.type = 'button';
+              ob.className = 'nick-emoji-opt' + (curEm === em ? ' is-selected' : '');
+              ob.textContent = em;
+              ob.addEventListener('click', () => applyEmojiForTarget(em));
+              gridEl.appendChild(ob);
+            });
+            inpEl?.addEventListener('input', () => {
+              if (inpEl.value.trim()) {
+                const first = extractSingleEmoji(inpEl.value);
+                if (first) inpEl.value = first;
+              }
+            });
+            saveBtn?.addEventListener('click', () => applyEmojiForTarget(inpEl.value));
+            clearBtn?.addEventListener('click', () => applyEmojiForTarget(''));
+            inpEl?.addEventListener('keydown', ev => {
+              if (ev.key === 'Enter') {
+                ev.preventDefault();
+                applyEmojiForTarget(inpEl.value);
+              }
+            });
+            pop.classList.add('open');
+          } else {
+            pop.classList.add('open');
+            window.__tgAuthorEmojiAutoTimer = setTimeout(() => {
+              pop.classList.remove('open');
+              window.__tgAuthorEmojiAutoTimer = null;
+            }, 2500);
+          }
+        });
+
+        pop.addEventListener('click', e => e.stopPropagation());
+      });
+
+      if (!window.__tgAuthorEmojiDocCloseBound) {
+        window.__tgAuthorEmojiDocCloseBound = true;
+        document.addEventListener('click', () => {
+          document.querySelectorAll('.author-emoji-info-wrap .nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
+        });
+      }
+    }
     function getUserNickEmoji(rawLogin, fallbackEmoji = '', fallbackHidden = false) {
+
       const low = String(rawLogin || '').trim().toLowerCase();
       if (!low) return '';
       if (low === ADMIN_LOGIN) {
@@ -6435,34 +6589,152 @@
       const initColor = currentAuthorRoleColor || '';
       const initEmoji = currentAuthorNickEmoji || cachedByLogin || '';
       const styleAttr = initColor ? ` style="color:${initColor};"` : '';
-      const buildAuthorEmojiBadgeHtml = (emStr) => {
+            const buildAuthorEmojiBadgeHtml = (emStr, targetLogin = '', targetUid = '') => {
         if (!emStr) return '';
-        return `<span class="author-emoji-info-wrap" contenteditable="false"><button type="button" class="author-emoji-info-btn" title="Эмодзи-статус Премиум">${escapeHtml(emStr)}</button><div class="nick-emoji-popover" style="width:220px;"><div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div></div></span>`;
+        const lowTarget = String(targetLogin || '').trim().toLowerCase();
+        return `<span class="author-emoji-info-wrap" data-target-login="${escapeHtml(lowTarget)}" data-target-uid="${escapeHtml(String(targetUid || ''))}" contenteditable="false"><button type="button" class="author-emoji-info-btn" title="Эмодзи-статус Премиум">${escapeHtml(emStr)}</button><div class="nick-emoji-popover" style="width:220px;"><div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div></div></span>`;
       };
-      const bindAuthorEmojiPopover = () => {
-        const wrap = metaInfoEl.querySelector('.author-emoji-info-wrap');
-        const btn = wrap?.querySelector('.author-emoji-info-btn');
-        const pop = wrap?.querySelector('.nick-emoji-popover');
-        if (!wrap || !btn || !pop) return;
-               btn.addEventListener('click', e => {
-          e.preventDefault();
-          e.stopPropagation();
-          const willOpen = !pop.classList.contains('open');
-          document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
-          if (window.__tgAuthorEmojiAutoTimer) {
-            clearTimeout(window.__tgAuthorEmojiAutoTimer);
-            window.__tgAuthorEmojiAutoTimer = null;
-          }
-          if (willOpen) {
-            pop.classList.add('open');
-            window.__tgAuthorEmojiAutoTimer = setTimeout(() => {
-              pop.classList.remove('open');
+      const bindAuthorEmojiPopover = (rootScope = metaInfoEl) => {
+        (rootScope || metaInfoEl).querySelectorAll('.author-emoji-info-wrap').forEach(wrap => {
+          if (wrap.dataset.tgEmojiBound === '1') return;
+          wrap.dataset.tgEmojiBound = '1';
+          const btn = wrap.querySelector('.author-emoji-info-btn');
+          const pop = wrap.querySelector('.nick-emoji-popover');
+          if (!btn || !pop) return;
+
+          btn.addEventListener('click', async e => {
+            e.preventDefault();
+            e.stopPropagation();
+            const willOpen = !pop.classList.contains('open');
+            document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
+            if (window.__tgAuthorEmojiAutoTimer) {
+              clearTimeout(window.__tgAuthorEmojiAutoTimer);
               window.__tgAuthorEmojiAutoTimer = null;
-            }, 2500);
-          }
+            }
+            if (!willOpen) return;
+
+            const targetLogin = (wrap.dataset.targetLogin || '').trim().toLowerCase();
+            const targetUid = (wrap.dataset.targetUid || '').trim();
+            const isAdminEditingPrem = Boolean(currentUser && isAdmin(currentUser) && targetLogin && (targetLogin === ADMIN_LOGIN || isLoginPremiumNow(targetLogin)));
+
+            if (isAdminEditingPrem) {
+              pop.style.width = '238px';
+              const curEm = extractSingleEmoji(btn.textContent || '');
+              const PRESETS = ['☀️','🔆','🌟','🔥','⚡','👑','💎','⭐','❤️','✨','🚀','🎯','🎵','🍀','🦊','🐺','🐱','👾','🛡️','💯','✔️','🌙','🌸','🌈','❄️','💫','🦄','🍷','🌵'];
+              pop.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+                  <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи: ${escapeHtml(targetLogin)}</span>
+                  <button type="button" class="panel-online-btn adm-em-clear" style="padding:2px 8px; font-size:11px; color:#d9534f; border-color:rgba(217,83,79,0.45); display:${curEm ? 'inline-block' : 'none'};">Убрать</button>
+                </div>
+                <div class="nick-emoji-grid adm-em-grid"></div>
+                <div class="nick-emoji-custom-row">
+                  <input type="text" class="adm-em-inp" value="${escapeHtml(curEm)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
+                  <button type="button" class="panel-online-btn adm-em-save" style="padding:5px 10px;">ОК</button>
+                </div>
+              `;
+              const gridEl = pop.querySelector('.adm-em-grid');
+              const inpEl = pop.querySelector('.adm-em-inp');
+              const saveBtn = pop.querySelector('.adm-em-save');
+              const clearBtn = pop.querySelector('.adm-em-clear');
+
+              const applyEmojiForTarget = async (rawVal) => {
+                const cleanEm = extractSingleEmoji(rawVal);
+                if (String(rawVal || '').trim() && !cleanEm) {
+                  showToast('Вставьте любой 1 смайлик (эмодзи)', true);
+                  inpEl?.focus();
+                  return;
+                }
+                if (saveBtn) saveBtn.disabled = true;
+                if (clearBtn) clearBtn.disabled = true;
+                try {
+                  if (targetLogin === ADMIN_LOGIN) {
+                    globalAdminEmoji = cleanEm;
+                    localStorage.setItem('tgtype_admin_emoji', cleanEm);
+                    await db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true });
+                  } else {
+                    const curEntry = (globalPremiumUsers[targetLogin] && typeof globalPremiumUsers[targetLogin] === 'object')
+                      ? globalPremiumUsers[targetLogin]
+                      : { until: getUserPremiumUntil(targetLogin), uid: targetUid };
+                    globalPremiumUsers[targetLogin] = { ...curEntry, emoji: cleanEm };
+                    localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
+                    await db.collection('settings').doc('global').set({
+                      premiumUsers: { [targetLogin]: { emoji: cleanEm } }
+                    }, { merge: true });
+                  }
+                  const emPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
+                  if (targetUid) {
+                    await db.collection('users').doc(targetUid).set({ uid: targetUid, login: targetLogin, ...emPatch }, { merge: true }).catch(() => {});
+                    localStorage.setItem('tgtype_nick_emoji_' + targetUid, cleanEm);
+                  }
+                  const dupSnap = await db.collection('users').where('login', '==', targetLogin).get().catch(() => null);
+                  if (dupSnap && !dupSnap.empty) {
+                    await Promise.all(dupSnap.docs.map(d => d.ref.set(emPatch, { merge: true }).catch(() => {})));
+                  }
+                  if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + targetLogin, cleanEm);
+                  else localStorage.removeItem('tgtype_nick_emoji_login_' + targetLogin);
+
+                  const artsSnap = await db.collection('articles').where('ownerLogin', '==', targetLogin).get().catch(() => null);
+                  if (artsSnap && !artsSnap.empty) {
+                    await Promise.all(artsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
+                  }
+
+                  document.querySelectorAll(`.author-emoji-info-wrap[data-target-login="${targetLogin}"]`).forEach(w => {
+                    if (cleanEm) {
+                      const b = w.querySelector('.author-emoji-info-btn');
+                      if (b) b.textContent = cleanEm;
+                    } else {
+                      w.remove();
+                    }
+                  });
+                  pop.classList.remove('open');
+                  const actorName = getLoginName(currentUser) || ADMIN_LOGIN;
+                  writeSiteLog(cleanEm
+                    ? `${actorName}: Установил эмодзи (${cleanEm}) пользователю ${targetLogin}`
+                    : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`);
+                  showToast(cleanEm ? `Эмодзи ${cleanEm} установлен для ${targetLogin}` : `Эмодзи убран у ${targetLogin}`);
+                } catch (err) {
+                  showToast('Ошибка: ' + err.message, true);
+                } finally {
+                  if (saveBtn) saveBtn.disabled = false;
+                  if (clearBtn) clearBtn.disabled = false;
+                }
+              };
+
+              PRESETS.forEach(em => {
+                const ob = document.createElement('button');
+                ob.type = 'button';
+                ob.className = 'nick-emoji-opt' + (curEm === em ? ' is-selected' : '');
+                ob.textContent = em;
+                ob.addEventListener('click', () => applyEmojiForTarget(em));
+                gridEl.appendChild(ob);
+              });
+              inpEl?.addEventListener('input', () => {
+                if (inpEl.value.trim()) {
+                  const first = extractSingleEmoji(inpEl.value);
+                  if (first) inpEl.value = first;
+                }
+              });
+              saveBtn?.addEventListener('click', () => applyEmojiForTarget(inpEl.value));
+              clearBtn?.addEventListener('click', () => applyEmojiForTarget(''));
+              inpEl?.addEventListener('keydown', ev => {
+                if (ev.key === 'Enter') {
+                  ev.preventDefault();
+                  applyEmojiForTarget(inpEl.value);
+                }
+              });
+              pop.classList.add('open');
+            } else {
+              pop.classList.add('open');
+              window.__tgAuthorEmojiAutoTimer = setTimeout(() => {
+                pop.classList.remove('open');
+                window.__tgAuthorEmojiAutoTimer = null;
+              }, 2500);
+            }
+          });
+
+          pop.addEventListener('click', e => e.stopPropagation());
         });
 
-        pop.addEventListener('click', e => e.stopPropagation());
         if (!window.__tgAuthorEmojiDocCloseBound) {
           window.__tgAuthorEmojiDocCloseBound = true;
           document.addEventListener('click', () => {
@@ -6471,12 +6743,14 @@
         }
       };
 
+      const targetAuthorUid = ownerUid || currentArticleOwner || '';
       if (canClick) {
-        metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(low)}" class="author-profile-link" contenteditable="false"${styleAttr} title="Открыть профиль автора">${escapeHtml(cleanLogin)}</a>${buildAuthorEmojiBadgeHtml(initEmoji)}${escapeHtml(tailText || '')}`;
+        metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(low)}" class="author-profile-link" contenteditable="false"${styleAttr} title="Открыть профиль автора">${escapeHtml(cleanLogin)}</a>${buildAuthorEmojiBadgeHtml(initEmoji, low, targetAuthorUid)}${escapeHtml(tailText || '')}`;
       } else {
-        metaInfoEl.innerHTML = `<span class="author-role-name"${styleAttr}>${escapeHtml(cleanLogin)}</span>${buildAuthorEmojiBadgeHtml(initEmoji)}${escapeHtml(tailText || '')}`;
+        metaInfoEl.innerHTML = `<span class="author-role-name"${styleAttr}>${escapeHtml(cleanLogin)}</span>${buildAuthorEmojiBadgeHtml(initEmoji, low, targetAuthorUid)}${escapeHtml(tailText || '')}`;
       }
-      bindAuthorEmojiPopover();
+      bindAuthorEmojiPopover(metaInfoEl);
+
 
       if (!db || !window.__tgAuthReady) {
         pendingAuthorMetaSync = { rawLogin: cleanLogin, tailText, ownerUid };
@@ -6533,10 +6807,11 @@
           targetEl.textContent = cleanLogin;
           const oldWrap = metaInfoEl.querySelector('.author-emoji-info-wrap');
           if (oldWrap) oldWrap.remove();
-          if (finalEmoji) {
-            targetEl.insertAdjacentHTML('afterend', buildAuthorEmojiBadgeHtml(finalEmoji));
-            bindAuthorEmojiPopover();
+                    if (finalEmoji) {
+            targetEl.insertAdjacentHTML('afterend', buildAuthorEmojiBadgeHtml(finalEmoji, low, resolvedTargetUid));
+            bindAuthorEmojiPopover(metaInfoEl);
           }
+
         }
 
       }).catch(() => {});
@@ -13713,10 +13988,11 @@
         const profileEmojiVal = isTargetAdmin
           ? rawProfEm
           : (isTargetPremium ? (rawProfEm || (!uData.nickEmojiHidden ? '⭐' : '')) : '');
-        const canEditProfileEmoji = Boolean(isSelf && (isTargetAdmin || isTargetPremium));
+                const canEditProfileEmoji = Boolean((isSelf && (isTargetAdmin || isTargetPremium)) || (isLordmanViewer && isTargetPremium));
+        const hasAdminCustomEmojiAccess = Boolean(isTargetAdmin || isLordmanViewer);
         let profileEmojiPartHtml = '';
         if (canEditProfileEmoji && !isGuestPreview) {
-          const profCustomSectionHtml = isTargetAdmin
+          const profCustomSectionHtml = hasAdminCustomEmojiAccess
             ? `<div class="nick-emoji-custom-row">
                 <input type="text" id="profNickEmojiInput" value="${escapeHtml(profileEmojiVal)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
                 <button type="button" id="profSaveNickEmojiBtn" class="panel-online-btn" style="padding:5px 10px;">ОК</button>
@@ -13737,7 +14013,8 @@
               </div>
             </div>
           `;
-        } else if (profileEmojiVal && !isGuestPreview) {
+        }
+        else if (profileEmojiVal && !isGuestPreview) {
           profileEmojiPartHtml = `
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
               <button type="button" id="profNickEmojiBtn" class="profile-nick-emoji-btn" title="Эмодзи-статус Премиум">${escapeHtml(profileEmojiVal)}</button>
@@ -13829,9 +14106,9 @@
             const profClearBtn = wrap.querySelector('#profClearNickEmojiBtn');
             const PROF_PRESETS = ['☀️','🔆','🌟','🔥','⚡','👑','💎','⭐','❤️','✨','🚀','🎯','🎵','🍀','🦊','🐺','🐱','👾','🛡️','💯','✔️','🌙','🌸','🌈','❄️','💫','🦄','🍷','🌵'];
             let curProfEmoji = profileEmojiVal;
-            const saveProfEmoji = async (rawVal) => {
+                        const saveProfEmoji = async (rawVal) => {
               const cleanEm = extractSingleEmoji(rawVal);
-              if (!isTargetAdmin && cleanEm && !PROF_PRESETS.includes(cleanEm)) {
+              if (!hasAdminCustomEmojiAccess && cleanEm && !PROF_PRESETS.includes(cleanEm)) {
                 showToast('Выберите эмодзи из списка сайта', true);
                 return;
               }
@@ -13842,7 +14119,8 @@
               }
               if (profSaveBtn) profSaveBtn.disabled = true;
               if (profClearBtn) profClearBtn.disabled = true;
-                           try {
+              const targetProfileUid = resolvedUid || currentUser.uid;
+              try {
                 if (isTargetAdmin) {
                   globalAdminEmoji = cleanEm;
                   localStorage.setItem('tgtype_admin_emoji', cleanEm);
@@ -13850,7 +14128,7 @@
                 } else {
                   const curEntry = (globalPremiumUsers[displayLoginLow] && typeof globalPremiumUsers[displayLoginLow] === 'object')
                     ? globalPremiumUsers[displayLoginLow]
-                    : { until: getUserPremiumUntil(displayLoginLow), uid: currentUser.uid };
+                    : { until: getUserPremiumUntil(displayLoginLow), uid: targetProfileUid };
                   globalPremiumUsers[displayLoginLow] = { ...curEntry, emoji: cleanEm };
                   localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
                   await db.collection('settings').doc('global').set({
@@ -13858,23 +14136,25 @@
                   }, { merge: true });
                 }
                 const profEmPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
-                await db.collection('users').doc(currentUser.uid).set({ uid: currentUser.uid, login: displayLoginLow, ...profEmPatch }, { merge: true });
+                if (targetProfileUid) {
+                  await db.collection('users').doc(targetProfileUid).set({ uid: targetProfileUid, login: displayLoginLow, ...profEmPatch }, { merge: true });
+                  localStorage.setItem('tgtype_nick_emoji_' + targetProfileUid, cleanEm);
+                }
 
                 const dupSnap = await db.collection('users').where('login', '==', displayLoginLow).get().catch(() => null);
                 if (dupSnap && !dupSnap.empty) {
-                  await Promise.all(dupSnap.docs.map(d => d.id !== currentUser.uid ? d.ref.set(profEmPatch, { merge: true }).catch(() => {}) : Promise.resolve()));
+                  await Promise.all(dupSnap.docs.map(d => d.id !== targetProfileUid ? d.ref.set(profEmPatch, { merge: true }).catch(() => {}) : Promise.resolve()));
                 }
 
-                               localStorage.setItem('tgtype_nick_emoji_' + currentUser.uid, cleanEm);
                 if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + displayLoginLow, cleanEm);
                 else localStorage.removeItem('tgtype_nick_emoji_login_' + displayLoginLow);
                 const profArtsSnap = await db.collection('articles').where('ownerLogin', '==', displayLoginLow).get().catch(() => null);
                 if (profArtsSnap && !profArtsSnap.empty) {
                   await Promise.all(profArtsSnap.docs.map(d => d.ref.update({ ownerEmoji: cleanEm || '' }).catch(() => {})));
                 }
-                               curProfEmoji = cleanEm;
+                curProfEmoji = cleanEm;
 
-                if (authProfileBtn) authProfileBtn.textContent = displayLoginLow;
+                if (isSelf && authProfileBtn) authProfileBtn.textContent = displayLoginLow;
                 profEmojiPopover.classList.remove('open');
 
                 profEmojiBtn.className = cleanEm ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger';
@@ -13889,6 +14169,19 @@
                     b.classList.toggle('is-selected', Boolean(cleanEm) && b.dataset.emoji === cleanEm);
                   }
                 });
+
+                const actorName = getLoginName(currentUser) || displayLoginLow;
+                writeSiteLog(isSelf
+                  ? (cleanEm ? `${displayLoginLow}: Установил эмодзи-статус после ника (${cleanEm})` : `${displayLoginLow}: Сбросил эмодзи-статус после ника`)
+                  : (cleanEm ? `${actorName}: Установил эмодзи (${cleanEm}) пользователю ${displayLoginLow}` : `${actorName}: Убрал эмодзи у пользователя ${displayLoginLow}`));
+                showToast(cleanEm ? `Эмодзи установлен: ${displayLoginLow}${cleanEm}` : 'Эмодзи убран');
+              } catch (err) {
+                alert('Ошибка сохранения эмодзи: ' + err.message);
+              } finally {
+                if (profSaveBtn) profSaveBtn.disabled = false;
+                if (profClearBtn) profClearBtn.disabled = false;
+              }
+            };
 
                 writeSiteLog(cleanEm
                   ? `${displayLoginLow}: Установил эмодзи-статус после ника (${cleanEm})`
@@ -13928,9 +14221,9 @@
               });
                            profGrid.appendChild(b);
             });
-
-            if (!isTargetAdmin) {
+            if (!hasAdminCustomEmojiAccess) {
               const plusHintCell = document.createElement('button');
+
               plusHintCell.type = 'button';
               plusHintCell.className = 'nick-emoji-opt';
               plusHintCell.title = 'Добавить свой эмодзи';
@@ -23274,11 +23567,15 @@
             const dateStr = formatRuDate(post.updatedAt);
 
             const fullUrl = `${window.location.origin}/${post.id}`;
-            const isOwnerBanned = adminMode && post.ownerUid && bannedUidSet.has(post.ownerUid);
+                        const isOwnerBanned = adminMode && post.ownerUid && bannedUidSet.has(post.ownerUid);
+            const ownerLow = String(ownerName || '').trim().toLowerCase();
+            const ownerEmojiStr = getUserNickEmoji(ownerLow);
+            const ownerEmojiHtml = ownerEmojiStr ? buildAuthorEmojiBadgeHtml(ownerEmojiStr, ownerLow, post.ownerUid || '') : '';
             const authorHtml = isOwnerBanned
-              ? `<span class="banned-author-tag" title="Аккаунт забанен">${escapeHtml(ownerName)}</span>`
-              : `<b>${escapeHtml(ownerName)}</b>`;
+              ? `<span class="banned-author-tag" title="Аккаунт забанен">${escapeHtml(ownerName)}</span>${ownerEmojiHtml}`
+              : `<b>${escapeHtml(ownerName)}</b>${ownerEmojiHtml}`;
             const authorPart = adminMode ? ` • Автор: ${authorHtml}` : '';
+
 
             const eyeSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
             const viewsPart = adminMode ? ` • <button type="button" class="blog-views-link" title="Показать историю просмотров">${eyeSvg}<span>${Number(post.views) || 0}</span></button>` : '';
@@ -23677,10 +23974,11 @@
               }, 240);
 
             });
-
             ul.appendChild(li);
+            bindAuthorEmojiPopover(li);
           });
                     const shownCount = Math.min(count, blogVisibleLimit);
+
           const remainingCount = Math.max(0, count - shownCount);
           const canCollapse = shownCount > BLOG_PAGE_STEP;
           if (remainingCount > 0) {
