@@ -13033,9 +13033,13 @@
         clearInterval(panelRefreshTimer);
         panelRefreshTimer = null;
       }
-      if (panelSyncTicker) {
+            if (panelSyncTicker) {
         clearInterval(panelSyncTicker);
         panelSyncTicker = null;
+      }
+      if (window.__lastPingAgoTicker) {
+        clearInterval(window.__lastPingAgoTicker);
+        window.__lastPingAgoTicker = null;
       }
             if (panelNetCleanup) {
         panelNetCleanup();
@@ -17084,8 +17088,11 @@
           </div>
 
           <div class="online-box" id="onlineBox">
-            <div class="online-box-head">
-              <span id="onlineBoxTitle">Онлайн сейчас (0)</span>
+                      <div class="online-box-head">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span id="onlineBoxTitle">Онлайн сейчас (0)</span>
+                <span id="lastPingAgoBadge" style="font-size:11px; font-weight:400; color:var(--muted);"></span>
+              </div>
               <div style="display:flex; align-items:center; gap:6px;">
                 <button type="button" id="manualPingNowBtn" class="panel-online-btn" style="border-color:#28a745; color:#28a745;" title="Запросить мгновенный пинг со всех открытых вкладок и обновить онлайн">Пинг</button>
                 <button type="button" id="cleanOldPresenceBtn" class="panel-online-btn" title="Удалить вчерашние и более старые записи посетителей">Очистить старые</button>
@@ -17219,11 +17226,28 @@
           </div>
           <div id="activityContainer" style="background:var(--bg); border:1px solid var(--border-light); border-radius:10px; padding:12px 14px;"></div>
         </div>
-
         <div class="panel-section">
           <h4 class="panel-section-title">Функции и защита от спама</h4>
 
-                    <div class="panel-dual-row is-first-row">
+          <div class="panel-dual-row is-first-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1;">
+              <div>
+                <div class="panel-toggle-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span>Интервал пинга онлайна (сек.)</span>
+                  <button type="button" id="settingPingNowBtn" class="panel-online-btn" style="padding:2px 9px; font-size:11.5px; border-color:#28a745; color:#28a745;" title="Запросить мгновенный пинг со всех открытых вкладок">Ping</button>
+                  <span id="settingPingAgoBadge" style="font-size:11.5px; font-weight:400; color:var(--muted);"></span>
+                </div>
+                <div class="panel-toggle-desc">Как часто вкладки отправляют статус онлайна в базу (15–3600 сек., стандарт: 45 сек.)</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <input type="number" id="presencePingSecInput" min="15" max="3600" value="45" style="width:68px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
+                <button type="button" id="savePresencePingSecBtn" class="panel-online-btn">ОК</button>
+                <button type="button" id="resetPresencePingSecBtn" class="panel-online-btn" title="Вернуть 45 сек.">Сброс</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-dual-row">
             <div class="panel-dual-cell">
               <div>
                 <div class="panel-toggle-title">Режим разработки</div>
@@ -17445,26 +17469,13 @@
                 <div class="panel-toggle-title">Таймер блокировки входа (мин.)</div>
                 <div class="panel-toggle-desc">Время ожидания после 3 неверных паролей</div>
               </div>
-              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                 <input type="number" id="loginLockMinsInput" min="1" max="1440" value="5" style="width:62px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
                 <button type="button" id="saveLoginLockMinsBtn" class="panel-online-btn">ОК</button>
               </div>
             </div>
           </div>
 
-          <div class="panel-dual-row">
-            <div class="panel-dual-cell" style="grid-column: 1 / -1;">
-              <div>
-                <div class="panel-toggle-title">Интервал пинга онлайна (сек.)</div>
-                <div class="panel-toggle-desc">Как часто вкладки отправляют статус онлайна в базу (15–3600 сек., стандарт: 45 сек.)</div>
-              </div>
-              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                <input type="number" id="presencePingSecInput" min="15" max="3600" value="45" style="width:68px; padding:5px 7px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; font-weight:700; text-align:center; outline:none;">
-                <button type="button" id="savePresencePingSecBtn" class="panel-online-btn">ОК</button>
-                <button type="button" id="resetPresencePingSecBtn" class="panel-online-btn" title="Вернуть 45 сек.">Сброс</button>
-              </div>
-            </div>
-          </div>
                     <div class="panel-dual-row">
             <div class="panel-dual-cell" style="grid-column: 1 / -1; flex-direction:column; align-items:stretch; gap:10px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
@@ -17785,13 +17796,15 @@
         calibrateQuotaBox.style.display = 'none';
         showToast('Счётчики квоты синхронизированы');
       });
-      const onlineBox = wrap.querySelector('#onlineBox');
+            const onlineBox = wrap.querySelector('#onlineBox');
       const manualPingNowBtn = wrap.querySelector('#manualPingNowBtn');
+      const settingPingNowBtn = wrap.querySelector('#settingPingNowBtn');
       const cleanOldPresenceBtn = wrap.querySelector('#cleanOldPresenceBtn');
 
-      manualPingNowBtn?.addEventListener('click', async () => {
+      const triggerGlobalManualPing = async () => {
         if (!db) return;
-        manualPingNowBtn.disabled = true;
+        if (manualPingNowBtn) manualPingNowBtn.disabled = true;
+        if (settingPingNowBtn) settingPingNowBtn.disabled = true;
         try {
           if (typeof window.triggerPresenceUpdate === 'function') window.triggerPresenceUpdate();
           await db.collection('settings').doc('global').set({ forcePingAt: Date.now() }, { merge: true });
@@ -17800,9 +17813,15 @@
         } catch (err) {
           showToast('Ошибка пинга: ' + err.message, true);
         } finally {
-          setTimeout(() => { manualPingNowBtn.disabled = false; }, 1200);
+          setTimeout(() => {
+            if (manualPingNowBtn) manualPingNowBtn.disabled = false;
+            if (settingPingNowBtn) settingPingNowBtn.disabled = false;
+          }, 1200);
         }
-      });
+      };
+
+      manualPingNowBtn?.addEventListener('click', triggerGlobalManualPing);
+      settingPingNowBtn?.addEventListener('click', triggerGlobalManualPing);
 
       const toggleTodayVisitorsBtn = wrap.querySelector('#toggleTodayVisitorsBtn');
       const todayVisitorsBox = wrap.querySelector('#todayVisitorsBox');
@@ -20537,11 +20556,31 @@
             todayVisitorsBody.appendChild(tr);
           });
         }
-
         onlineBoxTitle.textContent = `Онлайн сейчас (${onlineCount})`;
+        const latestPingTs = onlineUsersList.reduce((mx, item) => Math.max(mx, Number(item?.lastSeen || 0)), 0);
+        window.__latestOnlinePingTs = latestPingTs;
+        const updateLastPingAgoBadge = () => {
+          const badge = wrap.querySelector('#lastPingAgoBadge');
+          const settingBadge = wrap.querySelector('#settingPingAgoBadge');
+          const ts = Number(window.__latestOnlinePingTs || 0);
+          if (!ts) return;
+          const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+          const label = diffSec < 60
+            ? `пинг: ${diffSec} сек. назад`
+            : `пинг: ${Math.floor(diffSec / 60)}:${String(diffSec % 60).padStart(2, '0')} мин. назад`;
+          if (badge) badge.textContent = label;
+          if (settingBadge) settingBadge.textContent = label;
+        };
+        updateLastPingAgoBadge();
+        if (!window.__lastPingAgoTicker) {
+          window.__lastPingAgoTicker = setInterval(() => {
+            if (pathSlug === 'panel') updateLastPingAgoBadge();
+          }, 1000);
+        }
         const shouldCollapse = liveState.userCollapsedOverride !== null
           ? liveState.userCollapsedOverride
           : onlineCount > 10;
+
         onlineBox.classList.toggle('is-collapsed', shouldCollapse);
         toggleOnlineBoxBtn.textContent = shouldCollapse ? 'Развернуть ▾' : 'Свернуть ▴';
 
