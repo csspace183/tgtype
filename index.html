@@ -5605,10 +5605,8 @@
     const SWITCH_SESSION_KEY = 'tgtype_sw_sess_v2';
     const SWITCH_LINKED_KEY = 'tgtype_quick_switch_linked';
     localStorage.removeItem('tgtype_quick_switch_creds_v1');
-       let switchFeatureEnabled = localStorage.getItem('tgtype_switch_btn_enabled') !== '0';
+            let switchFeatureEnabled = localStorage.getItem('tgtype_switch_btn_enabled') !== '0';
     let clickableAuthorsEnabled = localStorage.getItem('tgtype_clickable_authors') !== '0';
-    let allowDeleteProfileEnabled = localStorage.getItem('tgtype_allow_del_profile') !== '0';
-
     let globalPremiumUsers = {};
     try { globalPremiumUsers = JSON.parse(localStorage.getItem('tgtype_prem_users_map') || '{}') || {}; } catch (e) {}
     function getUserPremiumUntil(rawLogin, fallbackUntil = 0) {
@@ -11623,15 +11621,8 @@
                     switchFeatureEnabled = cfg.switchAccountEnabled !== false;
           localStorage.setItem('tgtype_switch_btn_enabled', switchFeatureEnabled ? '1' : '0');
           updateSwitchAccButtonVisibility();
-                             clickableAuthorsEnabled = cfg.clickableAuthorsEnabled !== false;
+                   clickableAuthorsEnabled = cfg.clickableAuthorsEnabled !== false;
           localStorage.setItem('tgtype_clickable_authors', clickableAuthorsEnabled ? '1' : '0');
-          allowDeleteProfileEnabled = cfg.allowDeleteProfile !== false;
-          localStorage.setItem('tgtype_allow_del_profile', allowDeleteProfileEnabled ? '1' : '0');
-          const liveDelAccBtn = document.getElementById('settingsDeleteAccountBtn');
-          if (liveDelAccBtn && liveDelAccBtn.parentElement) {
-            liveDelAccBtn.parentElement.style.display = allowDeleteProfileEnabled ? 'flex' : 'none';
-          }
-
                     const prevPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
           const incomingAdminEm = extractSingleEmoji(cfg.adminEmoji || '');
           if (incomingAdminEm || !snap.metadata?.fromCache) {
@@ -14215,7 +14206,7 @@
           </div>
           <div id="userBackupStatusMsg" style="display:none; font-size:12px; color:var(--muted); margin-top:8px;"></div>
         </div>
-                <div style="display:${allowDeleteProfileEnabled ? 'flex' : 'none'}; justify-content:flex-start; padding-top:4px;">
+        <div style="display:flex; justify-content:flex-start; padding-top:4px;">
           <button type="button" id="settingsDeleteAccountBtn" style="background:none; border:none; padding:4px 0; font-size:13px; font-weight:600; color:#d9534f; cursor:pointer; transition:opacity 0.15s ease;">Удалить профиль и все публикации</button>
         </div>
 
@@ -14837,11 +14828,11 @@
           }
         });
       }
-            // 6. Удаление собственного профиля и всех публикаций
+      // 6. Удаление собственного профиля и всех публикаций
       const delAccBtn = wrap.querySelector('#settingsDeleteAccountBtn');
       if (delAccBtn) {
         delAccBtn.addEventListener('click', async () => {
-          if (!db || !auth || !currentUser || !allowDeleteProfileEnabled) return;
+          if (!db || !auth || !currentUser) return;
 
           if (isAdmin(currentUser)) {
             showToast('Главного администратора удалить невозможно', true);
@@ -17063,24 +17054,14 @@
               </label>
             </div>
           </div>
-                    <div class="panel-dual-row">
-            <div class="panel-dual-cell">
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1;">
               <div>
                 <div class="panel-toggle-title">Кликабельные логины авторов в статьях</div>
                 <div class="panel-toggle-desc">Открывает профиль автора и кнопку личных сообщений (у lordman работает всегда)</div>
               </div>
               <label class="tg-switch">
                 <input type="checkbox" id="toggleClickableAuthors" checked>
-                <span class="tg-switch-slider"></span>
-              </label>
-            </div>
-            <div class="panel-dual-cell">
-              <div>
-                <div class="panel-toggle-title">Разрешить удаление профиля</div>
-                <div class="panel-toggle-desc">Показывает кнопку удаления аккаунта и публикаций в /settings</div>
-              </div>
-              <label class="tg-switch">
-                <input type="checkbox" id="toggleAllowDeleteProfile" checked>
                 <span class="tg-switch-slider"></span>
               </label>
             </div>
@@ -19315,9 +19296,8 @@
       const disableRegToggle = wrap.querySelector('#toggleDisableReg');
       const disablePubToggle = wrap.querySelector('#toggleDisablePublish');
             const showBuildAllToggle = wrap.querySelector('#toggleShowBuildAll');
-            const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
+      const switchAccToggle = wrap.querySelector('#toggleSwitchAccount');
       const clickableAuthorsToggle = wrap.querySelector('#toggleClickableAuthors');
-      const allowDelProfileToggle = wrap.querySelector('#toggleAllowDeleteProfile');
 
       const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
       const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
@@ -20474,8 +20454,6 @@
                 if (!showBuildAllToggle.disabled) showBuildAllToggle.checked = Boolean(liveState.cfg.showBuildForAll);
                                 if (!switchAccToggle.disabled) switchAccToggle.checked = liveState.cfg.switchAccountEnabled !== false;
                 if (clickableAuthorsToggle && !clickableAuthorsToggle.disabled) clickableAuthorsToggle.checked = liveState.cfg.clickableAuthorsEnabled !== false;
-                if (allowDelProfileToggle && !allowDelProfileToggle.disabled) allowDelProfileToggle.checked = liveState.cfg.allowDeleteProfile !== false;
-
 
                 if (toggleDevMode && !toggleDevMode.disabled) toggleDevMode.checked = Boolean(liveState.cfg.devMode);
 
@@ -21489,6 +21467,7 @@
           switchAccToggle.disabled = false;
         }
       });
+
       if (clickableAuthorsToggle) {
         clickableAuthorsToggle.addEventListener('change', async () => {
           const val = clickableAuthorsToggle.checked;
@@ -21508,29 +21487,6 @@
             alert('Ошибка сохранения: ' + err.message);
           } finally {
             clickableAuthorsToggle.disabled = false;
-          }
-        });
-      }
-
-      if (allowDelProfileToggle) {
-        allowDelProfileToggle.addEventListener('change', async () => {
-          const val = allowDelProfileToggle.checked;
-          allowDelProfileToggle.disabled = true;
-          try {
-            await db.collection('settings').doc('global').set({
-              allowDeleteProfile: val
-            }, { merge: true });
-            allowDeleteProfileEnabled = val;
-            localStorage.setItem('tgtype_allow_del_profile', val ? '1' : '0');
-            const adminActor = getLoginName(currentUser);
-            const msg = val ? 'Разрешено самостоятельное удаление профиля' : 'Отключено самостоятельное удаление профиля';
-            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
-            showToast(val ? 'Удаление профиля разрешено' : 'Удаление профиля отключено');
-          } catch (err) {
-            allowDelProfileToggle.checked = !val;
-            alert('Ошибка сохранения: ' + err.message);
-          } finally {
-            allowDelProfileToggle.disabled = false;
           }
         });
       }
