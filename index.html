@@ -7249,14 +7249,26 @@
             <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${isSel ? ' ✓' : ''}</span>
             ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
           `;
-          row.addEventListener('click', e => {
+                   row.addEventListener('click', async e => {
             if (e.target.closest('.imp-del-btn')) return;
             setSelectedImpersonateAuthor(loginText);
             pickMenu.classList.remove('open');
-            const em = extractSingleEmoji(getUserNickEmoji(loginText.toLowerCase()) || localStorage.getItem('tgtype_nick_emoji_login_' + loginText.toLowerCase()) || '');
+            const lowName = loginText.toLowerCase();
+            let em = extractSingleEmoji(getUserNickEmoji(lowName) || localStorage.getItem('tgtype_nick_emoji_login_' + lowName) || '');
             metaInfoEl.textContent = loginText + em;
             captureInitialSnapshot();
             showToast(`Автор публикации: ${loginText}`);
+            if (!em && lowName !== ADMIN_LOGIN && db) {
+              const uSnap = await db.collection('users').where('login', '==', lowName).limit(1).get().catch(() => null);
+              if (uSnap && !uSnap.empty) {
+                const dbEm = extractSingleEmoji(uSnap.docs[0].data()?.nickEmoji || '');
+                if (dbEm && getSelectedImpersonateAuthor().toLowerCase() === lowName) {
+                  localStorage.setItem('tgtype_nick_emoji_login_' + lowName, dbEm);
+                  metaInfoEl.textContent = loginText + dbEm;
+                  captureInitialSnapshot();
+                }
+              }
+            }
           });
           row.querySelector('.imp-del-btn')?.addEventListener('click', e => {
             e.stopPropagation();
@@ -7352,11 +7364,23 @@
         const em = (prefLow === login && canHaveEm)
           ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || localStorage.getItem('tgtype_nick_emoji_login_' + login) || '')
           : extractSingleEmoji(getUserNickEmoji(prefLow) || localStorage.getItem('tgtype_nick_emoji_login_' + prefLow) || '');
-        const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
+                const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
         if (!isAdmin(currentUser) || !curClean || curClean === login || curClean === preferredAuthor || curClean === initialSnapshot.meta.replace(/[^\x20-\x7E]/g, '').trim()) {
           metaInfoEl.textContent = preferredAuthor + em;
+          if (!em && isAdmin(currentUser) && prefLow !== ADMIN_LOGIN && db) {
+            db.collection('users').where('login', '==', prefLow).limit(1).get().then(snap => {
+              if (!snap || snap.empty || isViewMode || currentSlug || pathSlug) return;
+              const dbEm = extractSingleEmoji(snap.docs[0].data()?.nickEmoji || '');
+              if (dbEm && getSelectedImpersonateAuthor().toLowerCase() === prefLow) {
+                localStorage.setItem('tgtype_nick_emoji_login_' + prefLow, dbEm);
+                metaInfoEl.textContent = preferredAuthor + dbEm;
+                captureInitialSnapshot();
+              }
+            }).catch(() => {});
+          }
         }
       } else {
+
         metaInfoEl.textContent = '';
         metaInfoEl.style.display = 'none';
       }
