@@ -3347,8 +3347,70 @@
       border-color: rgba(217, 83, 79, 0.45);
       color: #ff8787;
     }
-    .quota-exceeded-banner.is-visible {
+       .quota-exceeded-banner.is-visible {
       display: flex;
+    }
+
+    .tg-media-fallback-card {
+      margin: 18px 0;
+      padding: 15px 17px;
+      border-radius: 12px;
+      border: 1px solid rgba(245, 176, 20, 0.42);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-sizing: border-box;
+    }
+    .tg-media-fallback-card.is-failed {
+      border-color: rgba(217, 83, 79, 0.45);
+    }
+    .tg-media-fb-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .tg-media-fb-hint {
+      color: #e09c00;
+      font-weight: 500;
+    }
+    html.dark .tg-media-fb-hint {
+      color: #f5b014;
+    }
+    .tg-media-fb-sub {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .tg-media-fb-spin {
+      width: 14px;
+      height: 14px;
+      border: 2px solid var(--border);
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: tgSpin 0.75s linear infinite;
+      flex-shrink: 0;
+    }
+    .tg-media-fb-track {
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-light);
+      overflow: hidden;
+      position: relative;
+    }
+    .tg-media-fb-fill {
+      height: 100%;
+      width: 18%;
+      border-radius: 999px;
+      background: #3b82f6;
+      transition: width 0.35s ease;
     }
 
     .footer-bar {
@@ -11010,13 +11072,138 @@
         }
       });
     }
-
     const audioObserver = new MutationObserver(() => {
       const hasUninitAudio = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio')).some(c => c.querySelector('audio') && !c.querySelector('.tg-ap-controls'));
       const hasUninitVideo = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-video')).some(c => c.querySelector('video') && !c.querySelector('.tg-vp-controls'));
       if (hasUninitAudio || hasUninitVideo) initCustomAudioPlayers();
     });
     audioObserver.observe(storyEl, { childList: true, subtree: true });
+
+    // Автовосстановление недоступных в регионе медиа (ImgBB / Cloudinary) с индикатором прогресса
+    const EXTERNAL_MEDIA_HOST_RE = /^https?:\/\/(?:[^/]*ibb\.co|res\.cloudinary\.com)\//i;
+    function buildMediaMirrorUrls(origUrl) {
+      const clean = String(origUrl || '').trim();
+      const noProto = clean.replace(/^https?:\/\//i, '');
+      const encFull = encodeURIComponent(clean);
+      return [
+        `https://wsrv.nl{encodeURIComponent(noProto)}`,
+        `https://allorigins.win{encFull}`,
+        `https://corsproxy.io{encFull}`
+      ];
+    }
+
+    function handleBlockedRegionalMedia(mediaEl) {
+      if (!mediaEl || mediaEl.dataset.tgFallbackActive === '1' || mediaEl.dataset.tgFallbackDone === '1') return;
+      if (!isViewMode && !isSmsRoute) return;
+      const origSrc = (mediaEl.currentSrc || mediaEl.getAttribute('src') || '').trim();
+      if (!EXTERNAL_MEDIA_HOST_RE.test(origSrc)) return;
+
+      mediaEl.dataset.tgFallbackActive = '1';
+      const tag = mediaEl.tagName.toUpperCase();
+      const isImg = tag === 'IMG';
+      const isAudio = tag === 'AUDIO';
+      const hostNode = isImg
+        ? (mediaEl.closest('.tg-img-block') || mediaEl)
+        : (mediaEl.closest('.tg-cloud-media') || mediaEl);
+
+      if (!hostNode || !hostNode.parentNode) return;
+
+      const card = document.createElement('div');
+      card.className = 'tg-media-fallback-card';
+      card.innerHTML = `
+        <div class="tg-media-fb-top">
+          <span>⚠️</span>
+          <div>
+            <div>Основной сервер медиа недоступен в вашем регионе <span class="tg-media-fb-hint">(смените регион VPN для мгновенной загрузки)</span></div>
+          </div>
+        </div>
+        <div class="tg-media-fb-sub">
+          <span class="tg-media-fb-spin"></span>
+          <span class="tg-media-fb-status">Подождите, загружаем медиа из резервного хранилища...</span>
+        </div>
+        <div class="tg-media-fb-track"><div class="tg-media-fb-fill"></div></div>
+      `;
+
+      const statusTextEl = card.querySelector('.tg-media-fb-status');
+      const fillEl = card.querySelector('.tg-media-fb-fill');
+      const spinEl = card.querySelector('.tg-media-fb-spin');
+
+      hostNode.style.display = 'none';
+      hostNode.before(card);
+
+      let pct = 14;
+      let dotsCount = 0;
+      const animTimer = setInterval(() => {
+        if (!card.isConnected) {
+          clearInterval(animTimer);
+          return;
+        }
+        pct = Math.min(92, pct + (pct < 55 ? 7 : 2));
+        fillEl.style.width = pct + '%';
+        dotsCount = (dotsCount + 1) % 4;
+        const dots = '.'.repeat(dotsCount || 1);
+        statusTextEl.textContent = `Подождите, загружаем медиа из резервного хранилища${dots} (${pct}%)`;
+      }, 480);
+
+      const mirrors = isImg ? buildMediaMirrorUrls(origSrc) : buildMediaMirrorUrls(origSrc).slice(1);
+
+      (async () => {
+        let recoveredBlobUrl = '';
+        for (const mirrorUrl of mirrors) {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 9000);
+          try {
+            const res = await fetch(mirrorUrl, { signal: ctrl.signal });
+            clearTimeout(tid);
+            if (!res.ok) continue;
+            const blob = await res.blob();
+            if (!blob || blob.size < 128) continue;
+            if ((blob.type || '').includes('text/html')) continue;
+            recoveredBlobUrl = URL.createObjectURL(blob);
+            break;
+          } catch (e) {
+            clearTimeout(tid);
+          }
+        }
+
+        clearInterval(animTimer);
+
+        if (recoveredBlobUrl) {
+          fillEl.style.width = '100%';
+          fillEl.style.background = '#28a745';
+          statusTextEl.textContent = 'Медиа загружено из резервного хранилища (100%)';
+          mediaEl.dataset.tgFallbackDone = '1';
+          delete mediaEl.dataset.tgFallbackActive;
+          mediaEl.src = recoveredBlobUrl;
+          if (!isImg && typeof mediaEl.load === 'function') {
+            mediaEl.load();
+          }
+          setTimeout(() => {
+            card.remove();
+            hostNode.style.display = '';
+            if (isAudio || tag === 'VIDEO') {
+              initCustomAudioPlayers(hostNode.parentElement || storyEl);
+            }
+          }, 320);
+        } else {
+          card.classList.add('is-failed');
+          if (spinEl) spinEl.style.display = 'none';
+          fillEl.style.width = '100%';
+          fillEl.style.background = '#d9534f';
+          statusTextEl.style.color = '#d9534f';
+          statusTextEl.textContent = 'Резервный сервер не ответил — смените регион VPN и обновите страницу.';
+        }
+      })();
+    }
+
+    document.addEventListener('error', e => {
+      const target = e.target;
+      if (!target || target.nodeType !== 1) return;
+      const tag = target.tagName.toUpperCase();
+      if (tag === 'IMG' || tag === 'AUDIO' || tag === 'VIDEO') {
+        handleBlockedRegionalMedia(target);
+      }
+    }, true);
 
     const CLOUD_AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i;
 
