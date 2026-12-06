@@ -11767,10 +11767,11 @@
           pendingAuthorMetaSync = null;
           renderArticleAuthorMeta(pMeta.rawLogin, pMeta.tailText, pMeta.ownerUid);
         }
-
-                // Подписка на глобальные настройки сайта (снежинка, техработы, версия и др.)
+        // Подписка на глобальные настройки сайта (снежинка, техработы, версия и др.)
         db.collection('settings').doc('global').onSnapshot(doc => {
+          if (doc.exists) recordFirestoreOps(1, 0);
           const cfg = doc.exists ? doc.data() : {};
+
           const showBuildAll = Boolean(cfg.showBuildForAll);
           localStorage.setItem('tgtype_show_build_all', showBuildAll ? '1' : '0');
           document.body.classList.toggle('show-ver-for-all', showBuildAll);
@@ -12414,10 +12415,10 @@
             document.addEventListener('visibilitychange', () => {
               if (!document.hidden) stopTabSmsFlash();
             });
-
             unreadSmsUnsub = db.collection('messages')
               .where('toUid', '==', u.uid)
               .onSnapshot(snap => {
+                recordFirestoreOps(snap.docChanges ? (snap.docChanges().length || 1) : (snap.size || 1), 0);
                 let unreadCount = 0;
                 const currentIds = new Set();
                 let arrivedNewUnread = 0;
@@ -21936,9 +21937,11 @@
           });
           renderLivePanel();
         }, () => { loadedFlags.users = true; renderLivePanel(); }),
-                db.collection('user_private').onSnapshot(snap => {
+                                db.collection('user_private').onSnapshot(snap => {
+          trackSnapReads(snap);
           const map = {};
           snap.docs.forEach(d => {
+
             const pData = d.data() || {};
             map[d.id] = pData;
             const regFromPriv = Number(pData.regCreatedAt || 0);
@@ -21952,9 +21955,10 @@
           liveState.userPrivateMap = map;
           renderLivePanel();
         }, () => {}),
-
                 db.collection('articles_meta').onSnapshot(snap => {
+          trackSnapReads(snap);
           if (snap.empty) {
+
             db.collection('articles').get().then(fullSnap => {
               const enc = new TextEncoder();
               const migrated = [];
@@ -21987,22 +21991,25 @@
           loadedFlags.articles = true;
           renderLivePanel();
         }, () => { loadedFlags.articles = true; renderLivePanel(); }),
-
         db.collection('banned_users').onSnapshot(snap => {
+          trackSnapReads(snap);
           liveState.bannedUsers = snap.docs.map(d => ({ type: 'user', docId: d.id, ...d.data() }));
           loadedFlags.bannedUsers = true;
           renderLivePanel();
         }, () => { loadedFlags.bannedUsers = true; renderLivePanel(); }),
         db.collection('banned_ips').onSnapshot(snap => {
+          trackSnapReads(snap);
           liveState.bannedIps = snap.docs.map(d => ({ type: 'ip', docId: d.id, ...d.data() }));
           loadedFlags.bannedIps = true;
           renderLivePanel();
         }, () => { loadedFlags.bannedIps = true; renderLivePanel(); }),
                 db.collection('banned_uas').onSnapshot(snap => {
+          trackSnapReads(snap);
           liveState.bannedUas = snap.docs.map(d => ({ type: 'ua', docId: d.id, ...d.data() }));
           loadedFlags.bannedUas = true;
           renderLivePanel();
         }, () => { loadedFlags.bannedUas = true; renderLivePanel(); }),
+
                                                      db.collection('logs').orderBy('at', 'desc').limit(500).onSnapshot(snap => {
           trackSnapReads(snap);
           liveState.logs = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
