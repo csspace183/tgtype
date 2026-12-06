@@ -5958,17 +5958,23 @@
 
     let globalPremiumUsers = {};
     try { globalPremiumUsers = JSON.parse(localStorage.getItem('tgtype_prem_users_map') || '{}') || {}; } catch (e) {}
-    function getUserPremiumUntil(rawLogin, fallbackUntil = 0) {
+        function getUserPremiumUntil(rawLogin, fallbackUntil = 0) {
       const low = String(rawLogin || '').trim().toLowerCase();
       if (!low || low === ADMIN_LOGIN) return 0;
+      if (low === 'andrey' && typeof auth !== 'undefined' && auth && isRealLordman(auth.currentUser)) {
+        return getActivePreviewRole(auth.currentUser) === 'premium' ? (Date.now() + 30 * 86400000) : 0;
+      }
       const entry = globalPremiumUsers[low];
       return Number(typeof entry === 'object' ? (entry?.until || 0) : (entry || 0));
     }
-            function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
+               function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
       const low = String(rawLogin || '').trim().toLowerCase();
-      if (low === 'max') return true;
+      if (low === 'andrey' && typeof auth !== 'undefined' && auth && isRealLordman(auth.currentUser)) {
+        return getActivePreviewRole(auth.currentUser) === 'premium';
+      }
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
+
         let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
     function buildAuthorEmojiBadgeHtml(emStr, targetLogin = '', targetUid = '') {
       if (!emStr) return '';
@@ -7404,16 +7410,16 @@
       if (isRealLordman(user) && getActivePreviewRole(user) === 'guest') return null;
       return user;
     }
-        function getLoginName(user) {
+         function getLoginName(user) {
       if (!user) return '';
       if (isRealLordman(user)) {
         const mode = getActivePreviewRole(user);
         if (mode === 'guest') return '';
-        if (mode === 'premium') return 'max';
-        if (mode === 'user') return 'alex';
+        if (mode === 'premium' || mode === 'user') return 'andrey';
       }
       return getRawAuthLogin(user);
     }
+
     function isAdmin(user) {
       return Boolean(user && isRealLordman(user) && getActivePreviewRole(user) === 'admin');
     }
