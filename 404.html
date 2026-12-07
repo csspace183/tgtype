@@ -14239,17 +14239,19 @@
           modalMsg.textContent = 'Введите логин и пароль.';
           return;
         }
-                submitAuthBtn.disabled = true;
+                       submitAuthBtn.disabled = true;
+        submitAuthBtn.textContent = 'Вход...';
         try {
-          const ip = await getClientIp();
+          const ip = cachedClientIp || await withFastTimeout(getClientIp(), 1200, 'не определён');
           let targetAuthEmail = `${login}@tgtype.local`;
           if (db && login !== ADMIN_LOGIN) {
-            const activeUserSnap = await db.collection('users').where('login', '==', login).limit(1).get();
-            if (!activeUserSnap.empty) {
+            const activeUserSnap = await withFastTimeout(db.collection('users').where('login', '==', login).limit(1).get(), 2500, null);
+            if (activeUserSnap && !activeUserSnap.empty) {
               const uData = activeUserSnap.docs[0].data() || {};
               if (uData.authEmail) targetAuthEmail = uData.authEmail;
             }
-          }          const cred = await Promise.race([
+          }
+          const cred = await Promise.race([
             auth.signInWithEmailAndPassword(targetAuthEmail, pass),
             new Promise((_, rej) => setTimeout(() => rej(new Error('Сервер авторизации не отвечает (проверьте интернет или VPN)')), 8000))
           ]);
@@ -14257,32 +14259,31 @@
 
           if (login !== ADMIN_LOGIN) {
             if (uid && db) {
-              const uProfileSnap = await db.collection('users').doc(uid).get();
-              if (!uProfileSnap.exists) {
+              const uProfileSnap = await withFastTimeout(db.collection('users').doc(uid).get(), 2500, null);
+              if (uProfileSnap && !uProfileSnap.exists) {
                 await auth.signOut();
                 modalMsg.textContent = 'Этот аккаунт был удалён администратором.';
-                submitAuthBtn.disabled = false;
                 return;
               }
             }
 
-            const ban = await checkBanStatus(uid, ip);
+            const ban = await withFastTimeout(checkBanStatus(uid, ip), 2500, null);
             if (ban) {
               await auth.signOut();
               modalMsg.textContent = formatBanMessage(ban, 'Ваш аккаунт заблокирован. Обратитесь к администратору.');
-              submitAuthBtn.disabled = false;
               return;
             }
           }
-                   await finalizeUserLogin(cred?.user, login, ip);
-          authModal.style.display = 'none';
 
+          authModal.style.display = 'none';
           showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', 'Выйти', login);
+          finalizeUserLogin(cred?.user, login, ip).catch(() => {});
 
           if (publishAfterAuth) {
             publishAfterAuth = false;
             setTimeout(() => actionBtn.click(), 80);
           }
+
         } catch (err) {
           markAuthAttemptFailed(login);
           if (db && login && login !== ADMIN_LOGIN) {
