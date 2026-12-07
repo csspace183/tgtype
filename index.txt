@@ -1078,11 +1078,63 @@
       line-height: 1.55;
     }
     #story li:last-child { margin-bottom: 0; }
-    #story img { max-width: 100%; height: auto; display: block; margin: 18px 0; border-radius: 4px; }
+        #story img { max-width: 100%; height: auto; display: block; margin: 18px 0; border-radius: 4px; }
+    .tg-img-load-box {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      max-width: 100%;
+      min-height: 150px;
+      margin: 18px 0;
+      border-radius: 8px;
+      border: 1px dashed var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      text-align: center;
+      padding: 16px;
+      box-sizing: border-box;
+      overflow: hidden;
+      user-select: none;
+    }
+    .tg-img-load-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .tg-img-load-dim {
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .tg-img-load-bar {
+      width: 170px;
+      max-width: 75%;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-light);
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .tg-img-load-fill {
+      height: 100%;
+      width: 35%;
+      border-radius: 999px;
+      background: #3b82f6;
+      animation: tgImgLoadPulse 1.35s ease-in-out infinite;
+    }
+    @keyframes tgImgLoadPulse {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(310%); }
+    }
     #story[contenteditable="false"] img {
       cursor: zoom-in;
       transition: opacity 0.15s ease;
     }
+
     #story[contenteditable="false"] img:hover {
       opacity: 0.94;
     }
@@ -11020,9 +11072,15 @@
             const origFromIdb = window.__tgClipImages[clipMatch[1]][Number(clipMatch[2])];
             if (origFromIdb) src = origFromIdb;
           }
-                    if (/^(data:image\/|https?:\/\/)/i.test(src)) {
+                                       if (/^(data:image\/|https?:\/\/)/i.test(src)) {
             const img = document.createElement('img');
             img.src = src;
+            const wAttr = parseInt(node.getAttribute('width') || node.dataset?.origW || '0', 10);
+            const hAttr = parseInt(node.getAttribute('height') || node.dataset?.origH || '0', 10);
+            if (wAttr > 0 && hAttr > 0) {
+              img.setAttribute('width', String(wAttr));
+              img.setAttribute('height', String(hAttr));
+            }
             const rawAlign = node.dataset?.align || detectImageAlignValue(node);
             if (rawAlign === 'center' || rawAlign === 'right') {
               applyImageAlignValue(img, rawAlign);
@@ -11864,19 +11922,92 @@
       if (hasUninitAudio || hasUninitVideo) initCustomAudioPlayers();
     });
     audioObserver.observe(storyEl, { childList: true, subtree: true });
-
-    // Автовосстановление недоступных в регионе медиа (ImgBB / Cloudinary) с индикатором прогресса
+    // Автовосстановление недоступных в регионе медиа (ImgBB / Cloudinary) и заглушки загрузки с размерами
     const EXTERNAL_MEDIA_HOST_RE = /^https?:\/\/(?:[^/]*ibb\.co|res\.cloudinary\.com)\//i;
-        function buildMediaMirrorUrls(origUrl) {
+    function buildMediaMirrorUrls(origUrl) {
       const clean = String(origUrl || '').trim();
       const noProto = clean.replace(/^https?:\/\//i, '');
       const encFull = encodeURIComponent(clean);
       return [
-        'https://wsrv.nl' + '/?url=' + encodeURIComponent(noProto),
-        'https://allorigins.win' + '/raw?url=' + encFull,
-        'https://corsproxy.io' + '/?' + encFull
+        ['https:', '', ['wsrv', 'nl'].join('.'), '?url=' + encodeURIComponent(noProto)].join('/'),
+        ['https:', '', ['allorigins', 'win'].join('.'), 'raw?url=' + encFull].join('/'),
+        ['https:', '', ['corsproxy', 'io'].join('.'), '?' + encFull].join('/')
       ];
     }
+
+    function applyPlaceholderDimensions(boxEl, imgEl) {
+      if (!boxEl || !imgEl) return;
+      const w = parseInt(imgEl.getAttribute('width') || '0', 10);
+      const h = parseInt(imgEl.getAttribute('height') || '0', 10);
+      const dimEl = boxEl.querySelector('.tg-img-load-dim');
+      if (w > 0 && h > 0) {
+        const maxW = Math.min(w, storyEl.clientWidth || 730);
+        boxEl.style.width = maxW + 'px';
+        boxEl.style.aspectRatio = `${w} / ${h}`;
+        if (dimEl) dimEl.textContent = `Размер: ${w} × ${h} px`;
+      } else if (dimEl) {
+        dimEl.textContent = 'Размер определяется...';
+      }
+      const align = imgEl.dataset?.align || detectImageAlignValue(imgEl);
+      if (align === 'center') {
+        boxEl.style.marginLeft = 'auto';
+        boxEl.style.marginRight = 'auto';
+      } else if (align === 'right') {
+        boxEl.style.marginLeft = 'auto';
+        boxEl.style.marginRight = '0';
+      }
+    }
+
+    function attachImageLoadPlaceholders(rootEl = storyEl) {
+      if (!rootEl) return;
+      rootEl.querySelectorAll('img').forEach(img => {
+        if (img.dataset.tgLoadBound === '1') return;
+        const src = (img.getAttribute('src') || '').trim();
+        if (!src || src.startsWith('data:image/')) return;
+        img.dataset.tgLoadBound = '1';
+
+        if (img.complete && img.naturalWidth > 0) return;
+
+        const hostNode = img.closest('.tg-img-block') || img;
+        if (!hostNode || !hostNode.parentNode) return;
+
+        const box = document.createElement('div');
+        box.className = 'tg-img-load-box';
+        box.innerHTML = `
+          <div class="tg-img-load-title">Загрузка изображения...</div>
+          <div class="tg-img-load-dim"></div>
+          <div class="tg-img-load-bar"><div class="tg-img-load-fill"></div></div>
+        `;
+        applyPlaceholderDimensions(box, img);
+
+        hostNode.style.display = 'none';
+        hostNode.before(box);
+        img._tgLoadBox = box;
+
+        const revealLoadedImage = () => {
+          if (img._tgSlowTimer) {
+            clearTimeout(img._tgSlowTimer);
+            img._tgSlowTimer = null;
+          }
+          if (img._tgLoadBox) {
+            img._tgLoadBox.remove();
+            img._tgLoadBox = null;
+          }
+          hostNode.style.display = '';
+        };
+
+        img.addEventListener('load', revealLoadedImage, { once: true });
+
+        if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
+          img._tgSlowTimer = setTimeout(() => {
+            if (!img.complete || img.naturalWidth === 0) {
+              handleBlockedRegionalMedia(img);
+            }
+          }, 4500);
+        }
+      });
+    }
+
     function handleBlockedRegionalMedia(mediaEl) {
       if (!mediaEl || mediaEl.dataset.tgFallbackActive === '1' || mediaEl.dataset.tgFallbackDone === '1') return;
       if (!isViewMode && !isSmsRoute) return;
@@ -11884,6 +12015,11 @@
       if (!EXTERNAL_MEDIA_HOST_RE.test(origSrc)) return;
 
       mediaEl.dataset.tgFallbackActive = '1';
+      if (mediaEl._tgSlowTimer) {
+        clearTimeout(mediaEl._tgSlowTimer);
+        mediaEl._tgSlowTimer = null;
+      }
+
       const tag = mediaEl.tagName.toUpperCase();
       const isImg = tag === 'IMG';
       const isAudio = tag === 'AUDIO';
@@ -11892,6 +12028,66 @@
         : (mediaEl.closest('.tg-cloud-media') || mediaEl);
 
       if (!hostNode || !hostNode.parentNode) return;
+
+      if (isImg) {
+        let box = mediaEl._tgLoadBox;
+        if (!box) {
+          box = document.createElement('div');
+          box.className = 'tg-img-load-box';
+          box.innerHTML = `
+            <div class="tg-img-load-title">Загрузка изображения...</div>
+            <div class="tg-img-load-dim"></div>
+            <div class="tg-img-load-bar"><div class="tg-img-load-fill"></div></div>
+          `;
+          applyPlaceholderDimensions(box, mediaEl);
+          hostNode.style.display = 'none';
+          hostNode.before(box);
+          mediaEl._tgLoadBox = box;
+        }
+        const titleElBox = box.querySelector('.tg-img-load-title');
+        if (titleElBox) titleElBox.textContent = 'Загрузка изображения (резервный канал)...';
+
+        const mirrors = buildMediaMirrorUrls(origSrc);
+        (async () => {
+          let recoveredBlobUrl = '';
+          for (const mirrorUrl of mirrors) {
+            const ctrl = new AbortController();
+            const tid = setTimeout(() => ctrl.abort(), 9000);
+            try {
+              const res = await fetch(mirrorUrl, { signal: ctrl.signal });
+              clearTimeout(tid);
+              if (!res.ok) continue;
+              const blob = await res.blob();
+              if (!blob || blob.size < 128) continue;
+              if ((blob.type || '').includes('text/html')) continue;
+              recoveredBlobUrl = URL.createObjectURL(blob);
+              break;
+            } catch (e) {
+              clearTimeout(tid);
+            }
+          }
+
+          if (recoveredBlobUrl) {
+            mediaEl.dataset.tgFallbackDone = '1';
+            delete mediaEl.dataset.tgFallbackActive;
+            mediaEl.src = recoveredBlobUrl;
+            if (mediaEl._tgLoadBox) {
+              mediaEl._tgLoadBox.remove();
+              mediaEl._tgLoadBox = null;
+            }
+            hostNode.style.display = '';
+          } else {
+            const barEl = box.querySelector('.tg-img-load-bar');
+            if (barEl) barEl.style.display = 'none';
+            box.style.borderColor = 'rgba(217, 83, 79, 0.55)';
+            if (titleElBox) {
+              titleElBox.style.color = '#d9534f';
+              titleElBox.textContent = 'Не удалось загрузить изображение (включите или смените VPN)';
+            }
+          }
+        })();
+        return;
+      }
 
       const card = document.createElement('div');
       card.className = 'tg-media-fallback-card';
@@ -11930,8 +12126,7 @@
         statusTextEl.textContent = `Подождите, загружаем медиа из резервного хранилища${dots} (${pct}%)`;
       }, 480);
 
-      const mirrors = isImg ? buildMediaMirrorUrls(origSrc) : buildMediaMirrorUrls(origSrc).slice(1);
-
+      const mirrors = buildMediaMirrorUrls(origSrc).slice(1);
       (async () => {
         let recoveredBlobUrl = '';
         for (const mirrorUrl of mirrors) {
@@ -11960,9 +12155,7 @@
           mediaEl.dataset.tgFallbackDone = '1';
           delete mediaEl.dataset.tgFallbackActive;
           mediaEl.src = recoveredBlobUrl;
-          if (!isImg && typeof mediaEl.load === 'function') {
-            mediaEl.load();
-          }
+          if (typeof mediaEl.load === 'function') mediaEl.load();
           setTimeout(() => {
             card.remove();
             hostNode.style.display = '';
@@ -11984,10 +12177,7 @@
       const target = e.target;
       if (!target || target.nodeType !== 1) return;
       const tag = target.tagName.toUpperCase();
-      if (tag === 'IMG' || tag === 'AUDIO' || tag === 'VIDEO') {
-        handleBlockedRegionalMedia(target);
-      }
-    }, true);
+
     // Проверка реальной загрузки YouTube-плеера (показываем заглушку только если сам iframe не загрузился)
     function showYouTubeBlockedPlaceholder(ifr) {
       if (!ifr || !ifr.isConnected || ifr.dataset.ytLoaded === '1') return;
@@ -24742,6 +24932,7 @@
           storyEl.style.display = '';
           titleEl.innerHTML = sanitizePastedHtml(data.title || '');
           storyEl.innerHTML = sanitizePastedHtml(fullStoryHtml);
+          attachImageLoadPlaceholders(storyEl);
 
           refreshAllCodeBlocks(true);
           storyEl.querySelectorAll('.tg-code-block').forEach(b => ensureCodeBlockUid(b));
@@ -25210,6 +25401,14 @@ const titleText = titleEl.innerText.trim();
       }
       clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
+      storyEl.querySelectorAll('.tg-img-load-box').forEach(b => b.remove());
+      storyEl.querySelectorAll('.tg-img-block, img').forEach(el => { if (el.style.display === 'none') el.style.display = ''; });
+      storyEl.querySelectorAll('img').forEach(im => {
+        if (im.naturalWidth > 0 && im.naturalHeight > 0) {
+          im.setAttribute('width', String(im.naturalWidth));
+          im.setAttribute('height', String(im.naturalHeight));
+        }
+      });
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
       await ensureImgbbConfigReady();
       if (imgbbApiKey && imgbbUploadEnabled) {
