@@ -6191,65 +6191,81 @@
 
           const targetLogin = (wrap.dataset.targetLogin || '').trim().toLowerCase();
           const targetUid = (wrap.dataset.targetUid || '').trim();
-          const isAdminEditingPrem = Boolean(currentUser && isAdmin(currentUser) && targetLogin && (targetLogin === ADMIN_LOGIN || isLoginPremiumNow(targetLogin)));
-                      if (isAdminEditingPrem) {
-              pop.style.width = '238px';
-              const curEm = extractSingleEmoji(btn.textContent || '');
-              const PRESETS = getSiteNickEmojis();
-              pop.innerHTML = `
-                <div style="font-size:12px; font-weight:500; color:var(--text); line-height:1.35; padding-bottom:7px; margin-bottom:7px; border-bottom:1px solid var(--border-light);">
+          const viewerLoginLow = currentUser ? getLoginName(currentUser) : '';
+          const isAdminUser = Boolean(currentUser && isAdmin(currentUser));
+          const isSelfPremEditing = Boolean(currentUser && !isAdminUser && viewerLoginLow && viewerLoginLow === targetLogin && isLoginPremiumNow(targetLogin));
+          const isAdminEditingPrem = Boolean(isAdminUser && targetLogin && (targetLogin === ADMIN_LOGIN || isLoginPremiumNow(targetLogin)));
+
+          if (isAdminEditingPrem || isSelfPremEditing) {
+            pop.style.width = '238px';
+            const curEm = extractSingleEmoji(btn.textContent || '');
+            const PRESETS = getSiteNickEmojis();
+            const topBannerHtml = isAdminEditingPrem
+              ? `<div style="font-size:12px; font-weight:500; color:var(--text); line-height:1.35; padding-bottom:7px; margin-bottom:7px; border-bottom:1px solid var(--border-light);">
                   Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.
-                </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
-                  <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи: ${escapeHtml(targetLogin)}</span>
-                </div>
-                <div class="nick-emoji-grid adm-em-grid"></div>
-                <div class="nick-emoji-custom-row">
+                </div>`
+              : '';
+            const bottomControlsHtml = isAdminEditingPrem
+              ? `<div class="nick-emoji-custom-row">
                   <input type="text" class="adm-em-inp" value="${escapeHtml(curEm)}" placeholder="Свой..." maxlength="12" style="flex:1; min-width:0; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); font-size:14px; text-align:center; outline:none;">
                   <button type="button" class="panel-online-btn adm-em-save" style="padding:5px 10px;">ОК</button>
-                </div>
-              `;
-              const gridEl = pop.querySelector('.adm-em-grid');
-              const inpEl = pop.querySelector('.adm-em-inp');
-              const saveBtn = pop.querySelector('.adm-em-save');
-              const clearBtn = pop.querySelector('.adm-em-clear');
-              const applyEmojiForTarget = (rawVal) => {
-                const cleanEm = extractSingleEmoji(rawVal);
-                if (String(rawVal || '').trim() && !cleanEm) {
-                  showToast('Вставьте любой 1 смайлик (эмодзи)', true);
-                  inpEl?.focus();
-                  return;
+                </div>`
+              : `<div class="adm-em-custom-hint" style="display:none; margin-top:8px; padding-top:8px; border-top:1px solid var(--border-light); font-size:12px; font-weight:500; color:var(--text); line-height:1.4;">
+                  Для добавления своего эмодзи напишите <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=emoji" style="color:#58a6ff; font-weight:700; text-decoration:underline;">администратору</a>.
+                </div>`;
+
+            pop.innerHTML = `
+              ${topBannerHtml}
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
+                <span style="font-size:11.5px; font-weight:700; color:var(--muted);">${isAdminEditingPrem ? `Эмодзи: ${escapeHtml(targetLogin)}` : 'Эмодзи после ника'}</span>
+              </div>
+              <div class="nick-emoji-grid adm-em-grid"></div>
+              ${bottomControlsHtml}
+            `;
+            const gridEl = pop.querySelector('.adm-em-grid');
+            const inpEl = pop.querySelector('.adm-em-inp');
+            const saveBtn = pop.querySelector('.adm-em-save');
+
+            const applyEmojiForTarget = (rawVal) => {
+              const cleanEm = extractSingleEmoji(rawVal);
+              if (!isAdminEditingPrem && cleanEm && !PRESETS.includes(cleanEm)) {
+                showToast('Выберите эмодзи из списка сайта', true);
+                return;
+              }
+              if (String(rawVal || '').trim() && !cleanEm) {
+                showToast('Вставьте любой 1 смайлик (эмодзи)', true);
+                inpEl?.focus();
+                return;
+              }
+              const actorName = getLoginName(currentUser) || targetLogin;
+              const logMsg = isSelfPremEditing
+                ? (cleanEm ? `${targetLogin}: Установил эмодзи-статус после ника (${cleanEm})` : `${targetLogin}: Сбросил эмодзи-статус после ника`)
+                : (cleanEm ? `${actorName}: Установил эмодзи (${cleanEm}) пользователю ${targetLogin}` : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`);
+
+              scheduleUserNickEmojiEverywhere(targetLogin, targetUid || currentUser?.uid || '', cleanEm, logMsg);
+
+              document.querySelectorAll(`.author-emoji-info-wrap[data-target-login="${targetLogin}"]`).forEach(w => {
+                if (cleanEm) {
+                  const b = w.querySelector('.author-emoji-info-btn');
+                  if (b) b.textContent = cleanEm;
+                } else {
+                  w.remove();
                 }
-                const actorName = getLoginName(currentUser) || ADMIN_LOGIN;
-                const logMsg = cleanEm
-                  ? `${actorName}: Установил эмодзи (${cleanEm}) пользователю ${targetLogin}`
-                  : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`;
+              });
+              pop.classList.remove('open');
+              showToast(cleanEm ? `Эмодзи ${cleanEm} установлен` : 'Эмодзи убран');
+            };
 
-                scheduleUserNickEmojiEverywhere(targetLogin, targetUid, cleanEm, logMsg);
+            const admClearCell = document.createElement('button');
+            admClearCell.type = 'button';
+            admClearCell.className = 'nick-emoji-opt' + (!curEm ? ' is-selected' : '');
+            admClearCell.title = 'Без смайлика (убрать)';
+            admClearCell.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; color:var(--muted);';
+            admClearCell.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>';
+            admClearCell.addEventListener('click', () => applyEmojiForTarget(''));
+            gridEl.appendChild(admClearCell);
 
-                document.querySelectorAll(`.author-emoji-info-wrap[data-target-login="${targetLogin}"]`).forEach(w => {
-                  if (cleanEm) {
-                    const b = w.querySelector('.author-emoji-info-btn');
-                    if (b) b.textContent = cleanEm;
-                  } else {
-                    w.remove();
-                  }
-                });
-                pop.classList.remove('open');
-                showToast(cleanEm ? `Эмодзи ${cleanEm} установлен для ${targetLogin}` : `Эмодзи убран у ${targetLogin}`);
-              };
-
-              const admClearCell = document.createElement('button');
-              admClearCell.type = 'button';
-              admClearCell.className = 'nick-emoji-opt' + (!curEm ? ' is-selected' : '');
-              admClearCell.title = 'Без смайлика (убрать)';
-              admClearCell.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; color:var(--muted);';
-              admClearCell.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>';
-              admClearCell.addEventListener('click', () => applyEmojiForTarget(''));
-              gridEl.appendChild(admClearCell);
-
-              PRESETS.forEach(em => {
-
+            PRESETS.forEach(em => {
               const ob = document.createElement('button');
               ob.type = 'button';
               ob.className = 'nick-emoji-opt' + (curEm === em ? ' is-selected' : '');
@@ -6257,6 +6273,27 @@
               ob.addEventListener('click', () => applyEmojiForTarget(em));
               gridEl.appendChild(ob);
             });
+
+            if (!isAdminEditingPrem) {
+              const plusCell = document.createElement('button');
+              plusCell.type = 'button';
+              plusCell.className = 'nick-emoji-opt';
+              plusCell.title = 'Добавить свой эмодзи';
+              plusCell.style.cssText = 'font-weight:700; color:var(--muted); border:1px dashed var(--border);';
+              plusCell.textContent = '+';
+              const hintBox = pop.querySelector('.adm-em-custom-hint');
+              let hintTimer = null;
+              plusCell.addEventListener('click', ev => {
+                ev.stopPropagation();
+                if (!hintBox) return;
+                const willShow = hintBox.style.display === 'none';
+                hintBox.style.display = willShow ? 'block' : 'none';
+                if (hintTimer) clearTimeout(hintTimer);
+                if (willShow) hintTimer = setTimeout(() => { hintBox.style.display = 'none'; }, 3500);
+              });
+              gridEl.appendChild(plusCell);
+            }
+
             inpEl?.addEventListener('input', () => {
               if (inpEl.value.trim()) {
                 const first = extractSingleEmoji(inpEl.value);
@@ -6264,7 +6301,6 @@
               }
             });
             saveBtn?.addEventListener('click', () => applyEmojiForTarget(inpEl.value));
-            clearBtn?.addEventListener('click', () => applyEmojiForTarget(''));
             inpEl?.addEventListener('keydown', ev => {
               if (ev.key === 'Enter') {
                 ev.preventDefault();
@@ -6273,6 +6309,7 @@
             });
             pop.classList.add('open');
           } else {
+
             pop.classList.add('open');
             window.__tgAuthorEmojiAutoTimer = setTimeout(() => {
               pop.classList.remove('open');
@@ -17712,11 +17749,11 @@
           ? '<span style="font-size:11.5px; font-weight:600; color:#28a745; margin-left:8px;">в сети</span>'
           : (activePeerInfo.lastLoginAt ? `<span style="font-size:11.5px; font-weight:400; color:var(--muted); margin-left:8px;">был(а) ${formatRuDate(activePeerInfo.lastLoginAt)}</span>` : '');
         const peerLowForHeader = String(activePeerLogin || '').trim().toLowerCase();
-      const headerEmojiHtml = (activePeerInfo.emoji && window.buildAuthorEmojiBadgeHtml)
-        ? window.buildAuthorEmojiBadgeHtml(activePeerInfo.emoji, peerLowForHeader, activePeerUid)
-        : escapeHtml(activePeerInfo.emoji || '');
-      chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(peerLowForHeader)}" style="color:${headerColor}; text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>${headerEmojiHtml}${subStatusHtml}`;
-      if (window.bindAuthorEmojiPopover) window.bindAuthorEmojiPopover(chatHeaderEl);
+        const headerEmojiHtml = activePeerInfo.emoji
+          ? buildAuthorEmojiBadgeHtml(activePeerInfo.emoji, peerLowForHeader, activePeerUid)
+          : '';
+        chatHeaderEl.innerHTML = `Чат с <a href="/user/${encodeURIComponent(peerLowForHeader)}" style="color:${headerColor}; text-decoration:none;">${escapeHtml(activePeerLogin || 'Пользователем')}</a>${headerEmojiHtml}${subStatusHtml}`;
+        bindAuthorEmojiPopover(chatHeaderEl);
         composerWrapEl.style.display = 'block';
         attachBtnEl.style.display = '';
         emojiBtnEl.style.display = '';
