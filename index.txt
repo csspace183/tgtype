@@ -11916,12 +11916,14 @@
         }
       });
     }
-    const audioObserver = new MutationObserver(() => {
+       const audioObserver = new MutationObserver(() => {
+      if (typeof abortRemovedImgbbUploads === 'function') abortRemovedImgbbUploads();
       const hasUninitAudio = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio')).some(c => c.querySelector('audio') && !c.querySelector('.tg-ap-controls'));
       const hasUninitVideo = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-video')).some(c => c.querySelector('video') && !c.querySelector('.tg-vp-controls'));
       if (hasUninitAudio || hasUninitVideo) initCustomAudioPlayers();
     });
     audioObserver.observe(storyEl, { childList: true, subtree: true });
+
     // Автовосстановление недоступных в регионе медиа (ImgBB / Cloudinary) и заглушки загрузки с размерами
     const EXTERNAL_MEDIA_HOST_RE = /^https?:\/\/(?:[^/]*ibb\.co|res\.cloudinary\.com)\//i;
     function buildMediaMirrorUrls(origUrl) {
@@ -12536,10 +12538,11 @@
         }
       } catch (e) {}
     }
-    window.__lastImgbbFailReason = '';
-    async function uploadDataUrlToImgbb(dataUrl) {
+        window.__lastImgbbFailReason = '';
+    async function uploadDataUrlToImgbb(dataUrl, uploadState = null) {
       window.__lastImgbbFailReason = '';
       await ensureImgbbConfigReady();
+      if (uploadState?.aborted) return null;
       if (!imgbbUploadEnabled) { window.__lastImgbbFailReason = 'выкл. в панели'; return null; }
       const key = (imgbbApiKey || '').trim();
       if (!key) { window.__lastImgbbFailReason = 'нет ключа'; return null; }
@@ -12556,20 +12559,24 @@
       for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
       const imgBlob = new Blob([bytes], { type: mimeType });
       const imgHash = await computeBlobSha256(imgBlob);
+      if (uploadState?.aborted) return null;
       if (imgHash) {
         const cachedImg = await lookupCachedMediaByHash(imgHash, 'image');
+        if (uploadState?.aborted) return null;
         if (cachedImg && cachedImg.url) {
           window.__lastImgbbFailReason = '';
           window.__lastImgbbUploadedSize = Number(cachedImg.bytes || imgBlob.size || 0);
           return cachedImg.url;
         }
       }
-            const adaptiveTimeoutMs = imgBlob.size > 1024 * 1024 ? 25000 : 15000;
+      const adaptiveTimeoutMs = imgBlob.size > 1024 * 1024 ? 25000 : 15000;
       const imgbbHost = ['api', 'imgbb', 'com'].join('.');
       const imgbbEndpoint = ['https:', '', imgbbHost, '1', 'upload'].join('/');
 
       for (let attempt = 1; attempt <= 3; attempt++) {
+        if (uploadState?.aborted) return null;
         const ctrl = new AbortController();
+        if (uploadState) uploadState.ctrl = ctrl;
         const timerId = setTimeout(() => ctrl.abort(), adaptiveTimeoutMs);
         try {
           const fd = new FormData();
@@ -12581,6 +12588,7 @@
             signal: ctrl.signal
           });
           clearTimeout(timerId);
+          if (uploadState?.aborted) return null;
           if (!res.ok) {
             let apiErrMsg = '';
             try {
@@ -12591,21 +12599,21 @@
             if (res.status >= 400 && res.status < 500 && res.status !== 429) return null;
             continue;
           }
-                    const json = await res.json();
+          const json = await res.json();
           const url = json?.data?.url || json?.data?.display_url || '';
           if (!/^https?:\/\//i.test(url)) {
             window.__lastImgbbFailReason = 'нет URL в ответе';
             continue;
           }
-                    window.__lastImgbbFailReason = '';
+          window.__lastImgbbFailReason = '';
           window.__lastImgbbUploadedSize = Number(json?.data?.size || imgBlob.size || 0);
           if (imgHash) {
             saveCachedMediaByHash(imgHash, { url, bytes: window.__lastImgbbUploadedSize, kind: 'image' });
           }
           return url;
-
         } catch (e) {
           clearTimeout(timerId);
+          if (uploadState?.aborted) return null;
           window.__lastImgbbFailReason = (e && e.name === 'AbortError') ? `таймаут (${attempt}/3)` : `ошибка сети (${attempt}/3)`;
           if (attempt < 3) await new Promise(r => setTimeout(r, 300));
         }
@@ -12613,29 +12621,58 @@
       return null;
     }
 
+    const activeImgbbControllers = new Set();
+    function abortRemovedImgbbUploads() {
+      if (activeImgbbControllers.size === 0) return;
+      let changed = false;
+      activeImgbbControllers.forEach(st => {
+        if (!st.imgEl || !st.imgEl.isConnected || !storyEl.contains(st.imgEl)) {
+          st.aborted = true;
+          try { st.ctrl?.abort(); } catch (e) {}
+          activeImgbbControllers.delete(st);
+          pendingImgbbUploads.delete(st.imgEl);
+          if (!st.decremented) {
+            st.decremented = true;
+            window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
+            changed = true;
+          }
+        }
+      });
+      if (changed) updatePublishState();
+    }
+
     function scheduleImgbbUploadForElement(imgEl) {
       if (!imgEl || !currentUser || !imgbbUploadEnabled || !imgEl.src || !imgEl.src.startsWith('data:image/')) return null;
       if (pendingImgbbUploads.has(imgEl)) return pendingImgbbUploads.get(imgEl);
       const rawSrc = imgEl.src;
+      const uploadState = { imgEl, ctrl: null, aborted: false, decremented: false };
+      activeImgbbControllers.add(uploadState);
       window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
       updatePublishState();
-                    const task = uploadDataUrlToImgbb(rawSrc).then(async cdnUrl => {
+
+      const finalizeUpload = () => {
+        activeImgbbControllers.delete(uploadState);
         pendingImgbbUploads.delete(imgEl);
-        window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
-                if (cdnUrl && imgEl.isConnected && imgEl.src === rawSrc) {
+        if (!uploadState.decremented) {
+          uploadState.decremented = true;
+          window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
+        }
+      };
+
+      const task = uploadDataUrlToImgbb(rawSrc, uploadState).then(async cdnUrl => {
+        finalizeUpload();
+        if (!uploadState.aborted && cdnUrl && imgEl.isConnected && storyEl.contains(imgEl) && imgEl.src === rawSrc) {
           imgEl.src = cdnUrl;
           if (window.__lastImgbbUploadedSize > 0) {
             imgEl.dataset.imgbbBytes = String(window.__lastImgbbUploadedSize);
           }
           delete imgEl.dataset.clipThumb;
         }
-
         updatePublishState();
         saveDraftToLocal();
         return cdnUrl;
       }).catch(() => {
-        pendingImgbbUploads.delete(imgEl);
-        window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
+        finalizeUpload();
         updatePublishState();
         return null;
       });
@@ -12643,6 +12680,7 @@
       pendingImgbbUploads.set(imgEl, task);
       return task;
     }
+
     let articleLimitEnabled = localStorage.getItem('tgtype_article_limit_enabled') !== '0';
     let maxArticleSizeKb = Math.min(51200, Math.max(50, Number(localStorage.getItem('tgtype_max_article_kb') || 750) || 750));
 
