@@ -14092,14 +14092,20 @@
         passInput.focus();
       }
     });
-
     authForm.addEventListener('submit', async (e) => {
-
       e.preventDefault();
       modalMsg.textContent = '';
 
+      if (!auth) {
+        modalMsg.textContent = 'Сервис авторизации ещё загружается, подождите 2 секунды и нажмите снова.';
+        return;
+      }
+
       const login = cleanLogin(loginInput.value);
       const pass = passInput.value;
+      const withFastTimeout = (promise, ms = 2500, fallback = null) =>
+        Promise.race([promise, new Promise(res => setTimeout(() => res(fallback), ms))]).catch(() => fallback);
+
       if (isRegMode) {
         const lastReg = Number(localStorage.getItem('tgtype_last_reg') || 0);
         if (Date.now() - lastReg < ONE_HOUR) {
@@ -14117,34 +14123,27 @@
           markAuthAttemptFailed(login);
           return;
         }
-                submitAuthBtn.disabled = true;
+        submitAuthBtn.disabled = true;
         submitAuthBtn.textContent = 'Создание аккаунта...';
-        modalMsg.textContent = '';
-
-        const withFastTimeout = (promise, ms = 3000, fallback = null) =>
-          Promise.race([promise, new Promise(res => setTimeout(() => res(fallback), ms))]).catch(() => fallback);
 
         try {
           if (db) {
-            const cfgSnap = await withFastTimeout(db.collection('settings').doc('global').get(), 3000, null);
+            const cfgSnap = await withFastTimeout(db.collection('settings').doc('global').get(), 2500, null);
             if (cfgSnap && cfgSnap.exists && cfgSnap.data().disableRegistration) {
               modalMsg.textContent = 'Регистрация новых аккаунтов временно приостановлена администратором.';
               markAuthAttemptFailed(login);
-              submitAuthBtn.disabled = false;
               return;
             }
           }
-          const ip = cachedClientIp || await withFastTimeout(getClientIp(), 2500, 'не определён');
-
-          const ipBan = await withFastTimeout(checkBanStatus(null, ip), 3000, null);
+          const ip = cachedClientIp || await withFastTimeout(getClientIp(), 2000, 'не определён');
+          const ipBan = await withFastTimeout(checkBanStatus(null, ip), 2500, null);
           if (ipBan) {
             modalMsg.textContent = formatBanMessage(ipBan, 'Регистрация с вашего IP заблокирована.');
             markAuthAttemptFailed(login);
-            submitAuthBtn.disabled = false;
             return;
           }
 
-                    const reservedLogins = new Set([
+          const reservedLogins = new Set([
             ADMIN_LOGIN, 'admin', 'administrator', 'moder', 'moderator', 'support',
             'system', 'root', 'owner', 'staff', 'official', 'tgtype', 'bot', 'api',
             'blog', 'panel', 'settings', 'sms', 'user', 'users', 'changelog', 'dev',
@@ -14152,13 +14151,8 @@
             'undefined', 'guest', 'gost', 'anon', 'anonymous'
           ]);
           const normalizedForProfanity = login
-            .replace(/0/g, 'o')
-            .replace(/1/g, 'i')
-            .replace(/3/g, 'e')
-            .replace(/4/g, 'a')
-            .replace(/6/g, 'b')
-            .replace(/7/g, 't')
-            .replace(/8/g, 'b');
+            .replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e')
+            .replace(/4/g, 'a').replace(/6/g, 'b').replace(/7/g, 't').replace(/8/g, 'b');
           const forbiddenRoots = [
             'pizd', 'huy', 'hui', 'khuy', 'khui', 'xuy', 'xui', 'ebal', 'ebat', 'eban',
             'yeb', 'blya', 'blyad', 'suka', 'suki', 'pidor', 'pidr', 'gandon', 'gondon',
@@ -14166,56 +14160,51 @@
             'fuck', 'bitch', 'cunt', 'dick', 'cock', 'whore', 'slut', 'nigger', 'nigga',
             'faggot', 'hitler', 'nazi'
           ];
-          const hasForbiddenWord = forbiddenRoots.some(root => normalizedForProfanity.includes(root));
-
-          if (reservedLogins.has(login) || hasForbiddenWord) {
+          if (reservedLogins.has(login) || forbiddenRoots.some(root => normalizedForProfanity.includes(root))) {
             modalMsg.textContent = 'Этот логин недоступен для регистрации. Выберите другой.';
             markAuthAttemptFailed(login);
-            submitAuthBtn.disabled = false;
             return;
           }
           if (db) {
-            const takenSnap = await withFastTimeout(db.collection('users').where('login', '==', login).limit(1).get(), 3500, null);
+            const takenSnap = await withFastTimeout(db.collection('users').where('login', '==', login).limit(1).get(), 2500, null);
             if (takenSnap && !takenSnap.empty) {
               modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
               markAuthAttemptFailed(login);
-              submitAuthBtn.disabled = false;
               return;
             }
           }
-                    const techAuthEmail = `${login}.${Date.now()}@tgtype.local`;
+
+          const techAuthEmail = `${login}.${Date.now()}@tgtype.local`;
           const cred = await Promise.race([
             auth.createUserWithEmailAndPassword(techAuthEmail, pass),
-            new Promise((_, rej) => setTimeout(() => rej(new Error('Сервер авторизации не отвечает (проверьте интернет или VPN)')), 8000))
+            new Promise((_, rej) => setTimeout(() => rej(new Error('Сервер авторизации не отвечает (включите или смените VPN)')), 6000))
           ]);
           if (cred && cred.user) {
-
-            try { await cred.user.updateProfile({ displayName: login }); } catch (e) {}
-                      if (db) {
-              await Promise.all([
+            await withFastTimeout(cred.user.updateProfile({ displayName: login }), 2000, null);
+            if (db) {
+              await withFastTimeout(Promise.all([
                 db.collection('users').doc(cred.user.uid).set({
                   uid: cred.user.uid,
                   login: login,
                   authEmail: techAuthEmail,
                   createdAt: Date.now(),
                   lastLoginAt: Date.now()
-                }).catch(() => {}),
+                }, { merge: true }).catch(() => {}),
                 db.collection('user_private').doc(cred.user.uid).set({
                   uid: cred.user.uid,
                   ip: ip,
                   countryCode: cachedClientCountry || '',
                   userAgent: navigator.userAgent || '',
                   lastBannedAccount: getLastBannedAccount()
-                }).catch(() => {})
-              ]);
+                }, { merge: true }).catch(() => {})
+              ]), 2500, null);
             }
-
           }
+
           clearAuthAttemptFailed();
           localStorage.setItem('tgtype_last_reg', String(Date.now()));
           writeSiteLog(`${login}: Зарегистрировался (IP: ${ip})`);
           authModal.style.display = 'none';
-
           showAuthButtonNotice(`Аккаунт создан: ${login}`, 'is-logged-in', 'Выйти', login);
           if (publishAfterAuth) {
             publishAfterAuth = false;
@@ -14223,16 +14212,17 @@
           }
         } catch (err) {
           markAuthAttemptFailed(login);
-          if (err.code === 'auth/email-already-in-use') {
+          if (err && err.code === 'auth/email-already-in-use') {
             modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
           } else {
-            modalMsg.textContent = 'Ошибка регистрации: ' + err.message;
+            modalMsg.textContent = 'Ошибка регистрации: ' + (err?.message || 'неизвестная ошибка');
           }
-                } finally {
+        } finally {
           submitAuthBtn.disabled = false;
-          submitAuthBtn.textContent = 'Создать аккаунт';
+          submitAuthBtn.textContent = isRegMode ? 'Создать аккаунт' : 'Войти';
         }
-                 } else {
+      } else {
+
         const lockUntil = Number(localStorage.getItem('tgtype_login_lock') || 0);
         if (Date.now() < lockUntil) {
           startLoginLockCountdown(lockUntil);
@@ -24350,16 +24340,18 @@
           ul.innerHTML = '';
           const q = filterText.toLowerCase().trim();
           let count = 0;
-          const selectedAuthorLow = getSelectedImpersonateAuthor().toLowerCase();
-          const basePosts = (adminMode && adminOnlyMine)
-            ? posts.filter(p => {
-                const pLoginLow = String(Array.isArray(p.ownerLogin) ? p.ownerLogin.at(0) : (p.ownerLogin || '')).trim().toLowerCase();
-                if (selectedAuthorLow && selectedAuthorLow !== ADMIN_LOGIN) {
-                  return pLoginLow === selectedAuthorLow;
-                }
-                return p.ownerUid === currentUser.uid || pLoginLow === ADMIN_LOGIN;
-              })
-            : posts;
+                     const viewerUid = currentUser?.uid || '';
+            const selectedAuthorLow = getSelectedImpersonateAuthor().toLowerCase();
+            const basePosts = (adminMode && adminOnlyMine)
+              ? posts.filter(p => {
+                  const pLoginLow = String(Array.isArray(p.ownerLogin) ? p.ownerLogin.at(0) : (p.ownerLogin || '')).trim().toLowerCase();
+                  if (selectedAuthorLow && selectedAuthorLow !== ADMIN_LOGIN) {
+                    return pLoginLow === selectedAuthorLow;
+                  }
+                  return (viewerUid && p.ownerUid === viewerUid) || pLoginLow === ADMIN_LOGIN;
+                })
+              : posts;
+
           const prioritizePrivate = !adminMode || adminOnlyMine;
           const orderedPosts = [...basePosts].sort((a, b) => {
             if (prioritizePrivate) {
