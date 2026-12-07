@@ -5632,10 +5632,51 @@
         window.__onFirestoreQuotaTick(st);
       }
     }
-
+    const AUDIT_QUEUE_KEY = 'tgtype_pending_audit_v1';
+    function readPendingAuditQueue() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(AUDIT_QUEUE_KEY) || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) { return []; }
+    }
+    function writePendingAuditQueue(arr) {
+      try {
+        if (!arr || !arr.length) localStorage.removeItem(AUDIT_QUEUE_KEY);
+        else localStorage.setItem(AUDIT_QUEUE_KEY, JSON.stringify(arr.slice(-30)));
+      } catch (e) {}
+    }
+    function enqueueGuaranteedAudit(task) {
+      if (!task) return;
+      const q = readPendingAuditQueue();
+      q.push({ id: 'aud_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...task });
+      writePendingAuditQueue(q);
+    }
+    async function flushPendingAuditQueue() {
+      if (!db) return;
+      const q = readPendingAuditQueue();
+      if (!q.length) return;
+      const remaining = [];
+      for (const item of q) {
+        try {
+          if (item.kind === 'login_sync' && item.uid) {
+            await Promise.all([
+              item.userPatch ? db.collection('users').doc(item.uid).set(item.userPatch, { merge: true }) : Promise.resolve(),
+              item.privPatch ? db.collection('user_private').doc(item.uid).set(item.privPatch, { merge: true }) : Promise.resolve(),
+              item.logPayload ? db.collection('logs').add(item.logPayload) : Promise.resolve()
+            ]);
+          } else if (item.kind === 'log' && item.logPayload) {
+            await db.collection('logs').add(item.logPayload);
+          }
+        } catch (err) {
+          triggerQuotaExceededBanner(err);
+          remaining.push(item);
+        }
+      }
+      writePendingAuditQueue(remaining);
+    }
 
     function writeSiteLog(text) {
-      if (!db || !text) return Promise.resolve();
+      if (!text) return Promise.resolve();
       const logPayload = {
         text: String(text),
         at: Date.now(),
@@ -5646,11 +5687,15 @@
       if (prevBanned) logPayload.lastBannedAccount = prevBanned;
       const prevKnown = getLastKnownAccount();
       if (prevKnown) logPayload.lastKnownAccount = prevKnown;
-            recordFirestoreOps(0, 1);
+      if (!db) {
+        enqueueGuaranteedAudit({ kind: 'log', logPayload });
+        return Promise.resolve();
+      }
+      recordFirestoreOps(0, 1);
       return db.collection('logs').add(logPayload).catch(err => {
         triggerQuotaExceededBanner(err);
+        enqueueGuaranteedAudit({ kind: 'log', logPayload });
       });
-
     }
 
     let currentUser = null;
@@ -5985,28 +6030,17 @@
       if (exp > 0 && Date.now() > exp) return false;
       return true;
     }
-
     async function checkBanStatus(uid, ip) {
       if (!db) return null;
-      if (uid) {
-        try {
-          const uSnap = await db.collection('banned_users').doc(uid).get();
-          if (uSnap.exists && isBanStillActive(uSnap.data())) return uSnap.data() || { reason: '' };
-        } catch (e) {}
-      }
-      if (ip && ip !== 'не определён') {
-        try {
-          const iSnap = await db.collection('banned_ips').doc(ipToDocKey(ip)).get();
-          if (iSnap.exists && isBanStillActive(iSnap.data())) return iSnap.data() || { reason: '' };
-        } catch (e) {}
-      }
       const curUa = navigator.userAgent || '';
-      if (curUa) {
-        try {
-          const uaSnap = await db.collection('banned_uas').doc(uaToDocKey(curUa)).get();
-          if (uaSnap.exists && isBanStillActive(uaSnap.data())) return uaSnap.data() || { reason: '' };
-        } catch (e) {}
-      }
+      const [uRes, iRes, uaRes] = await Promise.all([
+        uid ? db.collection('banned_users').doc(uid).get().catch(() => null) : Promise.resolve(null),
+        (ip && ip !== 'не определён') ? db.collection('banned_ips').doc(ipToDocKey(ip)).get().catch(() => null) : Promise.resolve(null),
+        curUa ? db.collection('banned_uas').doc(uaToDocKey(curUa)).get().catch(() => null) : Promise.resolve(null)
+      ]);
+      if (uRes && uRes.exists && isBanStillActive(uRes.data())) return uRes.data() || { reason: '' };
+      if (iRes && iRes.exists && isBanStillActive(iRes.data())) return iRes.data() || { reason: '' };
+      if (uaRes && uaRes.exists && isBanStillActive(uaRes.data())) return uaRes.data() || { reason: '' };
       return null;
     }
 
@@ -6422,45 +6456,48 @@
     switchPassModal.addEventListener('click', e => {
       if (e.target === switchPassModal) closeSwitchPassModal();
     });
-         async function finalizeUserLogin(user, login, ipOverride = '') {
+             async function finalizeUserLogin(user, login, ipOverride = '') {
       if (!user) return;
       const uid = user.uid;
       const cleanName = String(login || getLoginName(user) || '').trim().toLowerCase();
       if (cleanName && user.displayName !== cleanName) {
-        await user.updateProfile({ displayName: cleanName }).catch(() => {});
+        user.updateProfile({ displayName: cleanName }).catch(() => {});
       }
-      const ip = ipOverride || await getClientIp();
-      if (uid && db && cleanName) {
-        const userPatch = {
-          uid: uid,
-          login: cleanName,
-          lastLoginAt: Date.now(),
-          lastAuthFailedAt: 0,
-          lastAuthFailedType: ''
-        };
-        const privPatch = {
-          uid: uid,
-          ip: ip,
-          countryCode: cachedClientCountry || '',
-          userAgent: navigator.userAgent || ''
-        };
-        const prevBannedOnLogin = getLastBannedAccount();
-        if (prevBannedOnLogin && prevBannedOnLogin.toLowerCase() !== cleanName) {
-          privPatch.lastBannedAccount = prevBannedOnLogin;
-        }
-        await Promise.all([
-          db.collection('users').doc(uid).set(userPatch, { merge: true }).catch(() => {}),
-          db.collection('user_private').doc(uid).set(privPatch, { merge: true }).catch(() => {})
-        ]);
+      const ip = (ipOverride && ipOverride !== 'не определён') ? ipOverride : (cachedClientIp || await getClientIp());
+      const nowAt = Date.now();
+      const userPatch = (uid && cleanName) ? {
+        uid: uid,
+        login: cleanName,
+        lastLoginAt: nowAt,
+        lastAuthFailedAt: 0,
+        lastAuthFailedType: ''
+      } : null;
+      const privPatch = (uid && cleanName) ? {
+        uid: uid,
+        ip: ip,
+        countryCode: cachedClientCountry || '',
+        userAgent: navigator.userAgent || ''
+      } : null;
+      const prevBannedOnLogin = getLastBannedAccount();
+      if (privPatch && prevBannedOnLogin && prevBannedOnLogin.toLowerCase() !== cleanName) {
+        privPatch.lastBannedAccount = prevBannedOnLogin;
       }
-            clearAuthAttemptFailed();
+      const logPayload = cleanName ? {
+        text: `${cleanName}: Вошёл в аккаунт (IP: ${ip})`,
+        at: nowAt,
+        ip: ip,
+        userAgent: navigator.userAgent || '',
+        ...(prevBannedOnLogin ? { lastBannedAccount: prevBannedOnLogin } : {}),
+        ...(getLastKnownAccount() ? { lastKnownAccount: getLastKnownAccount() } : {})
+      } : null;
+
+      enqueueGuaranteedAudit({ kind: 'login_sync', uid, userPatch, privPatch, logPayload });
+      clearAuthAttemptFailed();
       sessionStorage.removeItem(ROLE_PREVIEW_KEY);
       localStorage.removeItem('tgtype_login_fails');
       localStorage.removeItem('tgtype_login_lock');
       localStorage.removeItem('tgtype_login_locked_at');
-      if (cleanName) {
-        writeSiteLog(`${cleanName}: Вошёл в аккаунт (IP: ${ip})`);
-      }
+      await flushPendingAuditQueue();
     }
 
     async function performAccountSwitch(targetLogin, password) {
@@ -12974,6 +13011,8 @@
         });
                 db = firebase.firestore();
         auth = firebase.auth();
+        flushPendingAuditQueue();
+
         if (pendingAuthorMetaSync) {
           const pMeta = pendingAuthorMetaSync;
           pendingAuthorMetaSync = null;
@@ -13993,10 +14032,12 @@
       renderTick();
       loginLockTicker = setInterval(renderTick, 1000);
     }
-    function setAuthMode(reg) {
+        function setAuthMode(reg) {
       isRegMode = reg;
       submitAuthBtn.disabled = false;
       modalMsg.textContent = '';
+      if (!cachedClientIp) getClientNetworkInfo();
+
       if (authPublishHint) {
         authPublishHint.style.display = publishAfterAuth ? 'block' : 'none';
       }
@@ -14179,33 +14220,41 @@
             auth.createUserWithEmailAndPassword(techAuthEmail, pass),
             new Promise((_, rej) => setTimeout(() => rej(new Error('Сервер авторизации не отвечает (включите или смените VPN)')), 6000))
           ]);
-          if (cred && cred.user) {
-            await withFastTimeout(cred.user.updateProfile({ displayName: login }), 2000, null);
-            if (db) {
-              await withFastTimeout(Promise.all([
-                db.collection('users').doc(cred.user.uid).set({
-                  uid: cred.user.uid,
-                  login: login,
-                  authEmail: techAuthEmail,
-                  createdAt: Date.now(),
-                  lastLoginAt: Date.now()
-                }, { merge: true }).catch(() => {}),
-                db.collection('user_private').doc(cred.user.uid).set({
-                  uid: cred.user.uid,
-                  ip: ip,
-                  countryCode: cachedClientCountry || '',
-                  userAgent: navigator.userAgent || '',
-                  lastBannedAccount: getLastBannedAccount()
-                }, { merge: true }).catch(() => {})
-              ]), 2500, null);
-            }
+                    if (cred && cred.user) {
+            cred.user.updateProfile({ displayName: login }).catch(() => {});
+            const regNow = Date.now();
+            const resolvedIp = (ip && ip !== 'не определён') ? ip : (cachedClientIp || 'не определён');
+            const userPatch = {
+              uid: cred.user.uid,
+              login: login,
+              authEmail: techAuthEmail,
+              createdAt: regNow,
+              lastLoginAt: regNow
+            };
+            const privPatch = {
+              uid: cred.user.uid,
+              ip: resolvedIp,
+              countryCode: cachedClientCountry || '',
+              userAgent: navigator.userAgent || '',
+              lastBannedAccount: getLastBannedAccount()
+            };
+            const logPayload = {
+              text: `${login}: Зарегистрировался (IP: ${resolvedIp})`,
+              at: regNow,
+              ip: resolvedIp,
+              userAgent: navigator.userAgent || '',
+              ...(getLastBannedAccount() ? { lastBannedAccount: getLastBannedAccount() } : {}),
+              ...(getLastKnownAccount() ? { lastKnownAccount: getLastKnownAccount() } : {})
+            };
+            enqueueGuaranteedAudit({ kind: 'login_sync', uid: cred.user.uid, userPatch, privPatch, logPayload });
+            await withFastTimeout(flushPendingAuditQueue(), 1200, null);
           }
 
           clearAuthAttemptFailed();
           localStorage.setItem('tgtype_last_reg', String(Date.now()));
-          writeSiteLog(`${login}: Зарегистрировался (IP: ${ip})`);
           authModal.style.display = 'none';
           showAuthButtonNotice(`Аккаунт создан: ${login}`, 'is-logged-in', 'Выйти', login);
+
           if (publishAfterAuth) {
             publishAfterAuth = false;
             setTimeout(() => actionBtn.click(), 80);
@@ -14242,7 +14291,8 @@
                        submitAuthBtn.disabled = true;
         submitAuthBtn.textContent = 'Вход...';
         try {
-          const ip = cachedClientIp || await withFastTimeout(getClientIp(), 1200, 'не определён');
+                    submitAuthBtn.textContent = 'Вход...';
+          const ip = cachedClientIp || await withFastTimeout(getClientIp(), 1500, 'не определён');
           let targetAuthEmail = `${login}@tgtype.local`;
           if (db && login !== ADMIN_LOGIN) {
             const activeUserSnap = await withFastTimeout(db.collection('users').where('login', '==', login).limit(1).get(), 2500, null);
@@ -14258,25 +14308,27 @@
           const uid = cred?.user?.uid || null;
 
           if (login !== ADMIN_LOGIN) {
-            if (uid && db) {
-              const uProfileSnap = await withFastTimeout(db.collection('users').doc(uid).get(), 2500, null);
-              if (uProfileSnap && !uProfileSnap.exists) {
-                await auth.signOut();
-                modalMsg.textContent = 'Этот аккаунт был удалён администратором.';
-                return;
-              }
+            const [uProfileSnap, ban] = await Promise.all([
+              (uid && db) ? withFastTimeout(db.collection('users').doc(uid).get(), 2500, null) : Promise.resolve(null),
+              withFastTimeout(checkBanStatus(uid, ip), 2500, null)
+            ]);
+            if (uProfileSnap && !uProfileSnap.exists) {
+              await auth.signOut().catch(() => {});
+              modalMsg.textContent = 'Этот аккаунт был удалён администратором.';
+              return;
             }
-
-            const ban = await withFastTimeout(checkBanStatus(uid, ip), 2500, null);
             if (ban) {
-              await auth.signOut();
+              await auth.signOut().catch(() => {});
               modalMsg.textContent = formatBanMessage(ban, 'Ваш аккаунт заблокирован. Обратитесь к администратору.');
               return;
             }
           }
 
+          const syncTask = finalizeUserLogin(cred?.user, login, ip);
+          await withFastTimeout(syncTask, 1200, null);
           authModal.style.display = 'none';
           showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', 'Выйти', login);
+
           finalizeUserLogin(cred?.user, login, ip).catch(() => {});
 
           if (publishAfterAuth) {
