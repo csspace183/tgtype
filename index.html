@@ -13737,9 +13737,14 @@
             enforceLiveBan();
           }
         });
-                              auth.onAuthStateChanged(rawUser => {
+         auth.onAuthStateChanged(rawUser => {
+          if (window.__tgAuthSubmitInProgress && rawUser) {
+            window.__tgDeferredAuthUser = rawUser;
+            return;
+          }
           syncRolePreviewBarUI(rawUser);
           const user = getEffectiveUser(rawUser);
+
           currentUser = user;
           window.__tgAuthReady = true;
 
@@ -14164,11 +14169,14 @@
           markAuthAttemptFailed(login);
           return;
         }
+                window.__tgAuthSubmitInProgress = true;
+        window.__tgDeferredAuthUser = null;
         submitAuthBtn.disabled = true;
         submitAuthBtn.textContent = 'Создание аккаунта...';
 
         try {
           if (db) {
+
             const cfgSnap = await withFastTimeout(db.collection('settings').doc('global').get(), 2500, null);
             if (cfgSnap && cfgSnap.exists && cfgSnap.data().disableRegistration) {
               modalMsg.textContent = 'Регистрация новых аккаунтов временно приостановлена администратором.';
@@ -14246,20 +14254,30 @@
               ...(getLastBannedAccount() ? { lastBannedAccount: getLastBannedAccount() } : {}),
               ...(getLastKnownAccount() ? { lastKnownAccount: getLastKnownAccount() } : {})
             };
-            enqueueGuaranteedAudit({ kind: 'login_sync', uid: cred.user.uid, userPatch, privPatch, logPayload });
-            await withFastTimeout(flushPendingAuditQueue(), 1200, null);
+                        enqueueGuaranteedAudit({ kind: 'login_sync', uid: cred.user.uid, userPatch, privPatch, logPayload });
+            flushPendingAuditQueue();
           }
 
           clearAuthAttemptFailed();
           localStorage.setItem('tgtype_last_reg', String(Date.now()));
+          window.__tgAuthSubmitInProgress = false;
           authModal.style.display = 'none';
           showAuthButtonNotice(`Аккаунт создан: ${login}`, 'is-logged-in', 'Выйти', login);
+          if (window.__tgDeferredAuthUser && auth) {
+            const defU = window.__tgDeferredAuthUser;
+            window.__tgDeferredAuthUser = null;
+            currentUser = getEffectiveUser(defU);
+            updateEditVisibility();
+            updateViewsBadge();
+          }
 
           if (publishAfterAuth) {
             publishAfterAuth = false;
             setTimeout(() => actionBtn.click(), 80);
           }
         } catch (err) {
+          window.__tgAuthSubmitInProgress = false;
+          window.__tgDeferredAuthUser = null;
           markAuthAttemptFailed(login);
           if (err && err.code === 'auth/email-already-in-use') {
             modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
@@ -14267,11 +14285,11 @@
             modalMsg.textContent = 'Ошибка регистрации: ' + (err?.message || 'неизвестная ошибка');
           }
         } finally {
+          window.__tgAuthSubmitInProgress = false;
           submitAuthBtn.disabled = false;
           submitAuthBtn.textContent = isRegMode ? 'Создать аккаунт' : 'Войти';
         }
       } else {
-
         const lockUntil = Number(localStorage.getItem('tgtype_login_lock') || 0);
         if (Date.now() < lockUntil) {
           startLoginLockCountdown(lockUntil);
@@ -14288,10 +14306,11 @@
           modalMsg.textContent = 'Введите логин и пароль.';
           return;
         }
-                       submitAuthBtn.disabled = true;
+                               window.__tgAuthSubmitInProgress = true;
+        window.__tgDeferredAuthUser = null;
+        submitAuthBtn.disabled = true;
         submitAuthBtn.textContent = 'Вход...';
         try {
-                    submitAuthBtn.textContent = 'Вход...';
           const ip = cachedClientIp || await withFastTimeout(getClientIp(), 1500, 'не определён');
           let targetAuthEmail = `${login}@tgtype.local`;
           if (db && login !== ADMIN_LOGIN) {
@@ -14323,12 +14342,25 @@
               return;
             }
           }
-
-         const syncTask = finalizeUserLogin(cred?.user, login, ip);
-          await withFastTimeout(syncTask, 1200, null);
+          window.__tgAuthSubmitInProgress = false;
           authModal.style.display = 'none';
           showAuthButtonNotice(`Вход выполнен: ${login}`, 'is-logged-in', 'Выйти', login);
-
+          finalizeUserLogin(cred?.user, login, ip).catch(() => {});
+          if (window.__tgDeferredAuthUser) {
+            const defU = window.__tgDeferredAuthUser;
+            window.__tgDeferredAuthUser = null;
+            syncRolePreviewBarUI(defU);
+            currentUser = getEffectiveUser(defU);
+            document.body.classList.toggle('is-admin-user', Boolean(currentUser && isAdmin(currentUser)));
+            updateSwitchAccButtonVisibility();
+            updateEditVisibility();
+            updateViewsBadge();
+            if (!isViewMode) {
+              metaInfoEl.contentEditable = Boolean(currentUser && isAdmin(currentUser));
+              updateNewPostAuthorPreview();
+              updatePublishState();
+            }
+          }
 
           if (publishAfterAuth) {
             publishAfterAuth = false;
@@ -14336,7 +14368,10 @@
           }
 
         } catch (err) {
+          window.__tgAuthSubmitInProgress = false;
+          window.__tgDeferredAuthUser = null;
           markAuthAttemptFailed(login);
+
           if (db && login && login !== ADMIN_LOGIN) {
             db.collection('users').where('login', '==', login).limit(1).get().then(snap => {
               if (!snap.empty) {
@@ -14375,12 +14410,14 @@
             }
 
           }
-        } finally {
-
+               } finally {
+          window.__tgAuthSubmitInProgress = false;
           submitAuthBtn.disabled = false;
+          submitAuthBtn.textContent = isRegMode ? 'Создать аккаунт' : 'Войти';
         }
       }
     });
+
              function updateEditVisibility() {
       updateReportButtonVisibility();
       if (typeof syncNewPostAuthorPickerUI === 'function') syncNewPostAuthorPickerUI();
