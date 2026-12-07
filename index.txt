@@ -14118,28 +14118,32 @@
           markAuthAttemptFailed(login);
           return;
         }
-
         submitAuthBtn.disabled = true;
+        modalMsg.textContent = '';
+
+        const withFastTimeout = (promise, ms = 3500, fallback = null) =>
+          Promise.race([promise, new Promise(res => setTimeout(() => res(fallback), ms))]).catch(() => fallback);
 
         try {
           if (db) {
-            const cfgSnap = await db.collection('settings').doc('global').get();
-            if (cfgSnap.exists && cfgSnap.data().disableRegistration) {
+            const cfgSnap = await withFastTimeout(db.collection('settings').doc('global').get(), 3000, null);
+            if (cfgSnap && cfgSnap.exists && cfgSnap.data().disableRegistration) {
               modalMsg.textContent = 'Регистрация новых аккаунтов временно приостановлена администратором.';
               markAuthAttemptFailed(login);
               submitAuthBtn.disabled = false;
               return;
             }
           }
-          const ip = await getClientIp();
+          const ip = cachedClientIp || await withFastTimeout(getClientIp(), 2500, 'не определён');
 
-          const ipBan = await checkBanStatus(null, ip);
+          const ipBan = await withFastTimeout(checkBanStatus(null, ip), 3000, null);
           if (ipBan) {
             modalMsg.textContent = formatBanMessage(ipBan, 'Регистрация с вашего IP заблокирована.');
             markAuthAttemptFailed(login);
             submitAuthBtn.disabled = false;
             return;
           }
+
                     const reservedLogins = new Set([
             ADMIN_LOGIN, 'admin', 'administrator', 'moder', 'moderator', 'support',
             'system', 'root', 'owner', 'staff', 'official', 'tgtype', 'bot', 'api',
@@ -14170,10 +14174,9 @@
             submitAuthBtn.disabled = false;
             return;
           }
-
           if (db) {
-            const takenSnap = await db.collection('users').where('login', '==', login).limit(1).get();
-            if (!takenSnap.empty) {
+            const takenSnap = await withFastTimeout(db.collection('users').where('login', '==', login).limit(1).get(), 3500, null);
+            if (takenSnap && !takenSnap.empty) {
               modalMsg.textContent = 'Этот логин уже занят. Придумайте другой.';
               markAuthAttemptFailed(login);
               submitAuthBtn.disabled = false;
