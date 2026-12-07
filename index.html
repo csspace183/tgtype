@@ -13993,14 +13993,13 @@
       renderTick();
       loginLockTicker = setInterval(renderTick, 1000);
     }
-
     function setAuthMode(reg) {
       isRegMode = reg;
+      submitAuthBtn.disabled = false;
       modalMsg.textContent = '';
       if (authPublishHint) {
         authPublishHint.style.display = publishAfterAuth ? 'block' : 'none';
       }
-
       if (isRegMode) {
         modalTitle.textContent = 'Регистрация';
         submitAuthBtn.textContent = 'Создать аккаунт';
@@ -14183,9 +14182,13 @@
               return;
             }
           }
-          const techAuthEmail = `${login}.${Date.now()}@tgtype.local`;
-          const cred = await auth.createUserWithEmailAndPassword(techAuthEmail, pass);
+                    const techAuthEmail = `${login}.${Date.now()}@tgtype.local`;
+          const cred = await Promise.race([
+            auth.createUserWithEmailAndPassword(techAuthEmail, pass),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('Сервер авторизации не отвечает (проверьте интернет или VPN)')), 8000))
+          ]);
           if (cred && cred.user) {
+
             try { await cred.user.updateProfile({ displayName: login }); } catch (e) {}
                       if (db) {
               await Promise.all([
@@ -14255,10 +14258,12 @@
               const uData = activeUserSnap.docs[0].data() || {};
               if (uData.authEmail) targetAuthEmail = uData.authEmail;
             }
-          }
-
-          const cred = await auth.signInWithEmailAndPassword(targetAuthEmail, pass);
+          }          const cred = await Promise.race([
+            auth.signInWithEmailAndPassword(targetAuthEmail, pass),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('Сервер авторизации не отвечает (проверьте интернет или VPN)')), 8000))
+          ]);
           const uid = cred?.user?.uid || null;
+
           if (login !== ADMIN_LOGIN) {
             if (uid && db) {
               const uProfileSnap = await db.collection('users').doc(uid).get();
