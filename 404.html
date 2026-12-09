@@ -1164,9 +1164,12 @@
       z-index: 12;
       pointer-events: auto;
     }
-    body.is-admin-user #story[contenteditable="false"] .tg-admin-img-ui {
+        body.is-admin-user #story[contenteditable="false"] .tg-admin-img-ui,
+    body.is-admin-user .tg-img-load-box .tg-admin-img-ui,
+    .panel-log-img-ui {
       display: inline-block;
     }
+
     .tg-admin-img-src-badge {
       display: inline-flex;
       align-items: center;
@@ -12128,20 +12131,42 @@
       if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} КБ`;
       return `${(b / (1024 * 1024)).toFixed(2)} МБ`;
     }
+    function buildImgAttemptStepsHtml(stepsList) {
+      if (!Array.isArray(stepsList) || !stepsList.length) return '';
+      const rows = stepsList.map((st, idx) => {
+        const isOk = Boolean(st.ok);
+        const col = isOk ? '#3fb950' : '#ff6b6b';
+        const icon = isOk ? '✓' : '✕';
+        const msTxt = st.ms ? ` (${st.ms} мс)` : '';
+        return `<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; font-size:11px; line-height:1.35; padding:2px 0;">
+          <span style="color:${col}; font-weight:700; white-space:nowrap;">${idx + 1}. ${icon} ${escapeHtml(st.channel || 'Канал')}</span>
+          <span style="color:var(--muted); text-align:right; word-break:break-word;">${escapeHtml(st.status || '—')}${msTxt}</span>
+        </div>`;
+      }).join('');
+      return `
+        <div style="margin-top:6px; padding-top:6px; border-top:1px dashed var(--border-light);">
+          <div style="font-size:11px; font-weight:700; color:var(--muted); margin-bottom:3px;">Лог каналов загрузки:</div>
+          ${rows}
+        </div>
+      `;
+    }
 
     function buildAdminImgPopoverHtml(img) {
       const origSrc = img.dataset.tgOrigSrc || img.getAttribute('src') || '';
-      const isFb = img.dataset.tgFallbackDone === '1' || (img.src || '').startsWith('blob:');
+      const isFailedAll = img.dataset.tgFallbackFailed === '1';
+      const isFb = isFailedAll || img.dataset.tgFallbackDone === '1' || (img.src || '').startsWith('blob:');
       const info = detectImageStorageInfo(origSrc, isFb);
 
       const loadMs = Number(img.dataset.tgLoadMs || 0);
-      const timeStr = loadMs > 0
-        ? (loadMs >= 1000 ? `${(loadMs / 1000).toFixed(2)} сек.` : `${loadMs} мс`)
-        : 'из кэша браузера';
+      const timeStr = isFailedAll
+        ? 'не загружено'
+        : (loadMs > 0
+          ? (loadMs >= 1000 ? `${(loadMs / 1000).toFixed(2)} сек.` : `${loadMs} мс`)
+          : 'из кэша браузера');
 
       const nw = img.naturalWidth || parseInt(img.getAttribute('width') || '0', 10);
       const nh = img.naturalHeight || parseInt(img.getAttribute('height') || '0', 10);
-      const dimStr = (nw > 0 && nh > 0) ? `${nw} × ${nh} px` : 'определяется...';
+      const dimStr = (nw > 0 && nh > 0) ? `${nw} × ${nh} px` : 'не определено';
 
       let sizeBytes = Number(img.dataset.tgBlobBytes || 0);
       if (!sizeBytes && origSrc.startsWith('data:image/')) {
@@ -12150,12 +12175,17 @@
       }
       const sizeStr = formatImgDiagBytes(sizeBytes);
 
-      const channelStr = isFb
-        ? `Резервный канал (${escapeHtml(img.dataset.tgFallbackMirror || 'прокси')})`
-        : 'Прямой (основной сервер)';
+      const channelStr = isFailedAll
+        ? 'Все каналы недоступны'
+        : (isFb ? `Резервный канал (${escapeHtml(img.dataset.tgFallbackMirror || 'прокси')})` : 'Прямой (основной сервер)');
       const reasonStr = isFb
         ? escapeHtml(img.dataset.tgFallbackReason || 'Основной хост не ответил')
         : 'Без ошибок';
+
+      let stepsArr = [];
+      try {
+        if (img.dataset.tgAttemptSteps) stepsArr = JSON.parse(img.dataset.tgAttemptSteps) || [];
+      } catch (e) {}
 
       const colorHex = info.tone === 'fallback' ? '#ff6b6b' : (info.tone === 'firebase' ? '#f5b014' : '#58a6ff');
       const canCopyUrl = /^https?:\/\//i.test(origSrc);
@@ -12190,6 +12220,7 @@
           <span class="tg-admin-img-meta-lbl">Размер файла:</span>
           <span class="tg-admin-img-meta-val">${sizeStr}</span>
         </div>
+        ${buildImgAttemptStepsHtml(stepsArr)}
       `;
     }
 
@@ -12303,31 +12334,57 @@
           mediaEl._tgLoadBox = box;
 
         }
-        const titleElBox = box.querySelector('.tg-img-load-title');
+                const titleElBox = box.querySelector('.tg-img-load-title');
         if (titleElBox) titleElBox.textContent = 'Загрузка изображения...';
         const mirrors = buildMediaMirrorUrls(origSrc);
+        const primaryStorageName = detectImageStorageInfo(origSrc, false).baseName;
+        const primaryElapsedMs = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : 1500;
+        const attemptSteps = [
+          { channel: `${primaryStorageName} (прямой)`, ok: false, status: reasonMsg, ms: primaryElapsedMs }
+        ];
+
         (async () => {
           let recoveredBlobUrl = '';
           let usedMirrorHost = '';
           let recoveredBytes = 0;
           for (const mirrorUrl of mirrors) {
+            let mHost = 'прокси';
+            try { mHost = new URL(mirrorUrl).hostname; } catch (e) {}
+            const stepStart = performance.now();
             const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), 9000);
+            const tid = setTimeout(() => ctrl.abort(), 4500);
             try {
               const res = await fetch(mirrorUrl, { signal: ctrl.signal });
               clearTimeout(tid);
-              if (!res.ok) continue;
+              const stepMs = Math.max(1, Math.round(performance.now() - stepStart));
+              if (!res.ok) {
+                attemptSteps.push({ channel: mHost, ok: false, status: `HTTP ${res.status}`, ms: stepMs });
+                continue;
+              }
               const blob = await res.blob();
-              if (!blob || blob.size < 128) continue;
-              if ((blob.type || '').includes('text/html')) continue;
+              const totalStepMs = Math.max(1, Math.round(performance.now() - stepStart));
+              if (!blob || blob.size < 128) {
+                attemptSteps.push({ channel: mHost, ok: false, status: 'Пустой ответ (< 128 Б)', ms: totalStepMs });
+                continue;
+              }
+              if ((blob.type || '').includes('text/html')) {
+                attemptSteps.push({ channel: mHost, ok: false, status: 'Вернул HTML вместо фото', ms: totalStepMs });
+                continue;
+              }
               recoveredBlobUrl = URL.createObjectURL(blob);
               recoveredBytes = blob.size;
-              try { usedMirrorHost = new URL(mirrorUrl).hostname; } catch (e) {}
+              usedMirrorHost = mHost;
+              attemptSteps.push({ channel: mHost, ok: true, status: `Загружено (${formatImgDiagBytes(blob.size)})`, ms: totalStepMs });
               break;
             } catch (e) {
               clearTimeout(tid);
+              const stepMs = Math.max(1, Math.round(performance.now() - stepStart));
+              const errReason = (e && e.name === 'AbortError') ? 'Таймаут (> 4.5 сек.)' : 'Ошибка сети / недоступен';
+              attemptSteps.push({ channel: mHost, ok: false, status: errReason, ms: stepMs });
             }
           }
+
+          mediaEl.dataset.tgAttemptSteps = JSON.stringify(attemptSteps);
 
           if (recoveredBlobUrl) {
             mediaEl.dataset.tgFallbackDone = '1';
@@ -12337,7 +12394,7 @@
             mediaEl.src = recoveredBlobUrl;
             if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
 
-                        if (mediaEl._tgLoadBox) {
+            if (mediaEl._tgLoadBox) {
               mediaEl._tgLoadBox.remove();
               mediaEl._tgLoadBox = null;
             }
@@ -12347,8 +12404,11 @@
             hostNode.style.overflow = '';
             hostNode.style.pointerEvents = '';
             hostNode.style.display = '';
-
           } else {
+            mediaEl.dataset.tgFallbackFailed = '1';
+            mediaEl.dataset.tgFallbackReason = 'Ни один из каналов не ответил';
+            delete mediaEl.dataset.tgFallbackActive;
+
             const barEl = box.querySelector('.tg-img-load-bar');
             if (barEl) barEl.style.display = 'none';
             box.style.borderColor = 'rgba(217, 83, 79, 0.55)';
@@ -12356,9 +12416,96 @@
               titleElBox.style.color = '#d9534f';
               titleElBox.textContent = 'Не удалось загрузить изображение (включите или смените VPN)';
             }
+
+            // Красная кнопка диагностики прямо в углу рамки ошибки для lordman
+            if (!box.querySelector('.tg-admin-img-ui')) {
+              const errUi = document.createElement('span');
+              errUi.className = 'tg-admin-img-ui';
+              errUi.innerHTML = `
+                <button type="button" class="tg-admin-img-src-badge is-fallback" title="Нажмите, чтобы посмотреть лог ошибок загрузки">${escapeHtml(primaryStorageName)} (ошибка)</button>
+                <div class="nick-emoji-popover tg-admin-img-popover"></div>
+              `;
+              box.appendChild(errUi);
+              const bBtn = errUi.querySelector('.tg-admin-img-src-badge');
+              const pBox = errUi.querySelector('.tg-admin-img-popover');
+              bBtn.addEventListener('click', ev => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                const willOpen = !pBox.classList.contains('open');
+                document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
+                if (willOpen) {
+                  pBox.innerHTML = buildAdminImgPopoverHtml(mediaEl);
+                  pBox.querySelector('.tg-admin-copy-img-url')?.addEventListener('click', e2 => {
+                    e2.stopPropagation();
+                    navigator.clipboard?.writeText(origSrc);
+                    showToast('Ссылка на оригинал скопирована');
+                  });
+                  pBox.classList.add('open');
+                }
+              });
+              pBox.addEventListener('click', ev => ev.stopPropagation());
+            }
+
+            // Группируем все ошибки картинок на одной странице в 1 общий лог (буфер 2 сек)
+            try {
+              const pagePathNow = window.location.pathname || '/';
+              window.__tgImgFailBatchMap = window.__tgImgFailBatchMap || new Map();
+              let batch = window.__tgImgFailBatchMap.get(pagePathNow);
+              if (!batch) {
+                batch = { items: [], timer: null, seenUrls: new Set() };
+                window.__tgImgFailBatchMap.set(pagePathNow, batch);
+              }
+              if (!batch.seenUrls.has(origSrc)) {
+                batch.seenUrls.add(origSrc);
+                batch.items.push({
+                  storage: primaryStorageName,
+                  url: origSrc,
+                  steps: attemptSteps
+                });
+              }
+              if (batch.timer) clearTimeout(batch.timer);
+              batch.timer = setTimeout(() => {
+                window.__tgImgFailBatchMap.delete(pagePathNow);
+                const failedItems = batch.items;
+                if (!failedItems.length || !db) return;
+
+                const throttleKey = 'tgtype_img_err_page_' + uaToDocKey(pagePathNow);
+                const lastSentAt = Number(sessionStorage.getItem(throttleKey) || 0);
+                if (Date.now() - lastSentAt < 20000) return;
+                sessionStorage.setItem(throttleKey, String(Date.now()));
+
+                const actorName = (currentUser ? getLoginName(currentUser) : '') || 'Гость';
+                const routeLabel = pagePathNow === '/' ? 'Главная' : pagePathNow;
+                const cleanRouteSlug = pagePathNow.replace(/^\/+|\/+$/g, '');
+                const routeToken = cleanRouteSlug ? `(/${cleanRouteSlug})` : '(/ )';
+                const countSuffix = failedItems.length > 1 ? ` (${failedItems.length} шт.)` : '';
+                const titleNoun = failedItems.length > 1 ? 'Ошибка загрузки изображений' : 'Ошибка загрузки изображения';
+
+                const logEntry = {
+                  text: `${actorName}: ${titleNoun}${countSuffix} на ${routeToken}`,
+                  at: Date.now(),
+                  ip: cachedClientIp || '',
+                  userAgent: navigator.userAgent || '',
+                  imgDiagLog: {
+                    storage: failedItems[0].storage,
+                    url: failedItems[0].url,
+                    route: routeLabel,
+                    steps: failedItems[0].steps,
+                    items: failedItems
+                  }
+                };
+                const prevBanned = getLastBannedAccount();
+                if (prevBanned) logEntry.lastBannedAccount = prevBanned;
+                const prevKnown = getLastKnownAccount();
+                if (prevKnown) logEntry.lastKnownAccount = prevKnown;
+                recordFirestoreOps(0, 1);
+                db.collection('logs').add(logEntry).catch(() => {});
+              }, 2000);
+            } catch (logErr) {}
           }
         })();
         return;
+
       }
 
       const card = document.createElement('div');
@@ -23186,8 +23333,95 @@
                 logPrefixTime = `[${datePart} ${timePart}]`;
               }
             }
-            li.style.justifyContent = 'flex-start';
+                        li.style.justifyContent = 'flex-start';
             li.innerHTML = `<span class="log-msg"><span style="color:var(--subtle); font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11.5px; margin-right:6px;" title="${formatRuDate(logTs)}">${logPrefixTime}</span>${msgHtml}</span>`;
+
+            if (item.imgDiagLog && typeof item.imgDiagLog === 'object') {
+              const diag = item.imgDiagLog;
+              const itemsList = (Array.isArray(diag.items) && diag.items.length > 0)
+                ? diag.items
+                : [{ storage: diag.storage || 'ImgBB', url: diag.url || '', steps: Array.isArray(diag.steps) ? diag.steps : [] }];
+              const firstSt = String(itemsList[0].storage || diag.storage || 'ImgBB');
+              const btnLabel = itemsList.length > 1 ? `${firstSt} (ошибка • ${itemsList.length})` : `${firstSt} (ошибка)`;
+
+              const inlineUi = document.createElement('span');
+              inlineUi.className = 'panel-log-img-ui';
+              inlineUi.style.cssText = 'position:relative; margin-left:8px; vertical-align:middle;';
+              inlineUi.innerHTML = `
+                <button type="button" class="tg-admin-img-src-badge is-fallback" style="padding:2px 8px; font-size:10.5px;" title="Нажмите, чтобы посмотреть полный лог каналов">${escapeHtml(btnLabel)}</button>
+                <div class="nick-emoji-popover tg-admin-img-popover" style="left:0 !important; right:auto !important; width:295px !important;"></div>
+              `;
+              const logBadgeBtn = inlineUi.querySelector('.tg-admin-img-src-badge');
+              const logPopBox = inlineUi.querySelector('.tg-admin-img-popover');
+              let activeItemIdx = 0;
+
+              const renderDiagPopoverPage = () => {
+                const curIt = itemsList[activeItemIdx] || itemsList[0];
+                const curStorage = String(curIt.storage || firstSt);
+                const curUrl = String(curIt.url || '');
+                const curSteps = Array.isArray(curIt.steps) ? curIt.steps : [];
+                const canCopy = /^https?:\/\//i.test(curUrl);
+                const pagerHtml = itemsList.length > 1
+                  ? `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; padding-bottom:5px; border-bottom:1px solid var(--border-light); font-size:11.5px;">
+                      <span style="color:var(--muted);">Картинка <b>${activeItemIdx + 1}</b> из <b>${itemsList.length}</b></span>
+                      <span style="display:inline-flex; gap:4px;">
+                        <button type="button" class="panel-online-btn tg-log-prev-img" style="padding:1px 7px;" ${activeItemIdx === 0 ? 'disabled' : ''}>◀</button>
+                        <button type="button" class="panel-online-btn tg-log-next-img" style="padding:1px 7px;" ${activeItemIdx >= itemsList.length - 1 ? 'disabled' : ''}>▶</button>
+                      </span>
+                    </div>`
+                  : '';
+
+                logPopBox.innerHTML = `
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px; padding-bottom:6px; border-bottom:1px solid var(--border-light);">
+                    <span style="font-size:11.5px; font-weight:700; color:#ff6b6b;">Лог ошибки изображения</span>
+                    ${canCopy ? '<button type="button" class="panel-online-btn tg-log-copy-img-url" style="padding:2px 7px; font-size:10.5px;">URL</button>' : ''}
+                  </div>
+                  ${pagerHtml}
+                  <div class="tg-admin-img-meta-row">
+                    <span class="tg-admin-img-meta-lbl">Хранилище:</span>
+                    <span class="tg-admin-img-meta-val" style="color:#ff6b6b;">${escapeHtml(curStorage)}</span>
+                  </div>
+                  <div class="tg-admin-img-meta-row">
+                    <span class="tg-admin-img-meta-lbl">Страница:</span>
+                    <span class="tg-admin-img-meta-val">${escapeHtml(diag.route || '—')}</span>
+                  </div>
+                  ${buildImgAttemptStepsHtml(curSteps)}
+                `;
+                logPopBox.querySelector('.tg-log-copy-img-url')?.addEventListener('click', e2 => {
+                  e2.stopPropagation();
+                  navigator.clipboard?.writeText(curUrl);
+                  showToast('Ссылка на оригинал скопирована');
+                });
+                logPopBox.querySelector('.tg-log-prev-img')?.addEventListener('click', e2 => {
+                  e2.stopPropagation();
+                  if (activeItemIdx > 0) { activeItemIdx--; renderDiagPopoverPage(); }
+                });
+                logPopBox.querySelector('.tg-log-next-img')?.addEventListener('click', e2 => {
+                  e2.stopPropagation();
+                  if (activeItemIdx < itemsList.length - 1) { activeItemIdx++; renderDiagPopoverPage(); }
+                });
+              };
+
+              logBadgeBtn.addEventListener('click', ev => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                const willOpen = !logPopBox.classList.contains('open');
+                document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
+                if (willOpen) {
+                  activeItemIdx = 0;
+                  renderDiagPopoverPage();
+                  logPopBox.classList.add('open');
+                }
+              });
+              logPopBox.addEventListener('click', ev => ev.stopPropagation());
+              li.querySelector('.log-msg')?.appendChild(inlineUi);
+              if (!window.__tgAdminImgPopCloseBound) {
+                window.__tgAdminImgPopCloseBound = true;
+                document.addEventListener('click', () => {
+                  document.querySelectorAll('.tg-admin-img-popover.open').forEach(p => p.classList.remove('open'));
+                });
+              }
+            }
 
             ulLogs.appendChild(li);
 
