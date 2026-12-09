@@ -9515,19 +9515,27 @@
       const sel = window.getSelection();
       const insideStory = Boolean(edgeCopyState) || (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode))) || selectedBlocks.length > 0;
       if (!insideStory) return;
-      if (!selectedBlocks.length && (!sel || !sel.rangeCount || sel.isCollapsed)) return;
-
+        if (!selectedBlocks.length && (!sel || !sel.rangeCount || sel.isCollapsed)) return;
       const wrap = document.createElement('div');
+      const selAnchorEl = sel && sel.rangeCount
+        ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
+        : null;
+      const singleAnchorCopy = selAnchorEl?.closest('a');
       if (sel && sel.rangeCount && !sel.isCollapsed) {
         const rawRange = sel.getRangeAt(0).cloneRange();
-        if (!storyEl.contains(rawRange.startContainer) && rawRange.startContainer !== storyEl) {
-          rawRange.setStart(storyEl, 0);
+        if (singleAnchorCopy && storyEl.contains(singleAnchorCopy) && singleAnchorCopy.contains(rawRange.endContainer)) {
+          wrap.appendChild(singleAnchorCopy.cloneNode(true));
+        } else {
+          if (!storyEl.contains(rawRange.startContainer) && rawRange.startContainer !== storyEl) {
+            rawRange.setStart(storyEl, 0);
+          }
+          if (!storyEl.contains(rawRange.endContainer) && rawRange.endContainer !== storyEl) {
+            rawRange.setEnd(storyEl, storyEl.childNodes.length);
+          }
+          wrap.appendChild(rawRange.cloneContents());
         }
-        if (!storyEl.contains(rawRange.endContainer) && rawRange.endContainer !== storyEl) {
-          rawRange.setEnd(storyEl, storyEl.childNodes.length);
-        }
-        wrap.appendChild(rawRange.cloneContents());
       } else {
+
         selectedBlocks.forEach(b => wrap.appendChild(b.cloneNode(true)));
       }
       wrap.querySelectorAll('.tg-img-block').forEach(ib => {
@@ -12727,7 +12735,6 @@
             showToast('Перенесено в блок кода');
           });
         }
-
         // 3. Проверка на вставку ссылки — предупреждаем об удалённых трекингах и предлагаем «Сократить» / «Сделать кнопкой»
         const singleUrlMatch = cleanText.trim().match(/^https?:\/\/[^\s<>"'()]+$/i);
         if (singleUrlMatch) {
@@ -12737,9 +12744,16 @@
           const removedTrackingKeys = cleanInfo.removedKeys;
 
           let hostLabel = activeUrlForLink;
+          let shortDisplayLabel = activeUrlForLink;
           try {
-            hostLabel = new URL(activeUrlForLink).hostname.replace(/^www\./i, '');
+            const parsedU = new URL(activeUrlForLink);
+            hostLabel = parsedU.hostname.replace(/^www\./i, '');
+            const hasSubPath = (parsedU.pathname && parsedU.pathname !== '/') || parsedU.search || parsedU.hash;
+            shortDisplayLabel = hasSubPath ? `${hostLabel}/...` : hostLabel;
           } catch (e) {}
+
+          const LINK_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+          const BTN_BADGE_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="6"/><line x1="8" y1="12" x2="16" y2="12"/></svg>';
 
           setTimeout(() => {
             const insertedAnchor = Array.from(storyEl.querySelectorAll('a')).reverse().find(a =>
@@ -12769,9 +12783,9 @@
             linkBar.innerHTML = `
               ${trackingNoticeHtml}
               <div style="display:flex; align-items:center; justify-content:flex-end; gap:4px;">
-                <button type="button" class="tg-paste-link-opt" data-link-act="shorten" title="Заменить текст ссылки на ${escapeHtml(hostLabel)}">🔗 Сократить</button>
+                <button type="button" class="tg-paste-link-opt" data-link-act="shorten" title="Заменить текст ссылки на ${escapeHtml(shortDisplayLabel)}">${LINK_ICON_SVG}<span>Сократить</span></button>
                 <span class="tg-paste-link-sep"></span>
-                <button type="button" class="tg-paste-link-opt" data-link-act="button" title="Оформить ссылку в виде кнопки">💊 Сделать кнопкой</button>
+                <button type="button" class="tg-paste-link-opt" data-link-act="button" title="Оформить ссылку в виде кнопки">${BTN_BADGE_ICON_SVG}<span>Сделать кнопкой</span></button>
               </div>
             `;
             document.body.appendChild(linkBar);
@@ -12791,9 +12805,10 @@
             const removeLinkBar = () => {
               if (hideLinkTimer) clearTimeout(hideLinkTimer);
               storyEl.removeEventListener('input', onStoryEditAfterLink);
+              storyEl.removeEventListener('keydown', onStoryKeyAfterLink);
               linkBar.remove();
             };
-            const onStoryEditAfterLink = () => {
+            const scheduleLinkBarHide = () => {
               if (!linkBar.isConnected || !insertedAnchor.isConnected) {
                 removeLinkBar();
                 return;
@@ -12801,7 +12816,14 @@
               if (hideLinkTimer) clearTimeout(hideLinkTimer);
               hideLinkTimer = setTimeout(removeLinkBar, 7000);
             };
+            const onStoryEditAfterLink = () => scheduleLinkBarHide();
+            const onStoryKeyAfterLink = ev => {
+              if (ev.key === 'Enter' || ev.key === 'Backspace' || ev.key === 'Delete') {
+                scheduleLinkBarHide();
+              }
+            };
             storyEl.addEventListener('input', onStoryEditAfterLink);
+            storyEl.addEventListener('keydown', onStoryKeyAfterLink);
 
             linkBar.querySelector('[data-link-act="undo-tracking"]')?.addEventListener('click', ev => {
               ev.preventDefault();
@@ -12832,11 +12854,12 @@
               if (!insertedAnchor.isConnected) return;
               pushStoryUndoState();
               insertedAnchor.href = activeUrlForLink;
-              insertedAnchor.textContent = hostLabel;
+              insertedAnchor.textContent = shortDisplayLabel;
               updatePublishState();
               saveDraftToLocal();
-              showToast(`Сокращено до ${hostLabel}`);
+              showToast(`Сокращено до ${shortDisplayLabel}`);
             });
+
             linkBar.querySelector('[data-link-act="button"]')?.addEventListener('click', ev => {
               ev.preventDefault();
               ev.stopPropagation();
@@ -12867,9 +12890,9 @@
               saveDraftToLocal();
               showToast('Ссылка оформлена кнопкой');
             });
-
           }, 20);
         }
+
       }
     });
 
