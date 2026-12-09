@@ -4211,8 +4211,42 @@
     @media (max-width: 680px) {
       .post-item { flex-direction: column; align-items: flex-start; }
     }
+        .post-title-row { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; }
     .post-info a { font-family: Georgia, serif; font-size: 20px; font-weight: 700; color: var(--text); text-decoration: none; }
     .post-info a:hover { color: var(--link); }
+    .post-pin-btn {
+      background: none;
+      border: none;
+      padding: 3px;
+      margin: 0;
+      border-radius: 6px;
+      color: var(--subtle);
+      opacity: 0.42;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: opacity 0.15s ease, color 0.15s ease, transform 0.14s ease, background-color 0.15s ease;
+    }
+    .post-item:hover .post-pin-btn,
+    .post-pin-btn:hover {
+      opacity: 1;
+      color: var(--text);
+      background: var(--hover-bg);
+    }
+    .post-pin-btn.is-pinned {
+      opacity: 1;
+      color: #7c5dfa;
+      background: rgba(124, 93, 250, 0.12);
+    }
+    html.dark .post-pin-btn.is-pinned {
+      color: #a78bfa;
+      background: rgba(124, 93, 250, 0.2);
+    }
+    .post-pin-btn.is-pinned:hover {
+      transform: scale(1.1);
+    }
     .post-meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
     .blog-views-link {
       display: inline-flex;
@@ -27024,9 +27058,12 @@
                 return (viewerUid && p.ownerUid === viewerUid) || pLoginLow === ADMIN_LOGIN;
               })
             : posts;
-
           const prioritizePrivate = !adminMode || adminOnlyMine;
           const orderedPosts = [...basePosts].sort((a, b) => {
+            const aPin = Number(a.pinnedAt) || 0;
+            const bPin = Number(b.pinnedAt) || 0;
+            if ((aPin > 0) !== (bPin > 0)) return bPin > 0 ? 1 : -1;
+            if (aPin > 0 && bPin > 0 && aPin !== bPin) return bPin - aPin;
             if (prioritizePrivate) {
               const aPriv = a.isPrivate ? 1 : 0;
               const bPriv = b.isPrivate ? 1 : 0;
@@ -27034,6 +27071,7 @@
             }
             return (b.updatedAt || 0) - (a.updatedAt || 0);
           });
+
           renderBlogTagsBar(basePosts);
           orderedPosts.forEach(post => {
             if (onlyTodayFilter) {
@@ -27069,18 +27107,26 @@
               ? `<span class="banned-author-tag" title="Аккаунт забанен">${escapeHtml(ownerName)}</span>${ownerEmojiHtml}`
               : `<b>${escapeHtml(ownerName)}</b>${ownerEmojiHtml}`;
             const authorPart = adminMode ? ` • Автор: ${authorHtml}` : '';
-
-
+            const canPinPosts = adminMode || isLoginPremiumNow(getLoginName(currentUser));
+            const isPinned = canPinPosts && Number(post.pinnedAt) > 0;
+            const pinSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+            const pinBtnHtml = canPinPosts
+              ? `<button type="button" class="post-pin-btn${isPinned ? ' is-pinned' : ''}" title="${isPinned ? 'Открепить публикацию' : 'Закрепить вверху списка'}">${pinSvg}</button>`
+              : '';
             const eyeSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
             const viewsPart = adminMode ? ` • <button type="button" class="blog-views-link" title="Показать историю просмотров">${eyeSvg}<span>${Number(post.views) || 0}</span></button>` : '';
             const li = document.createElement('li');
             li.className = 'post-item';
             li.innerHTML = `
               <div class="post-info">
-                <a href="/${post.id}">${escapeHtml(cleanTitle)}</a>
+                <div class="post-title-row">
+                  <a href="/${post.id}">${escapeHtml(cleanTitle)}</a>
+                  ${pinBtnHtml}
+                </div>
 
                 <div class="post-meta">/${post.id}${authorPart} • Изменено: ${dateStr}${viewsPart}</div>
               </div>
+
               <div class="post-actions">
                 <div class="access-wrap">
                   <button class="access-pill" type="button"></button>
@@ -27431,12 +27477,33 @@
                 }
               });
             });
+            const pinBtn = li.querySelector('.post-pin-btn');
+            if (pinBtn && canPinPosts) {
+              pinBtn.addEventListener('click', async () => {
+                const nextPinnedAt = Number(post.pinnedAt) > 0 ? 0 : Date.now();
+                pinBtn.disabled = true;
+                try {
+                  await Promise.all([
+                    db.collection('articles').doc(post.id).update({ pinnedAt: nextPinnedAt }),
+                    db.collection('articles_meta').doc(post.id).set({ pinnedAt: nextPinnedAt }, { merge: true }).catch(() => {})
+                  ]);
+                  post.pinnedAt = nextPinnedAt;
+                  renderList(searchInput.value, true);
+                  showToast(nextPinnedAt ? 'Публикация закреплена' : 'Публикация откреплена');
+                } catch (err) {
+                  alert('Ошибка закрепления: ' + err.message);
+                } finally {
+                  pinBtn.disabled = false;
+                }
+              });
+            }
 
             li.querySelector('.copy-btn').addEventListener('click', (e) => {
               navigator.clipboard?.writeText(fullUrl);
               e.target.textContent = 'Скопировано!';
               setTimeout(() => e.target.textContent = 'Копировать ссылку', 1500);
             });
+
             li.querySelector('.del-btn').addEventListener('click', async () => {
               const deleted = await openSiteConfirmModal(
                 'Удалить публикацию',
