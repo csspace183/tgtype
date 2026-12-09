@@ -3217,11 +3217,13 @@
       line-height: 1.35;
       transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
     }
+        #story a.tg-link-btn {
+      user-select: none;
+      -webkit-user-select: none;
+    }
     #story[contenteditable="true"] a.tg-link-btn {
       cursor: pointer;
-      user-select: all;
     }
-
     #story a.tg-link-btn:hover {
       border-color: var(--link);
       background: rgba(88, 166, 255, 0.22);
@@ -12097,6 +12099,7 @@
             el.rel = 'noopener noreferrer';
             if (node.classList && node.classList.contains('tg-link-btn')) {
               el.classList.add('tg-link-btn');
+              el.title = cleanHref;
             }
           } else {
             return frag;
@@ -12827,7 +12830,6 @@
             };
             storyEl.addEventListener('input', onStoryEditAfterLink);
             storyEl.addEventListener('keydown', onStoryKeyAfterLink);
-
             linkBar.querySelector('[data-link-act="undo-tracking"]')?.addEventListener('click', ev => {
               ev.preventDefault();
               ev.stopPropagation();
@@ -12836,9 +12838,11 @@
               const wasShortened = (insertedAnchor.textContent || '').trim() !== activeUrlForLink;
               activeUrlForLink = rawOriginalUrl;
               insertedAnchor.href = rawOriginalUrl;
+              insertedAnchor.title = rawOriginalUrl;
               if (!wasShortened) {
                 insertedAnchor.textContent = rawOriginalUrl;
               }
+
               linkBar.querySelector('.tg-tracking-notice-row')?.remove();
               linkBar.style.borderRadius = '999px';
               linkBar.style.flexDirection = '';
@@ -12862,7 +12866,6 @@
               saveDraftToLocal();
               showToast(`Сокращено до ${shortDisplayLabel}`);
             });
-
             linkBar.querySelector('[data-link-act="button"]')?.addEventListener('click', ev => {
               ev.preventDefault();
               ev.stopPropagation();
@@ -12870,11 +12873,11 @@
               if (!insertedAnchor.isConnected) return;
               pushStoryUndoState();
               insertedAnchor.href = activeUrlForLink;
+              insertedAnchor.title = activeUrlForLink;
               insertedAnchor.classList.add('tg-link-btn');
               insertedAnchor.setAttribute('contenteditable', 'false');
-              if ((insertedAnchor.textContent || '').trim() === activeUrlForLink) {
-                insertedAnchor.textContent = hostLabel;
-              }
+              insertedAnchor.textContent = 'Ссылка';
+
               if (!insertedAnchor.previousSibling) {
                 insertedAnchor.before(document.createTextNode('\u200B'));
               }
@@ -27547,7 +27550,8 @@
       }
             syncCodeEditableState();
       renderArticleTagsBar();
-      storyEl.querySelectorAll('a.tg-link-btn').forEach(btnA => {
+           storyEl.querySelectorAll('a.tg-link-btn').forEach(btnA => {
+        if (!btnA.title && btnA.href) btnA.title = btnA.getAttribute('href') || '';
         btnA.setAttribute('contenteditable', canEdit ? 'false' : 'inherit');
         if (canEdit) {
           if (!btnA.previousSibling) btnA.before(document.createTextNode('\u200B'));
@@ -27556,7 +27560,6 @@
           btnA.removeAttribute('contenteditable');
         }
       });
-
       cancelEditBtn.style.display = (canEdit && currentSlug) ? 'inline-flex' : 'none';
 
 
