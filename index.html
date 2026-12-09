@@ -29021,24 +29021,22 @@ const titleText = titleEl.innerText.trim();
         if (!res.ok && res.status !== 404) return;
         const htmlText = await res.text();
         if (!htmlText || htmlText.length < 5000) return;
-
         const remoteSig = computeHtmlSignature(htmlText);
         const lastModHeader = res.headers.get('last-modified');
         const headerTs = lastModHeader ? Date.parse(lastModHeader) : 0;
-        const savedSig = localStorage.getItem(BUILD_SIG_KEY);
-
-        if (!savedSig || savedSig !== remoteSig) {
-          localStorage.setItem(BUILD_SIG_KEY, remoteSig);
-          const resolvedTs = (headerTs && !isNaN(headerTs)) ? headerTs : Date.now();
-          localStorage.setItem(BUILD_UPDATED_AT_KEY, String(resolvedTs));
-          refreshDevUpdatedLabel();
-        } else if (headerTs && !isNaN(headerTs) && !localStorage.getItem(BUILD_UPDATED_AT_KEY)) {
-          localStorage.setItem(BUILD_UPDATED_AT_KEY, String(headerTs));
-          refreshDevUpdatedLabel();
-        }
 
         if (!baselineHtmlSignature) {
           baselineHtmlSignature = remoteSig;
+          const savedSig = localStorage.getItem(BUILD_SIG_KEY);
+          if (!savedSig || savedSig !== remoteSig) {
+            localStorage.setItem(BUILD_SIG_KEY, remoteSig);
+            const resolvedTs = (headerTs && !isNaN(headerTs)) ? headerTs : Date.now();
+            localStorage.setItem(BUILD_UPDATED_AT_KEY, String(resolvedTs));
+            refreshDevUpdatedLabel();
+          } else if (headerTs && !isNaN(headerTs) && !localStorage.getItem(BUILD_UPDATED_AT_KEY)) {
+            localStorage.setItem(BUILD_UPDATED_AT_KEY, String(headerTs));
+            refreshDevUpdatedLabel();
+          }
           return;
         }
         const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
