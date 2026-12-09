@@ -2947,22 +2947,51 @@
       opacity: 0;
       pointer-events: none;
     }
-    .tg-code-body {
+        .tg-code-body {
       position: relative;
+      display: flex;
+      align-items: stretch;
       margin: 8px 10px 10px;
       border-radius: 10px;
       border: 1px solid var(--code-border);
       background: var(--code-inner-bg);
+      overflow: hidden;
     }
     html.dark .tg-code-body {
       border-color: #363940;
     }
+    .tg-code-lines {
+      padding: 10px 8px 10px 10px;
+      border-right: 1px solid var(--code-border);
+      background: var(--code-bg);
+      color: var(--subtle);
+      font-size: 13.5px;
+      line-height: 1.55;
+      text-align: right;
+      user-select: none;
+      -webkit-user-select: none;
+      pointer-events: none;
+      flex-shrink: 0;
+      min-width: 24px;
+      box-sizing: border-box;
+      white-space: pre;
+    }
+    .tg-code-line-count {
+      font-size: 11px;
+      color: var(--subtle);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      user-select: none;
+    }
 
-    #story .tg-code-block.is-collapsed .tg-code-body pre {
+    #story .tg-code-block.is-collapsed .tg-code-body {
+      max-height: 56px;
+    }
+    #story .tg-code-block.is-collapsed .tg-code-body pre,
+    #story .tg-code-block.is-collapsed .tg-code-lines {
       max-height: 43px;
       padding-bottom: 6px;
       overflow: hidden;
-      border-radius: 9px;
     }
     #story .tg-code-block.is-collapsed .tg-code-body::after {
       content: "";
@@ -2977,6 +3006,8 @@
     }
 
     #story .tg-code-block pre {
+      flex: 1;
+      min-width: 0;
       margin: 0;
       padding: 10px 14px;
       overflow-x: auto;
@@ -8056,6 +8087,47 @@
       }
       return block.dataset.codeId;
     }
+    function formatCodeLinesWord(n) {
+      const m10 = n % 10;
+      const m100 = n % 100;
+      const w = (m100 >= 11 && m100 <= 14) ? 'строк' : (m10 === 1 ? 'строка' : (m10 >= 2 && m10 <= 4 ? 'строки' : 'строк'));
+      return `${n} ${w}`;
+    }
+
+    function updateCodeLineNumbers(block) {
+      if (!block) return;
+      const codeEl = block.querySelector('code');
+      const bodyEl = block.querySelector('.tg-code-body');
+      const preEl = bodyEl?.querySelector('pre');
+      if (!codeEl || !bodyEl || !preEl) return;
+
+      let linesCol = bodyEl.querySelector('.tg-code-lines');
+      if (!linesCol) {
+        linesCol = document.createElement('div');
+        linesCol.className = 'tg-code-lines';
+        linesCol.setAttribute('aria-hidden', 'true');
+        bodyEl.prepend(linesCol);
+      }
+
+      const rawText = (codeEl.textContent || '').replace(/\r\n/g, '\n');
+      const trimmedEnd = rawText.endsWith('\n') ? rawText.slice(0, -1) : rawText;
+      const lineCount = Math.max(1, trimmedEnd ? trimmedEnd.split('\n').length : 1);
+
+      const nums = [];
+      for (let i = 1; i <= lineCount; i++) nums.push(i);
+      linesCol.textContent = nums.join('\n');
+
+      const rightBox = block.querySelector('.tg-code-head-right');
+      if (rightBox) {
+        let countBadge = rightBox.querySelector('.tg-code-line-count');
+        if (!countBadge) {
+          countBadge = document.createElement('span');
+          countBadge.className = 'tg-code-line-count';
+          rightBox.prepend(countBadge);
+        }
+        countBadge.textContent = formatCodeLinesWord(lineCount);
+      }
+    }
 
     function normalizeCodeBlockStructure(block) {
       if (!block) return;
@@ -8069,6 +8141,7 @@
         pre.replaceWith(bodyWrap);
         bodyWrap.appendChild(pre);
       }
+
       if (head && !head.querySelector('.tg-code-head-left')) {
         const langEl = head.querySelector('.tg-code-lang');
         const delBtn = head.querySelector('.tg-code-del');
@@ -8145,11 +8218,13 @@
         foot.className = 'tg-code-foot';
         block.appendChild(foot);
       }
-      foot.innerHTML = `
+            foot.innerHTML = `
         <button type="button" class="tg-code-toggle">Развернуть ▾</button>
         <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
       `;
+      updateCodeLineNumbers(block);
     }
+
     function applyCodeHighlight(codeEl, preserveCaret = false) {
       if (!codeEl) return;
       const hasManualRich = Boolean(codeEl.querySelector('b, strong, i, em, u, s, strike, del, font, a, span[style*="color"]'));
@@ -10853,10 +10928,11 @@
         saveDraftToLocal();
         return;
       }
-      const codeEdit = e.target.closest('.tg-code-block code');
+            const codeEdit = e.target.closest('.tg-code-block code');
       if (codeEdit && storyEl.contains(codeEdit)) {
         if (!codeEdit.textContent.trim() && codeEdit.innerHTML !== '') {
           codeEdit.innerHTML = '';
+          updateCodeLineNumbers(codeEdit.closest('.tg-code-block'));
         } else {
           applyCodeHighlight(codeEdit, true);
         }
@@ -10865,7 +10941,7 @@
         return;
       }
 
-            autoLinkifyTrailingWordInEditor();
+      autoLinkifyTrailingWordInEditor();
       wrapStandaloneImagesInEditor();
       ensureLeadingParagraphBeforeMedia();
 
