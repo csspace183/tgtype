@@ -24399,13 +24399,42 @@
           }
           return q;
         };
-
-        const countPromise = typeof baseCollectionQuery.count === 'function'
-          ? baseCollectionQuery.count().get().then(cSnap => {
-              recordFirestoreOps(1, 0);
-              return Number(cSnap.data()?.count ?? 0);
-            }).catch(() => null)
-          : Promise.resolve(null);
+        const countPromise = (async () => {
+          try {
+            const restHost = 'https://firestore.' + 'googleapis.com';
+            const aggUrl = `${restHost}/v1/projects/tgtype-a41aa/databases/(default)/documents:runAggregationQuery`;
+            const idToken = currentUser ? await currentUser.getIdToken().catch(() => '') : '';
+            const structuredQuery = { from: [{ collectionId: 'articles_meta' }] };
+            if (!adminMode && currentUser?.uid) {
+              structuredQuery.where = {
+                fieldFilter: {
+                  field: { fieldPath: 'ownerUid' },
+                  op: 'EQUAL',
+                  value: { stringValue: currentUser.uid }
+                }
+              };
+            }
+            const headers = { 'Content-Type': 'application/json' };
+            if (idToken) headers['Authorization'] = 'Bearer ' + idToken;
+            const res = await fetch(aggUrl, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                structuredAggregationQuery: {
+                  structuredQuery,
+                  aggregations: [{ alias: 'total', count: {} }]
+                }
+              })
+            });
+            if (!res.ok) return null;
+            const rows = await res.json();
+            recordFirestoreOps(1, 0);
+            const rawCnt = rows?.[0]?.result?.aggregateFields?.total?.integerValue;
+            return rawCnt !== undefined ? Number(rawCnt) : null;
+          } catch (e) {
+            return null;
+          }
+        })();
 
         let snap = null;
         try {
