@@ -559,6 +559,12 @@
       pointer-events: auto;
       transform: translateY(0);
     }
+        .scroll-top-btn svg {
+      transition: transform 0.22s ease;
+    }
+    .scroll-top-btn.is-down svg {
+      transform: rotate(180deg);
+    }
     .scroll-top-btn:hover {
       border-color: var(--text);
       color: var(--text);
@@ -6573,12 +6579,31 @@
         }, 280);
       }
     });
-
     const scrollTopBtn = document.getElementById('scrollTopBtn');
 
+    function updateSmartScrollButton() {
+      if (!scrollTopBtn) return;
+      const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+      const maxScroll = Math.max(0, docHeight - window.innerHeight);
+      if (maxScroll < 300) {
+        scrollTopBtn.classList.remove('visible', 'is-down');
+        return;
+      }
+      const goDown = window.scrollY < (maxScroll / 2);
+      scrollTopBtn.classList.add('visible');
+      scrollTopBtn.classList.toggle('is-down', goDown);
+      scrollTopBtn.title = goDown ? 'В самый низ' : 'Наверх';
+    }
+
     scrollTopBtn.addEventListener('click', () => {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (scrollTopBtn.classList.contains('is-down')) {
+        const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+        window.scrollTo({ top: docHeight, behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     });
+
     const switchAccBtn = document.getElementById('switchAccBtn');
     const switchPassModal = document.getElementById('switchPassModal');
     const switchPassTitle = document.getElementById('switchPassTitle');
@@ -8446,8 +8471,7 @@
             actionBtn.classList.toggle('is-scrolled', nextScrolled);
       articleAccessWrap.classList.toggle('is-scrolled', nextScrolled);
       deleteArticleBtn.classList.toggle('is-scrolled', nextScrolled);
-
-      scrollTopBtn.classList.toggle('visible', window.scrollY > 300);
+      updateSmartScrollButton();
 
       if (wasScrolled && !nextScrolled && isViewMode) {
         actionBtn.classList.remove('is-slide-back');
