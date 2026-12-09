@@ -7,8 +7,47 @@
       window.location.replace(window.location.protocol + '//' + window.location.hostname.replace(/\.+$/, '') + window.location.pathname + window.location.search + window.location.hash);
     }
   </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
+  <script>
+    (function () {
+      function showFatalScriptError(msg, line, col, stack) {
+        var render = function () {
+          if (!document.body || document.getElementById('tgFatalErrBox')) return;
+          var overlay = document.createElement('div');
+          overlay.id = 'tgFatalErrBox';
+          overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,17,21,0.88);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+          var loc = (line ? 'Строка: ' + line + (col ? ':' + col : '') : '');
+          var fullReport = [msg, loc, stack].filter(Boolean).join('\n');
+          overlay.innerHTML =
+            '<div style="max-width:520px;width:100%;background:#1e2025;border:1px solid rgba(255,107,107,0.55);border-radius:14px;padding:20px 22px;color:#f1f5f9;box-shadow:0 16px 40px rgba(0,0,0,0.55);">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">' +
+                '<span style="font-size:15px;font-weight:700;color:#ff6b6b;">⚠️ Ошибка в коде страницы</span>' +
+                '<button type="button" id="tgFatalCopyBtn" style="background:#2b2f38;border:1px solid #404654;color:#e2e8f0;border-radius:7px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;">Скопировать</button>' +
+              '</div>' +
+              (loc ? '<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">' + loc + '</div>' : '') +
+              '<pre style="margin:0;padding:12px;border-radius:9px;background:#14161a;border:1px solid #2d313a;color:#ffa8a8;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;">' +
+                String(msg || 'Неизвестная ошибка').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') +
+              '</pre>' +
+            '</div>';
+          document.body.appendChild(overlay);
+          var copyBtn = document.getElementById('tgFatalCopyBtn');
+          if (copyBtn) {
+            copyBtn.onclick = function () {
+              if (navigator.clipboard) navigator.clipboard.writeText(fullReport);
+              copyBtn.textContent = 'Скопировано!';
+            };
+          }
+        };
+        if (document.body) render();
+        else window.addEventListener('DOMContentLoaded', render, { once: true });
+      }
+      window.addEventListener('error', function (e) {
+        if (e && e.target && e.target !== window) return;
+        showFatalScriptError(e.message || 'Script error', e.lineno, e.colno, e.error && e.error.stack);
+      });
+    })();
+  </script>
     <title>Новая запись</title>
   <link id="siteFavicon" rel="icon" type="image/png" href="">
   <script>
