@@ -12778,6 +12778,16 @@
               linkBar.style.padding = '6px 8px';
               linkBar.style.gap = '6px';
             }
+            let isDirectImageUrl = false;
+            try {
+              const uImg = new URL(activeUrlForLink);
+              isDirectImageUrl = /\.(?:jpe?g|png|gif|webp|avif|bmp|svg)(?:$|\?)/i.test(uImg.pathname);
+            } catch (e) {}
+
+            const IMG_BADGE_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
+            const imgOptHtml = isDirectImageUrl
+              ? `<span class="tg-paste-link-sep"></span><button type="button" class="tg-paste-link-opt" data-link-act="image" title="Заменить ссылку на встроенное изображение">${IMG_BADGE_ICON_SVG}<span>Вставить как картинку</span></button>`
+              : '';
 
             const trackingNoticeHtml = removedTrackingKeys.length > 0
               ? `<div class="tg-tracking-notice-row" style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 4px 5px; border-bottom:1px solid var(--border-light); font-size:11.5px; color:var(--muted);">
@@ -12792,8 +12802,10 @@
                 <button type="button" class="tg-paste-link-opt" data-link-act="shorten" title="Заменить текст ссылки на ${escapeHtml(shortDisplayLabel)}">${LINK_ICON_SVG}<span>Сократить</span></button>
                 <span class="tg-paste-link-sep"></span>
                 <button type="button" class="tg-paste-link-opt" data-link-act="button" title="Оформить ссылку в виде кнопки">${BTN_BADGE_ICON_SVG}<span>Сделать кнопкой</span></button>
+                ${imgOptHtml}
               </div>
             `;
+
             document.body.appendChild(linkBar);
 
             const repositionLinkBar = () => {
@@ -12823,13 +12835,15 @@
               hideLinkTimer = setTimeout(removeLinkBar, 7000);
             };
             const onStoryEditAfterLink = () => scheduleLinkBarHide();
-            const onStoryKeyAfterLink = ev => {
+                        const onStoryKeyAfterLink = ev => {
               if (ev.key === 'Enter' || ev.key === 'Backspace' || ev.key === 'Delete') {
                 scheduleLinkBarHide();
               }
             };
             storyEl.addEventListener('input', onStoryEditAfterLink);
             storyEl.addEventListener('keydown', onStoryKeyAfterLink);
+            linkBar._tgCleanup = removeLinkBar;
+
             linkBar.querySelector('[data-link-act="undo-tracking"]')?.addEventListener('click', ev => {
               ev.preventDefault();
               ev.stopPropagation();
@@ -12891,14 +12905,42 @@
                 sel.removeAllRanges();
                 sel.addRange(r);
               }
-              storyEl.focus({ preventScroll: true });
+                            storyEl.focus({ preventScroll: true });
               updatePublishState();
               saveDraftToLocal();
               showToast('Ссылка оформлена кнопкой');
             });
+
+            linkBar.querySelector('[data-link-act="image"]')?.addEventListener('click', ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              removeLinkBar();
+              if (!insertedAnchor.isConnected) return;
+              if (!imagesUploadAllowed) {
+                showToast('Загрузка картинок и GIF отключена в панели', true);
+                return;
+              }
+              pushStoryUndoState();
+              const wrap = document.createElement('div');
+              wrap.className = 'tg-img-block';
+              wrap.setAttribute('contenteditable', 'false');
+              const imgEl = document.createElement('img');
+              imgEl.src = activeUrlForLink;
+              wrap.appendChild(imgEl);
+
+              const parentBlock = insertedAnchor.parentElement;
+              if (parentBlock && parentBlock !== storyEl && ['P', 'DIV'].includes(parentBlock.tagName) && parentBlock.textContent.trim() === insertedAnchor.textContent.trim()) {
+                parentBlock.replaceWith(wrap);
+              } else {
+                insertedAnchor.replaceWith(wrap);
+              }
+              placeCaretAtBlockEdge(wrap, 'after');
+              updatePublishState();
+              saveDraftToLocal();
+              showToast('Вставлено как изображение');
+            });
           }, 20);
         }
-
       }
     });
 
@@ -27514,7 +27556,13 @@
       if (savedBtnTimer) clearTimeout(savedBtnTimer);
       finishEditingTransition(true);
     });
-    function setEditable(canEdit, animateOpen = false) {
+        function setEditable(canEdit, animateOpen = false) {
+      if (!canEdit) {
+        document.querySelectorAll('.tg-paste-link-bar, .tg-paste-code-suggest').forEach(el => {
+          if (typeof el._tgCleanup === 'function') el._tgCleanup();
+          else el.remove();
+        });
+      }
       titleEl.contentEditable = Boolean(canEdit);
       storyEl.contentEditable = Boolean(canEdit);
            if (canEdit) {
