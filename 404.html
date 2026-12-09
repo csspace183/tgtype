@@ -12391,11 +12391,16 @@
         if (textColor) {
           el.style.color = textColor;
         }
-        if (tag === 'A') {
+                if (tag === 'A') {
           const href = node.getAttribute('href');
           if (href && /^https?:\/\//i.test(href.trim())) {
-            const cleanHref = cleanUrlTrackingParams(href.trim());
+            const rawTrimmedHref = href.trim();
+            const cleanInfo = inspectAndCleanUrlTracking(rawTrimmedHref);
+            const cleanHref = cleanInfo.url;
             el.href = cleanHref;
+            if (cleanInfo.removedKeys.length > 0) {
+              el.dataset.origHref = rawTrimmedHref;
+            }
             el.target = '_blank';
             el.rel = 'noopener noreferrer';
             if (node.classList && node.classList.contains('tg-link-btn')) {
@@ -28179,7 +28184,7 @@
         hideHoverLinkPencil(true);
         if (!a.isConnected) return;
         pushStoryUndoState();
-        const rawFullHref = a.getAttribute('href') || '';
+        const rawFullHref = a.dataset.origHref || a.getAttribute('href') || '';
         const cleanInfo = inspectAndCleanUrlTracking(rawFullHref);
         const cleanedHref = cleanInfo.url;
         a.classList.remove('tg-link-btn');
@@ -28193,7 +28198,6 @@
         saveDraftToLocal();
         if (cleanedHref) showPasteLinkActionBar(a, rawFullHref, cleanInfo.removedKeys);
       });
-        
       hoverWrap.querySelector('.tg-link-hover-del')?.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
