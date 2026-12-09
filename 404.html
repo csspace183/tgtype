@@ -3157,10 +3157,69 @@
       cursor: pointer;
       transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.2s ease;
     }
-        .tg-paste-code-suggest:hover {
+           .tg-paste-code-suggest:hover {
       border-color: #58a6ff;
       color: #58a6ff;
       transform: translateY(-1px);
+    }
+    .tg-paste-link-bar {
+      position: absolute;
+      z-index: 92;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--popover-bg);
+      box-shadow: 0 6px 18px var(--shadow);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .tg-paste-link-opt {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .tg-paste-link-opt:hover {
+      background: var(--hover-bg);
+      color: #58a6ff;
+    }
+    .tg-paste-link-sep {
+      width: 1px;
+      height: 14px;
+      background: var(--border);
+      flex-shrink: 0;
+    }
+    #story a.tg-link-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      margin: 2px 0;
+      border-radius: 999px;
+      border: 1px solid rgba(88, 166, 255, 0.45);
+      background: rgba(88, 166, 255, 0.12);
+      color: var(--link);
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      line-height: 1.35;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+    #story a.tg-link-btn:hover {
+      border-color: var(--link);
+      background: rgba(88, 166, 255, 0.22);
+      text-decoration: none;
     }
     .tg-slash-menu {
       position: absolute;
@@ -10735,6 +10794,31 @@
       function ensureLeadingParagraphBeforeMedia() {
       // Не создаём пустой отступ автоматически — строка появится только при клике выше первой картинки
     }
+    function inspectAndCleanUrlTracking(rawUrl) {
+      const s = String(rawUrl || '').trim();
+      if (!/^https?:\/\//i.test(s)) return { url: s, removedKeys: [] };
+      try {
+        const u = new URL(s);
+        const trackingKeysRe = /^(?:utm_[a-z0-9_-]+|yclid|ysclid|fbclid|gclid|gbraid|wbraid|msclkid|twclid|ttclid|mc_cid|mc_eid|_openstat|from|ref|referrer|roistat[a-z0-9_-]*|spm|scm|igshid|si)$/i;
+        const removedKeys = [];
+        Array.from(u.searchParams.keys()).forEach(k => {
+          if (trackingKeysRe.test(k)) {
+            u.searchParams.delete(k);
+            if (!removedKeys.includes(k)) removedKeys.push(k);
+          }
+        });
+        return {
+          url: removedKeys.length > 0 ? u.toString() : s,
+          removedKeys
+        };
+      } catch (e) {
+        return { url: s, removedKeys: [] };
+      }
+    }
+
+    function cleanUrlTrackingParams(rawUrl) {
+      return inspectAndCleanUrlTracking(rawUrl).url;
+    }
 
     function linkifyTextWithUrls(rawText) {
       const urlRe = /(https?:\/\/[^\s<>"'()]+[^\s<>"'().,;:!?])/gi;
@@ -10745,21 +10829,20 @@
         if (match.index > lastIdx) {
           frag.appendChild(document.createTextNode(rawText.slice(lastIdx, match.index)));
         }
-        const url = match[0];
+        const cleanedUrl = cleanUrlTrackingParams(match[0]);
         const a = document.createElement('a');
-        a.href = url;
-        a.textContent = url;
+        a.href = cleanedUrl;
+        a.textContent = cleanedUrl;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
         frag.appendChild(a);
-        lastIdx = match.index + url.length;
+        lastIdx = match.index + match[0].length;
       }
       if (lastIdx < rawText.length) {
         frag.appendChild(document.createTextNode(rawText.slice(lastIdx)));
       }
       return frag;
     }
-
     function autoLinkifyTrailingWordInEditor() {
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
@@ -10770,9 +10853,10 @@
       const textBefore = node.textContent.slice(0, range.startOffset);
       const m = textBefore.match(/(https?:\/\/[^\s<>"'()]+[^\s<>"'().,;:!?])([\s\u00A0])$/);
       if (!m) return;
-      const url = m[1];
+            const rawMatchedUrl = m[1];
+      const url = cleanUrlTrackingParams(rawMatchedUrl);
       const spaceChar = m[2];
-      const urlStart = textBefore.length - url.length - spaceChar.length;
+      const urlStart = textBefore.length - rawMatchedUrl.length - spaceChar.length;
       const afterText = node.textContent.slice(range.startOffset);
       const beforePart = textBefore.slice(0, urlStart);
 
@@ -10781,6 +10865,7 @@
       const a = document.createElement('a');
       a.href = url;
       a.textContent = url;
+
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       parent.insertBefore(a, node);
@@ -11989,12 +12074,16 @@
         if (textColor) {
           el.style.color = textColor;
         }
-
         if (tag === 'A') {
           const href = node.getAttribute('href');
           if (href && /^https?:\/\//i.test(href.trim())) {
-            el.href = href.trim();
+            const cleanHref = cleanUrlTrackingParams(href.trim());
+            el.href = cleanHref;
             el.target = '_blank';
+            el.rel = 'noopener noreferrer';
+            if (node.classList && node.classList.contains('tg-link-btn')) {
+              el.classList.add('tg-link-btn');
+            }
           } else {
             return frag;
           }
@@ -12626,11 +12715,139 @@
             } else {
               storyEl.append(codeBlock, afterP);
             }
-            placeCaretAtBlockEdge(codeBlock, 'after');
+                        placeCaretAtBlockEdge(codeBlock, 'after');
             updatePublishState();
             saveDraftToLocal();
             showToast('Перенесено в блок кода');
           });
+        }
+
+        // 3. Проверка на вставку ссылки — предупреждаем об удалённых трекингах и предлагаем «Сократить» / «Сделать кнопкой»
+        const singleUrlMatch = cleanText.trim().match(/^https?:\/\/[^\s<>"'()]+$/i);
+        if (singleUrlMatch) {
+          const rawOriginalUrl = singleUrlMatch[0];
+          const cleanInfo = inspectAndCleanUrlTracking(rawOriginalUrl);
+          let activeUrlForLink = cleanInfo.url;
+          const removedTrackingKeys = cleanInfo.removedKeys;
+
+          let hostLabel = activeUrlForLink;
+          try {
+            hostLabel = new URL(activeUrlForLink).hostname.replace(/^www\./i, '');
+          } catch (e) {}
+
+          setTimeout(() => {
+            const insertedAnchor = Array.from(storyEl.querySelectorAll('a')).reverse().find(a =>
+              (a.getAttribute('href') || '').trim() === activeUrlForLink ||
+              (a.textContent || '').trim() === activeUrlForLink
+            );
+            if (!insertedAnchor) return;
+
+            document.querySelectorAll('.tg-paste-link-bar').forEach(b => b.remove());
+            const linkBar = document.createElement('div');
+            linkBar.className = 'tg-paste-link-bar';
+            if (removedTrackingKeys.length > 0) {
+              linkBar.style.borderRadius = '14px';
+              linkBar.style.flexDirection = 'column';
+              linkBar.style.alignItems = 'stretch';
+              linkBar.style.padding = '6px 8px';
+              linkBar.style.gap = '6px';
+            }
+
+            const trackingNoticeHtml = removedTrackingKeys.length > 0
+              ? `<div class="tg-tracking-notice-row" style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 4px 5px; border-bottom:1px solid var(--border-light); font-size:11.5px; color:var(--muted);">
+                  <span>🧹 Удалён трекинг: <b style="color:var(--text);">${escapeHtml(removedTrackingKeys.join(', '))}</b></span>
+                  <button type="button" class="tg-paste-link-opt" data-link-act="undo-tracking" style="padding:2px 8px; color:#f5b014; border:1px solid rgba(245, 176, 20, 0.4);">Отменить</button>
+                </div>`
+              : '';
+
+            linkBar.innerHTML = `
+              ${trackingNoticeHtml}
+              <div style="display:flex; align-items:center; justify-content:flex-end; gap:4px;">
+                <button type="button" class="tg-paste-link-opt" data-link-act="shorten" title="Заменить текст ссылки на ${escapeHtml(hostLabel)}">🔗 Сократить</button>
+                <span class="tg-paste-link-sep"></span>
+                <button type="button" class="tg-paste-link-opt" data-link-act="button" title="Оформить ссылку в виде кнопки">💊 Сделать кнопкой</button>
+              </div>
+            `;
+            document.body.appendChild(linkBar);
+
+            const repositionLinkBar = () => {
+              const storyRect = storyEl.getBoundingClientRect();
+              const aRect = insertedAnchor.getBoundingClientRect();
+              const barW = linkBar.offsetWidth || 260;
+              const topY = Math.max(12, window.scrollY + (aRect.bottom || storyRect.bottom) + 8);
+              const leftX = Math.max(12, Math.min(window.innerWidth - barW - 12, window.scrollX + storyRect.right - barW));
+              linkBar.style.top = topY + 'px';
+              linkBar.style.left = leftX + 'px';
+            };
+            repositionLinkBar();
+
+            let hideLinkTimer = null;
+            const removeLinkBar = () => {
+              if (hideLinkTimer) clearTimeout(hideLinkTimer);
+              storyEl.removeEventListener('input', onStoryEditAfterLink);
+              linkBar.remove();
+            };
+            const onStoryEditAfterLink = () => {
+              if (!linkBar.isConnected || !insertedAnchor.isConnected) {
+                removeLinkBar();
+                return;
+              }
+              if (hideLinkTimer) clearTimeout(hideLinkTimer);
+              hideLinkTimer = setTimeout(removeLinkBar, 7000);
+            };
+            storyEl.addEventListener('input', onStoryEditAfterLink);
+
+            linkBar.querySelector('[data-link-act="undo-tracking"]')?.addEventListener('click', ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (!insertedAnchor.isConnected) return;
+              pushStoryUndoState();
+              const wasShortened = (insertedAnchor.textContent || '').trim() !== activeUrlForLink;
+              activeUrlForLink = rawOriginalUrl;
+              insertedAnchor.href = rawOriginalUrl;
+              if (!wasShortened) {
+                insertedAnchor.textContent = rawOriginalUrl;
+              }
+              linkBar.querySelector('.tg-tracking-notice-row')?.remove();
+              linkBar.style.borderRadius = '999px';
+              linkBar.style.flexDirection = '';
+              linkBar.style.alignItems = 'center';
+              linkBar.style.padding = '4px';
+              repositionLinkBar();
+              updatePublishState();
+              saveDraftToLocal();
+              showToast('Исходная ссылка с трекингом возвращена');
+            });
+
+            linkBar.querySelector('[data-link-act="shorten"]')?.addEventListener('click', ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              removeLinkBar();
+              if (!insertedAnchor.isConnected) return;
+              pushStoryUndoState();
+              insertedAnchor.href = activeUrlForLink;
+              insertedAnchor.textContent = hostLabel;
+              updatePublishState();
+              saveDraftToLocal();
+              showToast(`Сокращено до ${hostLabel}`);
+            });
+
+            linkBar.querySelector('[data-link-act="button"]')?.addEventListener('click', ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              removeLinkBar();
+              if (!insertedAnchor.isConnected) return;
+              pushStoryUndoState();
+              insertedAnchor.href = activeUrlForLink;
+              insertedAnchor.classList.add('tg-link-btn');
+              if ((insertedAnchor.textContent || '').trim() === activeUrlForLink) {
+                insertedAnchor.textContent = hostLabel;
+              }
+              updatePublishState();
+              saveDraftToLocal();
+              showToast('Ссылка оформлена кнопкой');
+            });
+          }, 20);
         }
       }
     });
