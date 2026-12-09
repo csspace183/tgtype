@@ -20827,13 +20827,7 @@
                 <button type="button" class="panel-online-btn" data-log-filter="users" style="padding:3px 7px; white-space:nowrap;">Пользователи</button>
                 <button type="button" class="panel-online-btn" data-log-filter="admin" style="padding:3px 7px; white-space:nowrap;">Админ</button>
               </div>
-              <div style="display:inline-flex; align-items:center; gap:5px; flex-shrink:0;" title="Пишет в «Журнал событий», когда гость или пользователь открыл или покинул сайт">
-                <span style="font-size:11.5px; color:var(--muted); white-space:nowrap;">Визиты</span>
-                <label class="tg-switch" style="transform:scale(0.8); transform-origin:right center;">
-                  <input type="checkbox" id="toggleLogSiteVisits">
-                  <span class="tg-switch-slider"></span>
-                </label>
-              </div>
+                <button type="button" id="toggleLogSiteVisitsBtn" class="panel-online-btn" style="padding:3px 9px; white-space:nowrap; flex-shrink:0;" title="Пишет в «Журнал событий», когда гость или пользователь открыл или покинул сайт">Визиты: Выкл</button>
             </div>
           </div>
           <div id="logsContainer"></div>
@@ -23391,7 +23385,14 @@
       const clickableAuthorsToggle = wrap.querySelector('#toggleClickableAuthors');
       const allowDelProfileToggle = wrap.querySelector('#toggleAllowDeleteProfile');
       const disableDmToggle = wrap.querySelector('#toggleDisableDm');
-      const toggleLogSiteVisits = wrap.querySelector('#toggleLogSiteVisits');
+      const toggleLogSiteVisitsBtn = wrap.querySelector('#toggleLogSiteVisitsBtn');
+      const syncLogVisitsPillBtn = (isOn) => {
+        if (!toggleLogSiteVisitsBtn) return;
+        toggleLogSiteVisitsBtn.textContent = isOn ? 'Визиты: Вкл' : 'Визиты: Выкл';
+        toggleLogSiteVisitsBtn.style.borderColor = isOn ? '#28a745' : '#d9534f';
+        toggleLogSiteVisitsBtn.style.color = isOn ? '#28a745' : '#d9534f';
+      };
+      syncLogVisitsPillBtn(logSiteVisitsEnabled);
       const maxPostsHourInput = wrap.querySelector('#maxPostsHourInput');
       const saveMaxPostsHourBtn = wrap.querySelector('#saveMaxPostsHourBtn');
       const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
@@ -24666,8 +24667,8 @@
         if (disableDmToggle && !disableDmToggle.disabled) {
           disableDmToggle.checked = Boolean(liveState.cfg.disableDirectMessages);
         }
-        if (toggleLogSiteVisits && !toggleLogSiteVisits.disabled) {
-          toggleLogSiteVisits.checked = Boolean(liveState.cfg.logSiteVisitsEnabled);
+                if (typeof syncLogVisitsPillBtn === 'function' && !toggleLogSiteVisitsBtn?.disabled) {
+          syncLogVisitsPillBtn(Boolean(liveState.cfg.logSiteVisitsEnabled));
         }
                if (maxPostsHourInput && document.activeElement !== maxPostsHourInput && !saveMaxPostsHourBtn.disabled) {
           const curPostsH = Number(liveState.cfg.maxPostsPerHour);
@@ -25936,11 +25937,11 @@
           }
         });
       }
-
-      if (toggleLogSiteVisits) {
-        toggleLogSiteVisits.addEventListener('change', async () => {
-          const val = toggleLogSiteVisits.checked;
-          toggleLogSiteVisits.disabled = true;
+      if (toggleLogSiteVisitsBtn) {
+        toggleLogSiteVisitsBtn.addEventListener('click', async () => {
+          const val = !logSiteVisitsEnabled;
+          toggleLogSiteVisitsBtn.disabled = true;
+          syncLogVisitsPillBtn(val);
           try {
             await db.collection('settings').doc('global').set({
               logSiteVisitsEnabled: val
@@ -25952,10 +25953,10 @@
             writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
             showToast(val ? 'Логирование визитов включено' : 'Логирование визитов выключено');
           } catch (err) {
-            toggleLogSiteVisits.checked = !val;
+            syncLogVisitsPillBtn(!val);
             alert('Ошибка сохранения настройки: ' + err.message);
           } finally {
-            toggleLogSiteVisits.disabled = false;
+            toggleLogSiteVisitsBtn.disabled = false;
           }
         });
       }
