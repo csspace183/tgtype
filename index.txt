@@ -26916,43 +26916,92 @@
         });
         loadMoreWrap.appendChild(loadMoreBtn);
         loadMoreWrap.appendChild(collapseBlogBtn);
-        const tagsFilterRow = document.createElement('div');
+                const tagsFilterRow = document.createElement('div');
         tagsFilterRow.className = 'blog-tags-filter-row';
         tagsFilterRow.style.display = 'none';
+        let blogTagsSortMode = 'popular';
+        let blogTagsExpanded = false;
 
         function renderBlogTagsBar(sourcePosts) {
-          const tagCounts = new Map();
+          const tagStats = new Map();
           sourcePosts.forEach(p => {
+            const postTs = Number(p.updatedAt || p.createdAt || 0);
             (Array.isArray(p.tags) ? p.tags : []).forEach(rawT => {
               const t = normalizeSingleTag(rawT);
-              if (t) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+              if (!t) return;
+              const prev = tagStats.get(t) || { count: 0, latestAt: 0 };
+              prev.count += 1;
+              if (postTs > prev.latestAt) prev.latestAt = postTs;
+              tagStats.set(t, prev);
             });
           });
-          if (tagCounts.size === 0 && !activeTagFilter) {
+          if (tagStats.size === 0 && !activeTagFilter) {
             tagsFilterRow.style.display = 'none';
             tagsFilterRow.innerHTML = '';
             return;
           }
           tagsFilterRow.style.display = 'flex';
           tagsFilterRow.innerHTML = '';
-          Array.from(tagCounts.entries())
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 20)
-            .forEach(([tag, cnt]) => {
-              const btn = document.createElement('button');
-              btn.type = 'button';
-              btn.className = 'tg-tag-pill' + (activeTagFilter === tag ? ' is-active' : '');
-              btn.textContent = `${tag} (${cnt})`;
-              btn.addEventListener('click', () => {
-                activeTagFilter = activeTagFilter === tag ? '' : tag;
-                const nextUrl = activeTagFilter ? `/blog?tag=${encodeURIComponent(activeTagFilter.slice(1))}` : '/blog';
-                window.history.replaceState({}, '', nextUrl);
-                renderList(searchInput.value);
-              });
-              tagsFilterRow.appendChild(btn);
-            });
-        }
 
+          const sortLabels = {
+            popular: 'Популярные',
+            alpha: 'По алфавиту',
+            recent: 'Новые'
+          };
+          const sortOrder = ['popular', 'alpha', 'recent'];
+          const sortBtn = document.createElement('button');
+          sortBtn.type = 'button';
+          sortBtn.className = 'panel-online-btn';
+          sortBtn.style.cssText = 'padding:3px 9px; font-size:11.5px; white-space:nowrap;';
+          sortBtn.textContent = sortLabels[blogTagsSortMode];
+          sortBtn.title = 'Нажмите, чтобы переключить сортировку тегов';
+          sortBtn.addEventListener('click', () => {
+            const nextIdx = (sortOrder.indexOf(blogTagsSortMode) + 1) % sortOrder.length;
+            blogTagsSortMode = sortOrder[nextIdx];
+            renderBlogTagsBar(sourcePosts);
+          });
+          tagsFilterRow.appendChild(sortBtn);
+
+          const sortedEntries = Array.from(tagStats.entries()).sort((a, b) => {
+            if (blogTagsSortMode === 'alpha') {
+              return a[0].localeCompare(b[0], 'ru');
+            }
+            if (blogTagsSortMode === 'recent') {
+              return (b[1].latestAt - a[1].latestAt) || a[0].localeCompare(b[0], 'ru');
+            }
+            return (b[1].count - a[1].count) || a[0].localeCompare(b[0], 'ru');
+          });
+
+          const COLLAPSED_LIMIT = 12;
+          const visibleEntries = blogTagsExpanded ? sortedEntries : sortedEntries.slice(0, COLLAPSED_LIMIT);
+
+          visibleEntries.forEach(([tag, info]) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tg-tag-pill' + (activeTagFilter === tag ? ' is-active' : '');
+            btn.textContent = `${tag} (${info.count})`;
+            btn.addEventListener('click', () => {
+              activeTagFilter = activeTagFilter === tag ? '' : tag;
+              const nextUrl = activeTagFilter ? `/blog?tag=${encodeURIComponent(activeTagFilter.slice(1))}` : '/blog';
+              window.history.replaceState({}, '', nextUrl);
+              renderList(searchInput.value);
+            });
+            tagsFilterRow.appendChild(btn);
+          });
+
+          if (sortedEntries.length > COLLAPSED_LIMIT) {
+            const moreBtn = document.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'panel-online-btn';
+            moreBtn.style.cssText = 'padding:3px 9px; font-size:11.5px; white-space:nowrap;';
+            moreBtn.textContent = blogTagsExpanded ? 'Свернуть ▴' : `Ещё +${sortedEntries.length - COLLAPSED_LIMIT} ▾`;
+            moreBtn.addEventListener('click', () => {
+              blogTagsExpanded = !blogTagsExpanded;
+              renderBlogTagsBar(sourcePosts);
+            });
+            tagsFilterRow.appendChild(moreBtn);
+          }
+        }
         function renderList(filterText = '', keepLimit = false) {
           if (!keepLimit) blogVisibleLimit = BLOG_PAGE_STEP;
 
