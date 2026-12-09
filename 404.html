@@ -3200,12 +3200,13 @@
       background: var(--border);
       flex-shrink: 0;
     }
-    #story a.tg-link-btn {
+        #story a.tg-link-btn {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 12px;
-      margin: 2px 0;
+      padding: 3px 11px;
+      margin: 1px 4px;
+      vertical-align: baseline;
       border-radius: 999px;
       border: 1px solid rgba(88, 166, 255, 0.45);
       background: rgba(88, 166, 255, 0.12);
@@ -3216,6 +3217,11 @@
       line-height: 1.35;
       transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
     }
+    #story[contenteditable="true"] a.tg-link-btn {
+      cursor: pointer;
+      user-select: all;
+    }
+
     #story a.tg-link-btn:hover {
       border-color: var(--link);
       background: rgba(88, 166, 255, 0.22);
@@ -12831,7 +12837,6 @@
               saveDraftToLocal();
               showToast(`Сокращено до ${hostLabel}`);
             });
-
             linkBar.querySelector('[data-link-act="button"]')?.addEventListener('click', ev => {
               ev.preventDefault();
               ev.stopPropagation();
@@ -12840,13 +12845,29 @@
               pushStoryUndoState();
               insertedAnchor.href = activeUrlForLink;
               insertedAnchor.classList.add('tg-link-btn');
+              insertedAnchor.setAttribute('contenteditable', 'false');
               if ((insertedAnchor.textContent || '').trim() === activeUrlForLink) {
                 insertedAnchor.textContent = hostLabel;
               }
+              if (!insertedAnchor.previousSibling) {
+                insertedAnchor.before(document.createTextNode('\u200B'));
+              }
+              const afterSpace = document.createTextNode(' ');
+              insertedAnchor.after(afterSpace);
+              const sel = window.getSelection();
+              if (sel) {
+                const r = document.createRange();
+                r.setStartAfter(afterSpace);
+                r.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(r);
+              }
+              storyEl.focus({ preventScroll: true });
               updatePublishState();
               saveDraftToLocal();
               showToast('Ссылка оформлена кнопкой');
             });
+
           }, 20);
         }
       }
@@ -27498,10 +27519,20 @@
         unwrapImageBlocksToPlainImg();
         if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
       }
-      syncCodeEditableState();
+            syncCodeEditableState();
       renderArticleTagsBar();
+      storyEl.querySelectorAll('a.tg-link-btn').forEach(btnA => {
+        btnA.setAttribute('contenteditable', canEdit ? 'false' : 'inherit');
+        if (canEdit) {
+          if (!btnA.previousSibling) btnA.before(document.createTextNode('\u200B'));
+          if (!btnA.nextSibling) btnA.after(document.createTextNode('\u200B'));
+        } else {
+          btnA.removeAttribute('contenteditable');
+        }
+      });
 
       cancelEditBtn.style.display = (canEdit && currentSlug) ? 'inline-flex' : 'none';
+
 
       if (canEdit) {
         articleAccessWrap.classList.remove('can-manage-access');
