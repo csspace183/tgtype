@@ -12056,15 +12056,7 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
-        let raceWinner = '';
-        let mirrorRaceAbort = null;
-
-        const revealLoadedImage = () => {
-          if (!raceWinner) raceWinner = 'primary';
-          if (raceWinner === 'primary' && mirrorRaceAbort) {
-            try { mirrorRaceAbort.abort(); } catch (e) {}
-            mirrorRaceAbort = null;
-          }
+                const revealLoadedImage = () => {
           if (!img.dataset.tgLoadMs && img._tgLoadStartAt) {
             img.dataset.tgLoadMs = String(Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)));
           }
@@ -12089,36 +12081,13 @@
         img.addEventListener('load', revealLoadedImage, { once: true });
 
         if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
-          // Параллельная гонка: запускаем основной сервер и быстрый CDN одновременно с 0-й мс
-          const fastMirrorUrl = buildMediaMirrorUrls(src)[0];
-          mirrorRaceAbort = new AbortController();
-          fetch(fastMirrorUrl, { signal: mirrorRaceAbort.signal })
-            .then(async res => {
-              if (!res.ok || raceWinner) return;
-              const blob = await res.blob();
-              if (raceWinner || !blob || blob.size < 128 || (blob.type || '').includes('text/html')) return;
-              if (img.complete && img.naturalWidth > 0) {
-                raceWinner = 'primary';
-                return;
-              }
-              raceWinner = 'mirror';
-              const blobUrl = URL.createObjectURL(blob);
-              img.dataset.tgFallbackDone = '1';
-              img.dataset.tgFallbackMirror = 'wsrv.nl';
-              img.dataset.tgFallbackReason = 'Резервный канал ответил быстрее основного';
-              img.dataset.tgBlobBytes = String(blob.size);
-              delete img.dataset.tgFallbackActive;
-              img.src = blobUrl;
-            })
-            .catch(() => {});
-
           img._tgSlowTimer = setTimeout(() => {
-            if (!raceWinner && (!img.complete || img.naturalWidth === 0)) {
-              raceWinner = 'fallback_chain';
-              handleBlockedRegionalMedia(img, 'Таймаут основного и 1-го зеркала (> 4.5 сек.)');
+            if (!img.complete || img.naturalWidth === 0) {
+              handleBlockedRegionalMedia(img, 'Таймаут основного сервера (> 1.5 сек.)');
             }
-          }, 4500);
+          }, 1500);
         }
+
 
       });
       if (typeof renderAdminImageSourceBadges === 'function') {
@@ -12335,7 +12304,7 @@
 
         }
         const titleElBox = box.querySelector('.tg-img-load-title');
-        if (titleElBox) titleElBox.textContent = 'Загрузка изображения (резервный канал)...';
+        if (titleElBox) titleElBox.textContent = 'Загрузка изображения...';
         const mirrors = buildMediaMirrorUrls(origSrc);
         (async () => {
           let recoveredBlobUrl = '';
