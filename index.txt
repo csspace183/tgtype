@@ -24377,19 +24377,21 @@
       updateBlogHeaderUI();
       setStatus('Загрузка публикаций...');
       try {
-        const BLOG_PAGE_STEP = blogPageSize;
+                const BLOG_PAGE_STEP = blogPageSize;
         const posts = [];
         const loadedIds = new Set();
         let lastCursorDoc = null;
         let hasMoreServerPosts = false;
         let isServerOrdered = true;
         let isFetchingMorePosts = false;
+        let totalServerPostsCount = null;
+
+        const baseCollectionQuery = adminMode
+          ? db.collection('articles_meta')
+          : db.collection('articles_meta').where('ownerUid', '==', currentUser.uid);
 
         const buildPagedMetaQuery = (cursorDoc = null, useLimit = true) => {
-          let q = db.collection('articles_meta');
-          if (!adminMode) {
-            q = q.where('ownerUid', '==', currentUser.uid);
-          }
+          let q = baseCollectionQuery;
           if (isServerOrdered) {
             q = q.orderBy('updatedAt', 'desc');
             if (cursorDoc) q = q.startAfter(cursorDoc);
@@ -24398,11 +24400,24 @@
           return q;
         };
 
+        const countPromise = typeof baseCollectionQuery.count === 'function'
+          ? baseCollectionQuery.count().get().then(cSnap => {
+              recordFirestoreOps(1, 0);
+              return Number(cSnap.data()?.count ?? 0);
+            }).catch(() => null)
+          : Promise.resolve(null);
+
         let snap = null;
         try {
-          snap = await buildPagedMetaQuery(null, true).get();
+          const [pageSnap, totalCnt] = await Promise.all([
+            buildPagedMetaQuery(null, true).get(),
+            countPromise
+          ]);
+          snap = pageSnap;
+          totalServerPostsCount = totalCnt;
           recordFirestoreOps(snap.size || 1, 0);
-          if (snap.docs.length === BLOG_PAGE_STEP) {
+          const knownTotal = totalServerPostsCount !== null ? totalServerPostsCount : Infinity;
+          if (snap.docs.length === BLOG_PAGE_STEP && snap.docs.length < knownTotal) {
             lastCursorDoc = snap.docs[snap.docs.length - 1];
             hasMoreServerPosts = true;
           }
@@ -25019,9 +25034,12 @@
                         ul.appendChild(li);
             window.bindAuthorEmojiPopover(li);
           });
-                             const shownCount = Math.min(count, blogVisibleLimit);
+                                       const shownCount = Math.min(count, blogVisibleLimit);
+          const effectiveTotal = (!hasMoreServerPosts || q || onlyTodayFilter || (adminMode && adminOnlyMine))
+            ? count
+            : Math.max(count, Number(totalServerPostsCount) || count);
 
-          const remainingCount = Math.max(0, count - shownCount);
+          const remainingCount = Math.max(0, effectiveTotal - shownCount);
           const canLoadMore = remainingCount > 0 || hasMoreServerPosts;
           const canCollapse = shownCount > BLOG_PAGE_STEP;
           if (canLoadMore) {
@@ -25036,7 +25054,7 @@
 
           if (onlyTodayFilter) {
             statusEl.className = 'status';
-            statusEl.innerHTML = `Показано статей за сегодня: <b>${shownCount}</b> (из ${count}) • <button type="button" id="resetTodayFilterBtn" class="mini-btn" style="padding:2px 9px; font-size:11.5px; margin-left:4px;">Показать все</button>`;
+            statusEl.innerHTML = `Показано статей за сегодня: <b>${shownCount}</b> (из ${effectiveTotal}) • <button type="button" id="resetTodayFilterBtn" class="mini-btn" style="padding:2px 9px; font-size:11.5px; margin-left:4px;">Показать все</button>`;
             statusEl.querySelector('#resetTodayFilterBtn')?.addEventListener('click', () => {
               onlyTodayFilter = false;
               window.history.replaceState({}, '', '/blog');
@@ -25044,8 +25062,9 @@
               renderList(searchInput.value);
             });
           } else {
-            setStatus(`Показано статей: ${shownCount} из ${count}`);
+            setStatus(`Показано статей: ${shownCount} из ${effectiveTotal}`);
           }
+
         }
         if (initialAuthorFilter) {
           searchInput.value = initialAuthorFilter;
