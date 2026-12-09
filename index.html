@@ -11320,9 +11320,83 @@
           return;
         }
       }
-      const html = cd ? cd.getData('text/html') : '';
+            const html = cd ? cd.getData('text/html') : '';
+      const hasRichMediaInHtml = Boolean(html && /<(?:img|iframe|video|audio)\b|tg-code-block|tg-cloud-media|tg-ymusic-embed|__TG_CLIP_IMG_/i.test(html));
+
+      if (text && !hasRichMediaInHtml) {
+        const cleanText = text.replace(/\r\n/g, '\n');
+        const rawLines = cleanText.split('\n');
+        const nonEmptyLines = rawLines.filter(l => l.trim().length > 0);
+        const isMultiLine = rawLines.length >= 2 && nonEmptyLines.length >= 2;
+
+        const hasCodeIndent = rawLines.some(l => /^(?: {2,}|\t+)\S/.test(l));
+        const hasCodeSyntax =
+          /(?:^|\n)\s*(?:const|let|var|function|async|await|return|if|else|for|while|try|catch|class|import|export|def|from|elif|print)\b/.test(cleanText) ||
+          /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^>]*)?>/.test(cleanText) ||
+          /=>|\bdocument\.|\bwindow\.|\bconsole\.|;\s*(?:\n|$)|\{\s*\n[\s\S]*\n\s*\}/.test(cleanText);
+        const isDirectCodePaste = isMultiLine && (hasCodeSyntax || (hasCodeIndent && rawLines.length >= 3));
+
+        if (isDirectCodePaste) {
+          pushStoryUndoState();
+          if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed')) {
+            storyEl.innerHTML = '';
+          }
+          const block = document.createElement('div');
+          block.className = 'tg-code-block';
+          block.setAttribute('contenteditable', 'false');
+          block.innerHTML = `
+            <div class="tg-code-head">
+              <div class="tg-code-head-left">
+                <span class="tg-code-lang" contenteditable="true" spellcheck="false">code</span>
+                <span class="tg-code-tag-wrap is-empty">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
+                <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+                <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+                <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
+              </div>
+              <div class="tg-code-head-right">
+                <button type="button" class="tg-code-del" title="Удалить блок">✕</button>
+              </div>
+            </div>
+            <div class="tg-code-body">
+              <pre><code contenteditable="true" spellcheck="false"></code></pre>
+            </div>
+            <div class="tg-code-foot">
+              <button type="button" class="tg-code-toggle">Развернуть ▾</button>
+              <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+            </div>
+          `;
+          const codeEl = block.querySelector('code');
+          codeEl.textContent = cleanText.replace(/\n+$/, '');
+          applyCodeHighlight(codeEl, false);
+
+          const afterP = document.createElement('p');
+          afterP.innerHTML = '<br>';
+          const edgePaste = getEdgeCaretState();
+          const sel = window.getSelection();
+          const range = (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode)))
+            ? sel.getRangeAt(0)
+            : savedPasteRange;
+
+          if (edgePaste && edgePaste.block && storyEl.contains(edgePaste.block)) {
+            clearEdgeCaret();
+            if (edgePaste.side === 'before') edgePaste.block.before(block, afterP);
+            else edgePaste.block.after(block, afterP);
+          } else if (range) {
+            range.deleteContents();
+            range.insertNode(afterP);
+            range.insertNode(block);
+          } else {
+            storyEl.append(block, afterP);
+          }
+          placeCaretAtBlockEdge(block, 'after');
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+      }
 
       if (html) {
+
         const clipIdsInPaste = Array.from(new Set(
           Array.from(html.matchAll(/__TG_CLIP_IMG_([^_"']+)_\d+__/g)).map(m => m[1])
         ));
