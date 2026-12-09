@@ -8446,9 +8446,29 @@
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
       if (isSelectionInsideCodeBlock()) return;
+      pushStoryUndoState();
+      const sel = window.getSelection();
+      let extractedPlainText = '';
+      let activeRange = null;
+
+      if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+        activeRange = sel.getRangeAt(0);
+        if (!activeRange.isCollapsed) {
+          const frag = activeRange.extractContents();
+          const tmpDiv = document.createElement('div');
+          tmpDiv.appendChild(frag);
+          tmpDiv.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+          tmpDiv.querySelectorAll('p, div, li, h3, blockquote').forEach((el, idx) => {
+            if (idx > 0) el.before('\n');
+          });
+          extractedPlainText = (tmpDiv.textContent || '')
+            .replace(/\r\n/g, '\n')
+            .replace(/\u00A0/g, ' ')
+            .replace(/\n+$/, '');
+        }
+      }
 
       const block = document.createElement('div');
-
       block.className = 'tg-code-block';
       block.setAttribute('contenteditable', 'false');
       block.innerHTML = `
@@ -8456,7 +8476,7 @@
           <div class="tg-code-head-left">
             <span class="tg-code-lang" contenteditable="true" spellcheck="false">code</span>
             <span class="tg-code-tag-wrap is-empty">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-                        <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
             <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
             <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
           </div>
@@ -8474,32 +8494,40 @@
         </div>
       `;
 
+      const codeEl = block.querySelector('code');
+      if (extractedPlainText) {
+        codeEl.textContent = extractedPlainText;
+        applyCodeHighlight(codeEl, false);
+      }
+
       const afterP = document.createElement('p');
       afterP.innerHTML = '<br>';
 
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-        const range = sel.getRangeAt(0);
-        range.deleteContents();
-        range.insertNode(afterP);
-        range.insertNode(block);
+      if (activeRange) {
+        activeRange.deleteContents();
+        const startParentEl = activeRange.startContainer.nodeType === 3
+          ? activeRange.startContainer.parentElement
+          : activeRange.startContainer;
+        const hostBlock = startParentEl?.closest('p, div, h3, blockquote, li');
+        if (hostBlock && hostBlock !== storyEl && storyEl.contains(hostBlock) && !(hostBlock.textContent || '').trim() && !hostBlock.querySelector('img, iframe, .tg-code-block')) {
+          hostBlock.replaceWith(block, afterP);
+        } else {
+          activeRange.insertNode(afterP);
+          activeRange.insertNode(block);
+        }
       } else {
         storyEl.appendChild(block);
         storyEl.appendChild(afterP);
       }
 
-      const codeEl = block.querySelector('code');
-      codeEl.focus();
+      if (extractedPlainText) {
+        placeCaretAtBlockEdge(block, 'after');
+      } else {
+        codeEl.focus();
+      }
       updatePublishState();
       saveDraftToLocal();
-    });
 
-    storyEl.addEventListener('focusout', e => {
-      const codeEl = e.target.closest('.tg-code-block code');
-      if (codeEl && storyEl.contains(codeEl)) {
-        applyCodeHighlight(codeEl, false);
-        updatePublishState();
-        saveDraftToLocal();
       }
     });
     // Выпадающее меню выравнивания
@@ -11607,20 +11635,25 @@
             const leftX = Math.max(12, Math.min(window.innerWidth - btnW - 12, window.scrollX + storyRect.right - btnW));
             suggestBtn.style.top = topY + 'px';
             suggestBtn.style.left = leftX + 'px';
-
-            const removeSuggest = () => suggestBtn.remove();
-            const autoHideTid = setTimeout(removeSuggest, 7000);
-            document.addEventListener('mousedown', e2 => {
-              if (e2.target !== suggestBtn && !suggestBtn.contains(e2.target)) {
-                clearTimeout(autoHideTid);
-                removeSuggest();
+            let autoHideTid = null;
+            const removeSuggest = () => {
+              if (autoHideTid) clearTimeout(autoHideTid);
+              storyEl.removeEventListener('input', onStoryEditAfterPaste);
+              suggestBtn.remove();
+            };
+            const onStoryEditAfterPaste = () => {
+              if (!suggestBtn.isConnected) {
+                storyEl.removeEventListener('input', onStoryEditAfterPaste);
+                return;
               }
-            }, { once: true });
+              if (autoHideTid) clearTimeout(autoHideTid);
+              autoHideTid = setTimeout(removeSuggest, 7000);
+            };
+            storyEl.addEventListener('input', onStoryEditAfterPaste);
 
             suggestBtn.addEventListener('click', ev => {
               ev.preventDefault();
               ev.stopPropagation();
-              clearTimeout(autoHideTid);
               removeSuggest();
 
               pushStoryUndoState();
@@ -11998,22 +12031,26 @@
           const leftX = Math.max(12, Math.min(window.innerWidth - btnW - 12, window.scrollX + storyRect.right - btnW));
           suggestBtn.style.top = topY + 'px';
           suggestBtn.style.left = leftX + 'px';
-
-          const removeSuggest = () => suggestBtn.remove();
-          const autoHideTid = setTimeout(removeSuggest, 7000);
-          document.addEventListener('mousedown', e2 => {
-            if (e2.target !== suggestBtn && !suggestBtn.contains(e2.target)) {
-              clearTimeout(autoHideTid);
-              removeSuggest();
+          let autoHideTid = null;
+          const removeSuggest = () => {
+            if (autoHideTid) clearTimeout(autoHideTid);
+            storyEl.removeEventListener('input', onStoryEditAfterPaste);
+            suggestBtn.remove();
+          };
+          const onStoryEditAfterPaste = () => {
+            if (!suggestBtn.isConnected) {
+              storyEl.removeEventListener('input', onStoryEditAfterPaste);
+              return;
             }
-          }, { once: true });
+            if (autoHideTid) clearTimeout(autoHideTid);
+            autoHideTid = setTimeout(removeSuggest, 7000);
+          };
+          storyEl.addEventListener('input', onStoryEditAfterPaste);
 
           suggestBtn.addEventListener('click', ev => {
             ev.preventDefault();
             ev.stopPropagation();
-            clearTimeout(autoHideTid);
             removeSuggest();
-
             pushStoryUndoState();
             const codeBlock = buildCodeBlockFromPlain(cleanText);
             const afterP = document.createElement('p');
