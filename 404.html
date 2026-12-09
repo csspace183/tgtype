@@ -13402,14 +13402,13 @@
       updatePublishState();
       try {
         const mediaHash = await computeBlobSha256(file);
-        const cachedMedia = mediaHash ? await lookupCachedMediaByHash(mediaHash, isAudio ? 'audio' : 'video', file.size) : null;
+        const cachedMedia = mediaHash ? await lookupCachedMediaByHash(mediaHash, isAudio ? 'audio' : 'video') : null;
         let secureUrl = cachedMedia?.url || '';
         let finalTitle = cleanName;
         let uploadedBytes = Number(cachedMedia?.bytes || file.size || 0);
         if (!secureUrl) {
-          const uniqueUploadName = `${Date.now()}_${cleanName}`;
           const fd = new FormData();
-          fd.append('file', file, uniqueUploadName);
+          fd.append('file', file);
           fd.append('upload_preset', cloudinaryUploadPreset);
           const cloudHost = ['api', 'cloudinary', 'com'].join('.');
           const endpoint = ['https:', '', cloudHost, 'v1_1', encodeURIComponent(cloudinaryCloudName), 'video', 'upload'].join('/');
@@ -13504,7 +13503,7 @@
         img.src = url;
       });
     }
-              async function lookupCachedMediaByHash(hashKey, kind = 'image', expectedBytes = 0) {
+     async function lookupCachedMediaByHash(hashKey, kind = 'image') {
       if (!hashKey) return null;
       const localMap = readLocalMediaHashCache();
       let found = localMap[hashKey] || null;
@@ -13518,9 +13517,6 @@
         } catch (e) {}
       }
       if (!found || !found.url) return null;
-      if (expectedBytes > 0 && Number(found.bytes || 0) > 0 && Math.abs(Number(found.bytes) - expectedBytes) > 64) {
-        return null;
-      }
 
       if (kind === 'image' && /^https?:\/\/[^/]*ibb\.co\//i.test(found.url)) {
         return found;
