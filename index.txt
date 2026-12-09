@@ -7434,15 +7434,33 @@
       updatePublishState();
     }
     let storyDirtyFast = false;
-
     function normalizeHtmlForDiff(rawHtml) {
-      return String(rawHtml || '')
+      const box = document.createElement('div');
+      box.innerHTML = String(rawHtml || '');
+      box.querySelectorAll('.tg-ap-controls, .tg-ap-auto-btn, .tg-vp-center-btn, .tg-vp-controls, .tg-img-load-box, .tg-admin-img-ui, .tg-edge-anchor').forEach(el => el.remove());
+      box.querySelectorAll('.tg-code-lines, .tg-code-line-count').forEach(el => el.remove());
+      box.querySelectorAll('.tg-img-block').forEach(w => {
+        const im = w.querySelector('img');
+        if (im) w.replaceWith(im);
+        else w.remove();
+      });
+      box.querySelectorAll('.tg-cloud-media').forEach(card => {
+        card.classList.remove('is-paused', 'is-selected-block', 'is-edge-caret-before', 'is-edge-caret-after');
+      });
+      box.querySelectorAll('img').forEach(im => {
+        im.removeAttribute('width');
+        im.removeAttribute('height');
+        delete im.dataset.tgLoadBound;
+        delete im.dataset.tgOrigSrc;
+        delete im.dataset.tgLoadMs;
+        delete im.dataset.clipThumb;
+      });
+      return box.innerHTML
         .replace(/[\u200B\u00A0]/g, ' ')
         .replace(/<(p|div)>\s*(?:<br\s*\/?>)?\s*<\/\1>/gi, '')
         .replace(/^(?:\s|<br\s*\/?>)+|(?:\s|<br\s*\/?>)+$/gi, '')
         .trim();
     }
-
     function hasUnsavedChanges() {
       if (normalizeHtmlForDiff(titleEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.title)) return true;
       if (currentUser && isAdmin(currentUser) && metaInfoEl.innerText.trim() !== initialSnapshot.meta) return true;
