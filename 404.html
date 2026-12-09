@@ -2883,10 +2883,32 @@
       color: var(--text);
       border-color: var(--text);
     }
-    #story[contenteditable="true"] .tg-code-edit,
+        #story[contenteditable="true"] .tg-code-edit,
     .no-edit-rights .tg-code-edit {
       display: none !important;
     }
+    .tg-code-unwrap {
+      background: none;
+      color: var(--muted);
+      border: 1px solid var(--code-border);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+    .tg-code-unwrap:hover {
+      color: var(--text);
+      border-color: var(--text);
+    }
+    #story[contenteditable="false"] .tg-code-unwrap {
+      display: none !important;
+    }
+
     .tg-code-head-toggle {
       background: none;
       color: var(--muted);
@@ -8246,13 +8268,15 @@
         foot.className = 'tg-code-foot';
         block.appendChild(foot);
       }
-           foot.innerHTML = `
+               foot.innerHTML = `
         <button type="button" class="tg-code-toggle">Развернуть ▾</button>
         <div class="tg-code-foot-right">
+          <button type="button" class="tg-code-unwrap" title="Убрать рамку кода и вернуть обычный текст">В обычный текст</button>
           <span class="tg-code-line-count"></span>
           <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
         </div>
       `;
+
       updateCodeLineNumbers(block);
 
     }
@@ -10616,7 +10640,45 @@
         }
         return;
       }
-            const toggleCodeBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle');
+                  const unwrapCodeBtn = e.target.closest('.tg-code-unwrap');
+      if (unwrapCodeBtn && storyEl.contains(unwrapCodeBtn)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isViewMode) return;
+        const block = unwrapCodeBtn.closest('.tg-code-block');
+        const codeEl = block?.querySelector('code');
+        if (!block || !codeEl) return;
+
+        pushStoryUndoState();
+        const cloneCode = codeEl.cloneNode(true);
+        cloneCode.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+        let rawText = (cloneCode.textContent || '').replace(/\r\n/g, '\n');
+        if (rawText.endsWith('\n\n')) rawText = rawText.slice(0, -1);
+
+        const frag = document.createDocumentFragment();
+        const lines = rawText.split('\n');
+        let lastP = null;
+        lines.forEach(line => {
+          const p = document.createElement('p');
+          if (line.trim()) {
+            p.appendChild(linkifyTextWithUrls(line));
+          } else {
+            p.innerHTML = '<br>';
+          }
+          frag.appendChild(p);
+          lastP = p;
+        });
+
+        clearEdgeCaret();
+        block.replaceWith(frag);
+        if (lastP) placeCaretAtEnd(lastP);
+        updatePublishState();
+        saveDraftToLocal();
+        showToast('Возвращено в обычный текст');
+        return;
+      }
+
+      const toggleCodeBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle');
 
       if (toggleCodeBtn && storyEl.contains(toggleCodeBtn)) {
         e.preventDefault();
@@ -10626,8 +10688,9 @@
         updateCodeToggleUI(block);
       }
     });
-    storyEl.addEventListener('mousedown', e => {
-      const codeActionBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle, .tg-code-copy, .tg-code-head-download, .tg-code-del');
+        storyEl.addEventListener('mousedown', e => {
+      const codeActionBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle, .tg-code-copy, .tg-code-head-download, .tg-code-del, .tg-code-unwrap');
+
       if (codeActionBtn && storyEl.contains(codeActionBtn)) {
         e.preventDefault();
       }
