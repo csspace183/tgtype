@@ -3252,17 +3252,34 @@
       margin-bottom: 10px;
       min-width: 0;
     }
-    #story .tg-cloud-media.is-audio .tg-cloud-audio-title {
+        #story .tg-cloud-media.is-audio .tg-cloud-audio-title {
       color: #f0f4f8;
       font-size: 13.5px;
       margin-bottom: 0;
       padding-right: 0;
-      min-width: 0;
+      min-width: 40px;
       max-width: 62%;
       flex: 0 1 auto;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      outline: none;
+    }
+    #story[contenteditable="true"] .tg-cloud-media.is-audio .tg-cloud-audio-title {
+      cursor: text;
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.45);
+      padding-bottom: 1px;
+    }
+    #story[contenteditable="true"] .tg-cloud-media.is-audio .tg-cloud-audio-title:focus {
+      border-bottom-color: #3b82f6;
+      max-width: 75%;
+    }
+    #story[contenteditable="true"] .tg-cloud-media.is-audio .tg-cloud-audio-title:empty::before {
+      content: "Название аудиозаписи...";
+      color: #64748b;
+      pointer-events: none;
     }
 
     #story[contenteditable="true"] .tg-cloud-audio-head {
@@ -8394,8 +8411,14 @@
       storyEl.querySelectorAll('.tg-code-block .tg-code-tag').forEach(tag => {
         tag.contentEditable = canEdit ? 'true' : 'false';
       });
-      storyEl.querySelectorAll('.prem-card-head, .prem-feature-title, .prem-feature-desc').forEach(el => {
+            storyEl.querySelectorAll('.prem-card-head, .prem-feature-title, .prem-feature-desc, .tg-cloud-audio-title').forEach(el => {
         el.contentEditable = canEdit ? 'true' : 'false';
+        if (!canEdit && el.classList.contains('tg-cloud-audio-title')) {
+          const cleanTrackName = (el.textContent || '').replace(/\s+/g, ' ').trim() || 'Аудиозапись';
+          el.textContent = cleanTrackName;
+          const card = el.closest('.tg-cloud-media');
+          if (card) card.dataset.title = cleanTrackName;
+        }
       });
     }
 
@@ -10497,9 +10520,10 @@
         }
         const clickedCard = e.target.closest('.tg-code-block, .tg-ymusic-embed, .tg-img-block, .tg-cloud-media');
         const isMultiMod = e.ctrlKey || e.metaKey || e.shiftKey;
-        const blockedInner = isMultiMod
+                const blockedInner = isMultiMod
           ? e.target.closest('button, input, iframe')
-          : e.target.closest('button, input, code, pre, .tg-code-body, .tg-code-lang, .tg-code-tag, iframe');
+          : e.target.closest('button, input, code, pre, .tg-code-body, .tg-code-lang, .tg-code-tag, .tg-cloud-audio-title, iframe');
+
         if (clickedCard && storyEl.contains(clickedCard) && !blockedInner) {
           const rect = clickedCard.getBoundingClientRect();
           const side = (e.clientX - rect.left) > (rect.width / 2) ? 'after' : 'before';
@@ -10884,10 +10908,18 @@
           }
         }
       }
+      const activeAudioTitle = e.target.closest('.tg-cloud-audio-title');
+      if (activeAudioTitle && storyEl.contains(activeAudioTitle) && e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        activeAudioTitle.blur();
+        return;
+      }
 
       const activeHeadField = e.target.closest('.tg-code-lang, .tg-code-tag');
 
       if (activeHeadField && storyEl.contains(activeHeadField) && e.key === 'Enter') {
+
         e.preventDefault();
         e.stopPropagation();
         const codeTarget = activeHeadField.closest('.tg-code-block')?.querySelector('code');
@@ -11105,13 +11137,23 @@
         saveDraftToLocal();
         return;
       }
-      const langEdit = e.target.closest('.tg-code-lang');
+            const langEdit = e.target.closest('.tg-code-lang');
       if (langEdit && storyEl.contains(langEdit)) {
         langEdit.dataset.customTitle = '1';
         updatePublishState();
         saveDraftToLocal();
         return;
       }
+      const audioTitleEdit = e.target.closest('.tg-cloud-audio-title');
+      if (audioTitleEdit && storyEl.contains(audioTitleEdit)) {
+        const cleanTitle = (audioTitleEdit.textContent || '').replace(/\r?\n/g, ' ');
+        const card = audioTitleEdit.closest('.tg-cloud-media');
+        if (card) card.dataset.title = cleanTitle.trim() || 'Аудиозапись';
+        updatePublishState();
+        saveDraftToLocal();
+        return;
+      }
+
             const codeEdit = e.target.closest('.tg-code-block code');
       if (codeEdit && storyEl.contains(codeEdit)) {
         if (!codeEdit.textContent.trim() && codeEdit.innerHTML !== '') {
