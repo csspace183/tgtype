@@ -1151,34 +1151,83 @@
         #story[contenteditable="false"] img:hover {
       opacity: 0.94;
     }
-    .tg-admin-img-src-wrap {
+        .tg-admin-img-src-wrap {
       position: relative;
       display: block;
       width: 100%;
     }
-    .tg-admin-img-src-badge {
+    .tg-admin-img-ui {
       display: none;
       position: absolute;
       top: 8px;
       right: 8px;
-      z-index: 6;
-      padding: 2px 8px;
+      z-index: 12;
+      pointer-events: auto;
+    }
+    body.is-admin-user #story[contenteditable="false"] .tg-admin-img-ui {
+      display: inline-block;
+    }
+    .tg-admin-img-src-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
       border-radius: 6px;
-      background: rgba(15, 23, 42, 0.78);
+      background: rgba(15, 23, 42, 0.84);
       backdrop-filter: blur(4px);
       -webkit-backdrop-filter: blur(4px);
-      border: 1px solid rgba(88, 166, 255, 0.45);
+      border: 1px solid rgba(88, 166, 255, 0.5);
       color: #58a6ff;
       font-size: 11px;
       font-weight: 700;
       line-height: 1.3;
-      pointer-events: none;
+      cursor: pointer;
       user-select: none;
+      transition: transform 0.14s ease, filter 0.14s ease;
     }
-    body.is-admin-user #story[contenteditable="false"] .tg-admin-img-src-badge {
-      display: inline-block;
+    .tg-admin-img-src-badge:hover {
+      transform: scale(1.04);
+      filter: brightness(1.12);
     }
-
+    .tg-admin-img-src-badge.is-firebase {
+      border-color: rgba(245, 176, 20, 0.55);
+      color: #f5b014;
+    }
+    .tg-admin-img-src-badge.is-fallback {
+      border-color: rgba(255, 107, 107, 0.6);
+      color: #ff6b6b;
+    }
+    .tg-admin-img-popover {
+      left: auto !important;
+      right: 0 !important;
+      transform: none !important;
+      width: 268px !important;
+      z-index: 98 !important;
+      cursor: default;
+    }
+    .tg-admin-img-meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 12px;
+      line-height: 1.4;
+      padding: 3px 0;
+      border-bottom: 1px solid var(--border-light);
+    }
+    .tg-admin-img-meta-row:last-of-type {
+      border-bottom: none;
+    }
+    .tg-admin-img-meta-lbl {
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .tg-admin-img-meta-val {
+      color: var(--text);
+      font-weight: 600;
+      text-align: right;
+      word-break: break-word;
+    }
         /* Lightbox для картинок в режиме чтения (во весь экран) */
     .lightbox-overlay {
       position: fixed;
@@ -11989,6 +12038,8 @@
 
         const hostNode = img.closest('.tg-img-block') || img;
         if (!hostNode || !hostNode.parentNode) return;
+        img._tgLoadStartAt = performance.now();
+        img.dataset.tgOrigSrc = src;
 
         const box = document.createElement('div');
         box.className = 'tg-img-load-box';
@@ -12007,6 +12058,9 @@
         img._tgLoadBox = box;
 
         const revealLoadedImage = () => {
+          if (!img.dataset.tgLoadMs && img._tgLoadStartAt) {
+            img.dataset.tgLoadMs = String(Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)));
+          }
           if (img._tgSlowTimer) {
             clearTimeout(img._tgSlowTimer);
             img._tgSlowTimer = null;
@@ -12021,12 +12075,16 @@
           hostNode.style.overflow = '';
           hostNode.style.pointerEvents = '';
           hostNode.style.display = '';
+          if (typeof renderAdminImageSourceBadges === 'function') {
+            renderAdminImageSourceBadges(rootEl);
+          }
         };
         img.addEventListener('load', revealLoadedImage, { once: true });
+
         if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
-              handleBlockedRegionalMedia(img);
+              handleBlockedRegionalMedia(img, 'Таймаут основного сервера (> 4.5 сек.)');
             }
           }, 4500);
         }
@@ -12035,27 +12093,113 @@
         renderAdminImageSourceBadges(rootEl);
       }
     }
-    function detectImageStorageLabel(rawSrc, isFallback = false) {
+
+    function detectImageStorageInfo(rawSrc, isFallback = false) {
       const s = String(rawSrc || '').trim();
       let baseName = 'Внешний URL';
-      if (!s) baseName = 'Неизвестно';
-      else if (s.startsWith('data:image/')) baseName = 'Firebase';
-      else if (/^https?:\/\/[^/]*ibb\.co\//i.test(s)) baseName = 'ImgBB';
-      else if (/^https?:\/\/res\.cloudinary\.com\//i.test(s)) baseName = 'Cloudinary';
-      else {
+      let kind = 'external';
+      if (!s) {
+        baseName = 'Неизвестно';
+      } else if (s.startsWith('data:image/')) {
+        baseName = 'Firebase';
+        kind = 'firebase';
+      } else if (/^https?:\/\/[^/]*ibb\.co\//i.test(s)) {
+        baseName = 'ImgBB';
+        kind = 'imgbb';
+      } else if (/^https?:\/\/res\.cloudinary\.com\//i.test(s)) {
+        baseName = 'Cloudinary';
+        kind = 'cloudinary';
+      } else {
         try {
           baseName = new URL(s).hostname.replace(/^www\./i, '');
         } catch (e) {}
       }
-      return isFallback ? `${baseName} (резервный канал)` : baseName;
+      if (isFallback) {
+        return { baseName, label: `${baseName} (резервный канал)`, tone: 'fallback' };
+      }
+      return { baseName, label: baseName, tone: kind === 'firebase' ? 'firebase' : 'primary' };
     }
+
+    function formatImgDiagBytes(bytes) {
+      const b = Number(bytes) || 0;
+      if (!b) return '—';
+      if (b < 1024) return `${b} Б`;
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} КБ`;
+      return `${(b / (1024 * 1024)).toFixed(2)} МБ`;
+    }
+
+    function buildAdminImgPopoverHtml(img) {
+      const origSrc = img.dataset.tgOrigSrc || img.getAttribute('src') || '';
+      const isFb = img.dataset.tgFallbackDone === '1' || (img.src || '').startsWith('blob:');
+      const info = detectImageStorageInfo(origSrc, isFb);
+
+      const loadMs = Number(img.dataset.tgLoadMs || 0);
+      const timeStr = loadMs > 0
+        ? (loadMs >= 1000 ? `${(loadMs / 1000).toFixed(2)} сек.` : `${loadMs} мс`)
+        : 'из кэша браузера';
+
+      const nw = img.naturalWidth || parseInt(img.getAttribute('width') || '0', 10);
+      const nh = img.naturalHeight || parseInt(img.getAttribute('height') || '0', 10);
+      const dimStr = (nw > 0 && nh > 0) ? `${nw} × ${nh} px` : 'определяется...';
+
+      let sizeBytes = Number(img.dataset.tgBlobBytes || 0);
+      if (!sizeBytes && origSrc.startsWith('data:image/')) {
+        const comma = origSrc.indexOf(',');
+        if (comma > -1) sizeBytes = Math.round((origSrc.length - comma - 1) * 0.75);
+      }
+      const sizeStr = formatImgDiagBytes(sizeBytes);
+
+      const channelStr = isFb
+        ? `Резервный канал (${escapeHtml(img.dataset.tgFallbackMirror || 'прокси')})`
+        : 'Прямой (основной сервер)';
+      const reasonStr = isFb
+        ? escapeHtml(img.dataset.tgFallbackReason || 'Основной хост не ответил')
+        : 'Без ошибок';
+
+      const colorHex = info.tone === 'fallback' ? '#ff6b6b' : (info.tone === 'firebase' ? '#f5b014' : '#58a6ff');
+      const canCopyUrl = /^https?:\/\//i.test(origSrc);
+
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px; padding-bottom:6px; border-bottom:1px solid var(--border-light);">
+          <span style="font-size:11.5px; font-weight:700; color:${colorHex};">Диагностика изображения</span>
+          ${canCopyUrl ? '<button type="button" class="panel-online-btn tg-admin-copy-img-url" style="padding:2px 7px; font-size:10.5px;">URL</button>' : ''}
+        </div>
+        <div class="tg-admin-img-meta-row">
+          <span class="tg-admin-img-meta-lbl">Хранилище:</span>
+          <span class="tg-admin-img-meta-val" style="color:${colorHex};">${escapeHtml(info.baseName)}</span>
+        </div>
+        <div class="tg-admin-img-meta-row">
+          <span class="tg-admin-img-meta-lbl">Канал:</span>
+          <span class="tg-admin-img-meta-val">${channelStr}</span>
+        </div>
+        ${isFb ? `
+        <div class="tg-admin-img-meta-row">
+          <span class="tg-admin-img-meta-lbl">Причина:</span>
+          <span class="tg-admin-img-meta-val" style="color:#ff6b6b;">${reasonStr}</span>
+        </div>` : ''}
+        <div class="tg-admin-img-meta-row">
+          <span class="tg-admin-img-meta-lbl">Время загрузки:</span>
+          <span class="tg-admin-img-meta-val">${timeStr}</span>
+        </div>
+        <div class="tg-admin-img-meta-row">
+          <span class="tg-admin-img-meta-lbl">Разрешение:</span>
+          <span class="tg-admin-img-meta-val">${dimStr}</span>
+        </div>
+        <div class="tg-admin-img-meta-row">
+          <span class="tg-admin-img-meta-lbl">Размер файла:</span>
+          <span class="tg-admin-img-meta-val">${sizeStr}</span>
+        </div>
+      `;
+    }
+
     function renderAdminImageSourceBadges(rootEl = storyEl) {
       if (!rootEl || !isViewMode) return;
       rootEl.querySelectorAll('img').forEach(img => {
         if (img.closest('.tg-code-block, .tg-img-load-box')) return;
         const origSrc = img.dataset.tgOrigSrc || img.getAttribute('src') || '';
+        if (!img.dataset.tgOrigSrc && origSrc) img.dataset.tgOrigSrc = origSrc;
         const isFb = img.dataset.tgFallbackDone === '1' || (img.src || '').startsWith('blob:');
-        const label = detectImageStorageLabel(origSrc, isFb);
+        const info = detectImageStorageInfo(origSrc, isFb);
 
         let wrap = img.parentElement;
         if (!wrap || !wrap.classList.contains('tg-admin-img-src-wrap')) {
@@ -12067,23 +12211,63 @@
           img.replaceWith(wrap);
           wrap.appendChild(img);
         }
-        let badge = wrap.querySelector('.tg-admin-img-src-badge');
-        if (!badge) {
-          badge = document.createElement('span');
-          badge.className = 'tg-admin-img-src-badge';
-          wrap.appendChild(badge);
-        }
-        badge.textContent = label;
-      });
-    }
 
-    function handleBlockedRegionalMedia(mediaEl) {
+        let uiBox = wrap.querySelector('.tg-admin-img-ui');
+        if (!uiBox) {
+          uiBox = document.createElement('span');
+          uiBox.className = 'tg-admin-img-ui';
+          uiBox.innerHTML = `
+            <button type="button" class="tg-admin-img-src-badge" title="Нажмите, чтобы посмотреть детали загрузки"></button>
+            <div class="nick-emoji-popover tg-admin-img-popover"></div>
+          `;
+          wrap.appendChild(uiBox);
+
+          const badgeBtn = uiBox.querySelector('.tg-admin-img-src-badge');
+          const popBox = uiBox.querySelector('.tg-admin-img-popover');
+
+          badgeBtn.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            const willOpen = !popBox.classList.contains('open');
+            document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
+            if (willOpen) {
+              popBox.innerHTML = buildAdminImgPopoverHtml(img);
+              popBox.querySelector('.tg-admin-copy-img-url')?.addEventListener('click', ev => {
+                ev.stopPropagation();
+                navigator.clipboard?.writeText(img.dataset.tgOrigSrc || '');
+                showToast('Ссылка на оригинал скопирована');
+              });
+              popBox.classList.add('open');
+            }
+          });
+          popBox.addEventListener('click', e => e.stopPropagation());
+        }
+
+        const badge = uiBox.querySelector('.tg-admin-img-src-badge');
+        if (badge) {
+          badge.textContent = info.label;
+          badge.classList.toggle('is-firebase', info.tone === 'firebase');
+          badge.classList.toggle('is-fallback', info.tone === 'fallback');
+        }
+      });
+
+      if (!window.__tgAdminImgPopCloseBound) {
+        window.__tgAdminImgPopCloseBound = true;
+        document.addEventListener('click', () => {
+          document.querySelectorAll('.tg-admin-img-popover.open').forEach(p => p.classList.remove('open'));
+        });
+      }
+    }
+    function handleBlockedRegionalMedia(mediaEl, reasonMsg = 'Ошибка сети / блокировка хоста') {
       if (!mediaEl || mediaEl.dataset.tgFallbackActive === '1' || mediaEl.dataset.tgFallbackDone === '1') return;
       if (!isViewMode && !isSmsRoute) return;
-      const origSrc = (mediaEl.currentSrc || mediaEl.getAttribute('src') || '').trim();
+      const origSrc = (mediaEl.dataset.tgOrigSrc || mediaEl.currentSrc || mediaEl.getAttribute('src') || '').trim();
       if (!EXTERNAL_MEDIA_HOST_RE.test(origSrc)) return;
 
+      mediaEl.dataset.tgOrigSrc = origSrc;
+      mediaEl.dataset.tgFallbackReason = reasonMsg;
       mediaEl.dataset.tgFallbackActive = '1';
+
       if (mediaEl._tgSlowTimer) {
         clearTimeout(mediaEl._tgSlowTimer);
         mediaEl._tgSlowTimer = null;
@@ -12120,10 +12304,11 @@
         }
         const titleElBox = box.querySelector('.tg-img-load-title');
         if (titleElBox) titleElBox.textContent = 'Загрузка изображения (резервный канал)...';
-
         const mirrors = buildMediaMirrorUrls(origSrc);
         (async () => {
           let recoveredBlobUrl = '';
+          let usedMirrorHost = '';
+          let recoveredBytes = 0;
           for (const mirrorUrl of mirrors) {
             const ctrl = new AbortController();
             const tid = setTimeout(() => ctrl.abort(), 9000);
@@ -12135,13 +12320,18 @@
               if (!blob || blob.size < 128) continue;
               if ((blob.type || '').includes('text/html')) continue;
               recoveredBlobUrl = URL.createObjectURL(blob);
+              recoveredBytes = blob.size;
+              try { usedMirrorHost = new URL(mirrorUrl).hostname; } catch (e) {}
               break;
             } catch (e) {
               clearTimeout(tid);
             }
           }
+
           if (recoveredBlobUrl) {
             mediaEl.dataset.tgFallbackDone = '1';
+            if (usedMirrorHost) mediaEl.dataset.tgFallbackMirror = usedMirrorHost;
+            if (recoveredBytes > 0) mediaEl.dataset.tgBlobBytes = String(recoveredBytes);
             delete mediaEl.dataset.tgFallbackActive;
             mediaEl.src = recoveredBlobUrl;
             if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
@@ -25514,7 +25704,7 @@
           ifr.style.display = '';
           delete ifr.dataset.ytChecked;
         });
-                storyEl.querySelectorAll('.tg-admin-img-src-badge').forEach(b => b.remove());
+        storyEl.querySelectorAll('.tg-admin-img-ui, .tg-admin-img-src-badge').forEach(b => b.remove());
         storyEl.querySelectorAll('.tg-admin-img-src-wrap').forEach(w => {
           const innerImg = w.querySelector('img');
           if (innerImg) w.replaceWith(innerImg);
