@@ -24375,14 +24375,43 @@
         }
       };
       updateBlogHeaderUI();
-
       setStatus('Загрузка публикаций...');
       try {
-        let metaQuery = db.collection('articles_meta');
-        if (!adminMode) {
-          metaQuery = metaQuery.where('ownerUid', '==', currentUser.uid);
+        const BLOG_PAGE_STEP = blogPageSize;
+        const posts = [];
+        const loadedIds = new Set();
+        let lastCursorDoc = null;
+        let hasMoreServerPosts = false;
+        let isServerOrdered = true;
+        let isFetchingMorePosts = false;
+
+        const buildPagedMetaQuery = (cursorDoc = null, useLimit = true) => {
+          let q = db.collection('articles_meta');
+          if (!adminMode) {
+            q = q.where('ownerUid', '==', currentUser.uid);
+          }
+          if (isServerOrdered) {
+            q = q.orderBy('updatedAt', 'desc');
+            if (cursorDoc) q = q.startAfter(cursorDoc);
+            if (useLimit) q = q.limit(BLOG_PAGE_STEP);
+          }
+          return q;
+        };
+
+        let snap = null;
+        try {
+          snap = await buildPagedMetaQuery(null, true).get();
+          recordFirestoreOps(snap.size || 1, 0);
+          if (snap.docs.length === BLOG_PAGE_STEP) {
+            lastCursorDoc = snap.docs[snap.docs.length - 1];
+            hasMoreServerPosts = true;
+          }
+        } catch (orderErr) {
+          isServerOrdered = false;
+          snap = await buildPagedMetaQuery(null, false).get();
+          recordFirestoreOps(snap.size || 1, 0);
+          hasMoreServerPosts = false;
         }
-        let snap = await metaQuery.get();
 
         // Одноразовая фоновая миграция старых статей в лёгкую коллекцию articles_meta
         if (snap.empty) {
@@ -24391,12 +24420,13 @@
             fullQuery = fullQuery.where('ownerUid', '==', currentUser.uid);
           }
           const fullSnap = await fullQuery.get();
+          recordFirestoreOps(fullSnap.size || 1, 0);
           if (fullSnap.empty) {
             setStatus(adminMode ? 'Пока нет ни одной статьи.' : 'Здесь пока пусто — вы ещё ничего не опубликовали.');
             return;
           }
           const enc = new TextEncoder();
-          const posts = [];
+          const migratedList = [];
           await Promise.all(fullSnap.docs.map(doc => {
             const d = doc.data() || {};
             const lightObj = {
@@ -24413,28 +24443,36 @@
               bytesSize: enc.encode(JSON.stringify(d)).length + 64,
               imgCount: (String(d.story || '').match(/<img\b/gi) || []).length
             };
-            posts.push({ id: doc.id, ...lightObj });
+            migratedList.push({ id: doc.id, ...lightObj });
             return db.collection('articles_meta').doc(doc.id).set(lightObj, { merge: true }).catch(() => {});
           }));
-          snap = { docs: posts.map(p => ({ id: p.id, data: () => p })), forEach: cb => posts.forEach(p => cb({ id: p.id, data: () => p })) };
+          migratedList.forEach(p => {
+            loadedIds.add(p.id);
+            posts.push(p);
+          });
+          hasMoreServerPosts = false;
+        } else {
+          snap.forEach(doc => {
+            if (!loadedIds.has(doc.id)) {
+              loadedIds.add(doc.id);
+              posts.push({ id: doc.id, ...doc.data() });
+            }
+          });
         }
 
-        const posts = [];
-        snap.forEach(doc => posts.push({ id: doc.id, ...doc.data() }));
-
         posts.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-               const bannedUidSet = new Set();
+        const bannedUidSet = new Set();
         const bannedIpSet = new Set();
         const bannedUaSet = new Set();
         if (adminMode) {
           try {
             const buSnap = await db.collection('banned_users').get();
+            recordFirestoreOps(buSnap.size || 1, 0);
             buSnap.forEach(d => { if (isBanStillActive(d.data())) bannedUidSet.add(d.id); });
           } catch (e) {}
         }
 
         const ul = document.createElement('ul');
-
         ul.className = 'posts-list';
 
         const globeSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
@@ -24455,20 +24493,53 @@
           if (checks[0]) checks[0].textContent = isPrivate ? '' : '✓';
           if (checks[1]) checks[1].textContent = isPrivate ? '✓' : '';
         }
-                updateBlogHeaderUI();
+        updateBlogHeaderUI();
         const blogTodayStart = new Date();
         blogTodayStart.setHours(0, 0, 0, 0);
         const blogTodayStartTs = blogTodayStart.getTime();
-        const BLOG_PAGE_STEP = blogPageSize;
         let blogVisibleLimit = BLOG_PAGE_STEP;
+
+        async function fetchServerPostsChunk(fetchAllRemaining = false) {
+          if (!hasMoreServerPosts || isFetchingMorePosts) return;
+          isFetchingMorePosts = true;
+          loadMoreBtn.disabled = true;
+          loadMoreBtn.textContent = 'Загрузка...';
+          try {
+            const nextSnap = await buildPagedMetaQuery(lastCursorDoc, !fetchAllRemaining).get();
+            recordFirestoreOps(nextSnap.size || 1, 0);
+            nextSnap.forEach(doc => {
+              if (!loadedIds.has(doc.id)) {
+                loadedIds.add(doc.id);
+                posts.push({ id: doc.id, ...doc.data() });
+              }
+            });
+            if (!fetchAllRemaining && nextSnap.docs.length === BLOG_PAGE_STEP) {
+              lastCursorDoc = nextSnap.docs[nextSnap.docs.length - 1];
+              hasMoreServerPosts = true;
+            } else {
+              lastCursorDoc = null;
+              hasMoreServerPosts = false;
+            }
+          } catch (e) {
+            hasMoreServerPosts = false;
+          } finally {
+            isFetchingMorePosts = false;
+            loadMoreBtn.disabled = false;
+          }
+        }
+
         const loadMoreWrap = document.createElement('div');
         loadMoreWrap.style.cssText = 'display:none; justify-content:flex-start; align-items:center; gap:14px; margin-top:14px;';
         const loadMoreBtn = document.createElement('button');
         loadMoreBtn.type = 'button';
         loadMoreBtn.className = 'mini-btn';
         loadMoreBtn.style.cssText = 'padding:8px 18px; font-size:13px; font-weight:600;';
-        loadMoreBtn.addEventListener('click', () => {
-          blogVisibleLimit += BLOG_PAGE_STEP;
+        loadMoreBtn.addEventListener('click', async () => {
+          const nextLimit = blogVisibleLimit + BLOG_PAGE_STEP;
+          if (posts.length < nextLimit && hasMoreServerPosts) {
+            await fetchServerPostsChunk(false);
+          }
+          blogVisibleLimit = nextLimit;
           renderList(searchInput.value, true);
         });
         const collapseBlogBtn = document.createElement('button');
@@ -24485,24 +24556,28 @@
         loadMoreWrap.appendChild(loadMoreBtn);
         loadMoreWrap.appendChild(collapseBlogBtn);
 
-
         function renderList(filterText = '', keepLimit = false) {
           if (!keepLimit) blogVisibleLimit = BLOG_PAGE_STEP;
 
-          ul.innerHTML = '';
           const q = filterText.toLowerCase().trim();
+          if ((q || onlyTodayFilter || (adminMode && adminOnlyMine)) && hasMoreServerPosts && !isFetchingMorePosts) {
+            fetchServerPostsChunk(true).then(() => renderList(searchInput.value, true));
+            return;
+          }
+
+          ul.innerHTML = '';
           let count = 0;
-                     const viewerUid = currentUser?.uid || '';
-            const selectedAuthorLow = getSelectedImpersonateAuthor().toLowerCase();
-            const basePosts = (adminMode && adminOnlyMine)
-              ? posts.filter(p => {
-                  const pLoginLow = String(Array.isArray(p.ownerLogin) ? p.ownerLogin.at(0) : (p.ownerLogin || '')).trim().toLowerCase();
-                  if (selectedAuthorLow && selectedAuthorLow !== ADMIN_LOGIN) {
-                    return pLoginLow === selectedAuthorLow;
-                  }
-                  return (viewerUid && p.ownerUid === viewerUid) || pLoginLow === ADMIN_LOGIN;
-                })
-              : posts;
+          const viewerUid = currentUser?.uid || '';
+          const selectedAuthorLow = getSelectedImpersonateAuthor().toLowerCase();
+          const basePosts = (adminMode && adminOnlyMine)
+            ? posts.filter(p => {
+                const pLoginLow = String(Array.isArray(p.ownerLogin) ? p.ownerLogin.at(0) : (p.ownerLogin || '')).trim().toLowerCase();
+                if (selectedAuthorLow && selectedAuthorLow !== ADMIN_LOGIN) {
+                  return pLoginLow === selectedAuthorLow;
+                }
+                return (viewerUid && p.ownerUid === viewerUid) || pLoginLow === ADMIN_LOGIN;
+              })
+            : posts;
 
           const prioritizePrivate = !adminMode || adminOnlyMine;
           const orderedPosts = [...basePosts].sort((a, b) => {
@@ -24516,21 +24591,19 @@
 
           orderedPosts.forEach(post => {
             if (onlyTodayFilter) {
-              const createdTs = Number(post.createdAt || post.updatedAt || 0);
-              if (createdTs < blogTodayStartTs) return;
+            const createdTs = Number(post.createdAt || post.updatedAt || 0);
+            if (createdTs < blogTodayStartTs) return;
             }
-
             const temp = document.createElement('div');
             temp.innerHTML = post.title || post.id;
             const cleanTitle = temp.innerText.trim() || post.id;
             const ownerName = Array.isArray(post.ownerLogin) ? post.ownerLogin.at(0) : (post.ownerLogin || 'неизвестен (старая запись)');
-
             if (q && !cleanTitle.toLowerCase().includes(q) && !post.id.toLowerCase().includes(q) && !(adminMode && ownerName.toLowerCase().includes(q))) {
-              return;
+            return;
             }
             count++;
             if (count > blogVisibleLimit) return;
-            const dateStr = formatRuDate(post.updatedAt);
+                        const dateStr = formatRuDate(post.updatedAt);
 
             const fullUrl = `${window.location.origin}/${post.id}`;
                         const isOwnerBanned = adminMode && post.ownerUid && bannedUidSet.has(post.ownerUid);
@@ -24946,19 +25019,20 @@
                         ul.appendChild(li);
             window.bindAuthorEmojiPopover(li);
           });
-                    const shownCount = Math.min(count, blogVisibleLimit);
+                             const shownCount = Math.min(count, blogVisibleLimit);
 
           const remainingCount = Math.max(0, count - shownCount);
+          const canLoadMore = remainingCount > 0 || hasMoreServerPosts;
           const canCollapse = shownCount > BLOG_PAGE_STEP;
-          if (remainingCount > 0) {
-            const nextBatch = Math.min(BLOG_PAGE_STEP, remainingCount);
+          if (canLoadMore) {
+            const nextBatch = remainingCount > 0 ? Math.min(BLOG_PAGE_STEP, remainingCount) : BLOG_PAGE_STEP;
             loadMoreBtn.textContent = `Показать ещё (+${nextBatch})`;
             loadMoreBtn.style.display = 'inline-flex';
           } else {
             loadMoreBtn.style.display = 'none';
           }
           collapseBlogBtn.style.display = canCollapse ? 'inline-block' : 'none';
-          loadMoreWrap.style.display = (remainingCount > 0 || canCollapse) ? 'flex' : 'none';
+          loadMoreWrap.style.display = (canLoadMore || canCollapse) ? 'flex' : 'none';
 
           if (onlyTodayFilter) {
             statusEl.className = 'status';
