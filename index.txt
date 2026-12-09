@@ -3224,11 +3224,34 @@
     #story[contenteditable="true"] a.tg-link-btn {
       cursor: pointer;
     }
-    #story a.tg-link-btn:hover {
+       #story a.tg-link-btn:hover {
       border-color: var(--link);
       background: rgba(88, 166, 255, 0.22);
       text-decoration: none;
     }
+    .tg-link-hover-pencil {
+      position: absolute;
+      z-index: 94;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--popover-bg);
+      color: var(--text);
+      box-shadow: 0 3px 10px var(--shadow);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .tg-link-hover-pencil:hover {
+      border-color: #58a6ff;
+      color: #58a6ff;
+      transform: scale(1.1);
+    }
+
     .tg-slash-menu {
       position: absolute;
       z-index: 96;
@@ -27677,14 +27700,231 @@
       if (savedBtnTimer) clearTimeout(savedBtnTimer);
       finishEditingTransition(true);
     });
-        function setEditable(canEdit, animateOpen = false) {
-           if (!canEdit) {
+           let hoverLinkPencilBtn = null;
+    let hoverLinkTargetAnchor = null;
+    let hoverLinkHideTimer = null;
+
+    function hideHoverLinkPencil(immediate = false) {
+      if (hoverLinkHideTimer) {
+        clearTimeout(hoverLinkHideTimer);
+        hoverLinkHideTimer = null;
+      }
+      if (immediate) {
+        if (hoverLinkPencilBtn) {
+          hoverLinkPencilBtn.remove();
+          hoverLinkPencilBtn = null;
+        }
+        hoverLinkTargetAnchor = null;
+      } else {
+        hoverLinkHideTimer = setTimeout(() => {
+          if (hoverLinkPencilBtn) {
+            hoverLinkPencilBtn.remove();
+            hoverLinkPencilBtn = null;
+          }
+          hoverLinkTargetAnchor = null;
+        }, 180);
+      }
+    }
+
+    function openAnchorQuickEditBar(targetAnchor) {
+      if (!targetAnchor || !targetAnchor.isConnected || isViewMode) return;
+      hideHoverLinkPencil(true);
+      document.querySelectorAll('.tg-paste-link-bar, .tg-link-btn-edit-bar').forEach(b => b.remove());
+
+      const isBtn = targetAnchor.classList.contains('tg-link-btn');
+      const editBar = document.createElement('div');
+      editBar.className = 'tg-paste-link-bar tg-link-btn-edit-bar';
+      editBar.innerHTML = `
+        <button type="button" class="tg-paste-link-opt" data-btn-act="edit">✏️ Текст / URL</button>
+        <span class="tg-paste-link-sep"></span>
+        ${isBtn
+          ? '<button type="button" class="tg-paste-link-opt" data-btn-act="to-plain">🔗 В обычную ссылку</button>'
+          : '<button type="button" class="tg-paste-link-opt" data-btn-act="to-btn">💊 Сделать кнопкой</button>'}
+        <span class="tg-paste-link-sep"></span>
+        <button type="button" class="tg-paste-link-opt" data-btn-act="del" style="color:#ff6b6b;">✕</button>
+      `;
+      document.body.appendChild(editBar);
+
+      const positionEditBar = () => {
+        const r = targetAnchor.getBoundingClientRect();
+        const bw = editBar.offsetWidth || 260;
+        editBar.style.top = Math.max(12, window.scrollY + r.bottom + 6) + 'px';
+        editBar.style.left = Math.max(12, Math.min(window.innerWidth - bw - 12, window.scrollX + r.left)) + 'px';
+      };
+      positionEditBar();
+
+      const closeEditBar = () => {
+        document.removeEventListener('mousedown', onDocDownEditBar);
+        editBar.remove();
+      };
+      const onDocDownEditBar = ev => {
+        if (!editBar.contains(ev.target) && ev.target !== targetAnchor) {
+          closeEditBar();
+        }
+      };
+      setTimeout(() => document.addEventListener('mousedown', onDocDownEditBar), 10);
+      editBar._tgCleanup = closeEditBar;
+
+      editBar.querySelector('[data-btn-act="to-plain"]')?.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeEditBar();
+        if (!targetAnchor.isConnected) return;
+        pushStoryUndoState();
+        const fullHref = targetAnchor.getAttribute('href') || '';
+        targetAnchor.classList.remove('tg-link-btn');
+        targetAnchor.removeAttribute('contenteditable');
+        targetAnchor.removeAttribute('title');
+        if (fullHref) targetAnchor.textContent = fullHref;
+        updatePublishState();
+        saveDraftToLocal();
+        showToast('Возвращено в обычную ссылку');
+      });
+
+      editBar.querySelector('[data-btn-act="to-btn"]')?.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeEditBar();
+        if (!targetAnchor.isConnected) return;
+        pushStoryUndoState();
+        const fullHref = targetAnchor.getAttribute('href') || '';
+        targetAnchor.classList.add('tg-link-btn');
+        targetAnchor.setAttribute('contenteditable', 'false');
+        targetAnchor.title = fullHref;
+        targetAnchor.textContent = 'Ссылка';
+        updatePublishState();
+        saveDraftToLocal();
+        showToast('Оформлено кнопкой');
+      });
+
+      editBar.querySelector('[data-btn-act="del"]')?.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeEditBar();
+        if (!targetAnchor.isConnected) return;
+        pushStoryUndoState();
+        targetAnchor.remove();
+        updatePublishState();
+        saveDraftToLocal();
+      });
+
+      editBar.querySelector('[data-btn-act="edit"]')?.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!targetAnchor.isConnected) return;
+        const curTxt = (targetAnchor.textContent || '').trim();
+        const curUrl = (targetAnchor.getAttribute('href') || '').trim();
+        editBar.style.borderRadius = '12px';
+        editBar.style.padding = '6px 8px';
+        editBar.innerHTML = `
+          <input type="text" class="tg-lbtn-txt-inp" value="${escapeHtml(curTxt)}" placeholder="Текст..." style="width:110px; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; outline:none;">
+          <input type="text" class="tg-lbtn-url-inp" value="${escapeHtml(curUrl)}" placeholder="https://..." style="width:175px; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; outline:none;">
+          <button type="button" class="panel-online-btn tg-lbtn-save-btn" style="padding:4px 9px;">ОК</button>
+        `;
+        positionEditBar();
+
+        const txtInp = editBar.querySelector('.tg-lbtn-txt-inp');
+        const urlInp = editBar.querySelector('.tg-lbtn-url-inp');
+        const saveEdit = () => {
+          const nextTxt = txtInp.value.trim() || (isBtn ? 'Ссылка' : curTxt);
+          let nextUrl = urlInp.value.trim();
+          if (!nextUrl) {
+            urlInp.focus();
+            return;
+          }
+          if (!/^https?:\/\//i.test(nextUrl)) nextUrl = 'https://' + nextUrl;
+          closeEditBar();
+          pushStoryUndoState();
+          targetAnchor.textContent = nextTxt;
+          targetAnchor.href = nextUrl;
+          if (isBtn) targetAnchor.title = nextUrl;
+          updatePublishState();
+          saveDraftToLocal();
+          showToast('Ссылка обновлена');
+        };
+
+        editBar.querySelector('.tg-lbtn-save-btn')?.addEventListener('click', saveEdit);
+        [txtInp, urlInp].forEach(inp => {
+          inp?.addEventListener('keydown', kev => {
+            if (kev.key === 'Enter') {
+              kev.preventDefault();
+              saveEdit();
+            } else if (kev.key === 'Escape') {
+              kev.preventDefault();
+              closeEditBar();
+            }
+          });
+        });
+        txtInp?.focus();
+        txtInp?.select();
+      });
+    }
+
+    storyEl.addEventListener('mouseover', e => {
+      if (isViewMode) return;
+      const a = e.target.closest('a');
+      if (!a || !storyEl.contains(a)) return;
+      const isBtn = a.classList.contains('tg-link-btn');
+      const isShortened = (a.textContent || '').trim() !== (a.getAttribute('href') || '').trim();
+      if (!isBtn && !isShortened) return;
+
+      if (hoverLinkHideTimer) {
+        clearTimeout(hoverLinkHideTimer);
+        hoverLinkHideTimer = null;
+      }
+      if (hoverLinkTargetAnchor === a && hoverLinkPencilBtn && hoverLinkPencilBtn.isConnected) return;
+
+      hideHoverLinkPencil(true);
+      hoverLinkTargetAnchor = a;
+
+      const pencilBtn = document.createElement('button');
+      pencilBtn.type = 'button';
+      pencilBtn.className = 'tg-link-hover-pencil';
+      pencilBtn.title = 'Редактировать ссылку';
+      pencilBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+      document.body.appendChild(pencilBtn);
+      hoverLinkPencilBtn = pencilBtn;
+
+      const rect = a.getBoundingClientRect();
+      pencilBtn.style.top = Math.max(8, window.scrollY + rect.top - 9) + 'px';
+      pencilBtn.style.left = Math.min(window.innerWidth - 28, window.scrollX + rect.right - 7) + 'px';
+
+      pencilBtn.addEventListener('mouseenter', () => {
+        if (hoverLinkHideTimer) {
+          clearTimeout(hoverLinkHideTimer);
+          hoverLinkHideTimer = null;
+        }
+      });
+      pencilBtn.addEventListener('mouseleave', () => hideHoverLinkPencil(false));
+      pencilBtn.addEventListener('mousedown', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      pencilBtn.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openAnchorQuickEditBar(a);
+      });
+    });
+
+    storyEl.addEventListener('mouseout', e => {
+      if (isViewMode || !hoverLinkTargetAnchor) return;
+      const fromA = e.target.closest('a');
+      if (fromA === hoverLinkTargetAnchor) {
+        const toEl = e.relatedTarget;
+        if (toEl && (fromA.contains(toEl) || (hoverLinkPencilBtn && hoverLinkPencilBtn.contains(toEl)))) return;
+        hideHoverLinkPencil(false);
+      }
+    });
+
+    function setEditable(canEdit, animateOpen = false) {
+      if (!canEdit) {
+        hideHoverLinkPencil(true);
         document.querySelectorAll('.tg-paste-link-bar, .tg-link-btn-edit-bar, .tg-paste-code-suggest').forEach(el => {
           if (typeof el._tgCleanup === 'function') el._tgCleanup();
           else el.remove();
         });
       }
-
       titleEl.contentEditable = Boolean(canEdit);
       storyEl.contentEditable = Boolean(canEdit);
            if (canEdit) {
