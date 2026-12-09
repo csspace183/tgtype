@@ -3156,13 +3156,137 @@
       cursor: pointer;
       transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.2s ease;
     }
-    .tg-paste-code-suggest:hover {
+        .tg-paste-code-suggest:hover {
       border-color: #58a6ff;
       color: #58a6ff;
       transform: translateY(-1px);
     }
-
-
+    .tg-slash-menu {
+      position: absolute;
+      z-index: 96;
+      width: 224px;
+      padding: 5px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--popover-bg);
+      box-shadow: 0 10px 28px var(--shadow);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .tg-slash-menu.open {
+      display: flex;
+    }
+    .tg-slash-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      padding: 7px 9px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+    }
+    .tg-slash-item:hover,
+    .tg-slash-item.is-active {
+      background: var(--hover-bg);
+    }
+    .tg-slash-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    #story hr {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 20px 0;
+    }
+    .article-tags-bar {
+      display: none;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-light);
+    }
+    .article-tags-bar.is-visible {
+      display: flex;
+    }
+    .tg-tag-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      background: rgba(88, 166, 255, 0.1);
+      color: var(--link);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .tg-tag-pill:hover {
+      border-color: var(--link);
+      background: rgba(88, 166, 255, 0.18);
+    }
+    .tg-tag-pill.is-active {
+      background: #58a6ff;
+      border-color: #58a6ff;
+      color: #ffffff;
+    }
+    .tg-tag-del {
+      background: none;
+      border: none;
+      padding: 0;
+      margin-left: 1px;
+      color: inherit;
+      opacity: 0.75;
+      font-size: 11px;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .tg-tag-del:hover {
+      opacity: 1;
+    }
+    .tg-tag-input {
+      border: 1px dashed var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      padding: 3px 10px;
+      width: 135px;
+      outline: none;
+    }
+    .tg-tag-input:focus {
+      border-style: solid;
+      border-color: var(--text);
+    }
+    .blog-tags-filter-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: -6px 0 14px;
+    }
     .hl-kw { color: var(--hl-kw); font-weight: 600; }
     .hl-str { color: var(--hl-str); }
     .hl-com { color: var(--hl-com); font-style: italic; }
@@ -5342,7 +5466,8 @@
 
       </div>
     </div>
-    <div id="story" class="editable" contenteditable="true" data-placeholder="Ваша история... (можно вставлять фото и виджеты через Ctrl+V)"></div>
+       <div id="story" class="editable" contenteditable="true" data-placeholder="Ваша история... (введите / для быстрой вставки блоков или Ctrl+V)"></div>
+    <div id="articleTagsBar" class="article-tags-bar"></div>
     <div id="tgDropOverlay" class="tg-drop-overlay">
       <div class="tg-drop-overlay-title">Отпустите файл, чтобы вставить в запись</div>
       <div class="tg-drop-overlay-sub">Поддерживаются фото, GIF, аудио (MP3, WAV, OGG) и видео (MP4, WebM, MOV)</div>
@@ -7435,14 +7560,16 @@
     });
 
     let initialSnapshot = { title: '', story: '', meta: '' };
-
     function getCurrentSnapshot() {
       return {
         title: titleEl.innerHTML,
         story: storyEl.innerHTML,
-        meta: metaInfoEl.innerText.trim()
+        meta: metaInfoEl.innerText.trim(),
+        tags: JSON.stringify(currentArticleTags)
       };
-    }    function captureInitialSnapshot() {
+    }
+   
+        function captureInitialSnapshot() {
       storyDirtyFast = false;
       initialSnapshot = getCurrentSnapshot();
       updatePublishState();
@@ -7475,8 +7602,9 @@
         .replace(/^(?:\s|<br\s*\/?>)+|(?:\s|<br\s*\/?>)+$/gi, '')
         .trim();
     }
-    function hasUnsavedChanges() {
+        function hasUnsavedChanges() {
       if (normalizeHtmlForDiff(titleEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.title)) return true;
+      if (JSON.stringify(currentArticleTags) !== (initialSnapshot.tags || '[]')) return true;
       if (currentUser && isAdmin(currentUser) && metaInfoEl.innerText.trim() !== initialSnapshot.meta) return true;
       return normalizeHtmlForDiff(storyEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.story);
     }
@@ -7733,11 +7861,231 @@
       }
       captureInitialSnapshot();
     }
+    const articleTagsBar = document.getElementById('articleTagsBar');
+    let currentArticleTags = [];
+
+    function normalizeSingleTag(raw) {
+      const cleaned = String(raw || '')
+        .trim()
+        .replace(/^#+/, '')
+        .toLowerCase()
+        .replace(/[^a-zа-яё0-9_-]/gi, '')
+        .slice(0, 24);
+      return cleaned ? `#${cleaned}` : '';
+    }
+
+    function canUserUseArticleTags() {
+      if (!currentUser) return false;
+      if (isAdmin(currentUser)) return true;
+      return isLoginPremiumNow(getLoginName(currentUser));
+    }
+
+    function renderArticleTagsBar() {
+      if (!articleTagsBar) return;
+      const isSpecialRoute = pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || pathSlug === 'changelog' || isSmsRoute || isUserProfileRoute || lockedPrivateArticle;
+      if (isSpecialRoute) {
+        articleTagsBar.classList.remove('is-visible');
+        articleTagsBar.innerHTML = '';
+        return;
+      }
+      const allowedTags = canUserUseArticleTags();
+      if (!isViewMode && !allowedTags) {
+        articleTagsBar.classList.remove('is-visible');
+        articleTagsBar.innerHTML = '';
+        return;
+      }
+      if (isViewMode && currentArticleTags.length === 0) {
+        articleTagsBar.classList.remove('is-visible');
+        articleTagsBar.innerHTML = '';
+        return;
+      }
+      articleTagsBar.classList.add('is-visible');
+      articleTagsBar.innerHTML = '';
+
+      currentArticleTags.forEach((tag, idx) => {
+        if (isViewMode) {
+          const link = document.createElement('a');
+          link.className = 'tg-tag-pill';
+          link.href = `/blog?tag=${encodeURIComponent(tag.slice(1))}`;
+          link.textContent = tag;
+          articleTagsBar.appendChild(link);
+        } else {
+          const chip = document.createElement('span');
+          chip.className = 'tg-tag-pill';
+          chip.innerHTML = `<span>${escapeHtml(tag)}</span><button type="button" class="tg-tag-del" title="Удалить тег">✕</button>`;
+          chip.querySelector('.tg-tag-del').addEventListener('click', () => {
+            currentArticleTags.splice(idx, 1);
+            renderArticleTagsBar();
+            updatePublishState();
+          });
+          articleTagsBar.appendChild(chip);
+        }
+      });
+
+      if (!isViewMode && allowedTags && currentArticleTags.length < 5) {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'tg-tag-input';
+        inp.maxLength = 25;
+        inp.placeholder = `+ тег (${currentArticleTags.length}/5)`;
+        const commitTag = () => {
+          const t = normalizeSingleTag(inp.value);
+          inp.value = '';
+          if (!t) return;
+          if (!currentArticleTags.includes(t) && currentArticleTags.length < 5) {
+            currentArticleTags.push(t);
+            renderArticleTagsBar();
+            updatePublishState();
+            articleTagsBar.querySelector('.tg-tag-input')?.focus();
+          }
+        };
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === ',') {
+            e.preventDefault();
+            commitTag();
+          } else if (e.key === 'Backspace' && !inp.value && currentArticleTags.length > 0) {
+            currentArticleTags.pop();
+            renderArticleTagsBar();
+            updatePublishState();
+            articleTagsBar.querySelector('.tg-tag-input')?.focus();
+          }
+        });
+        inp.addEventListener('blur', commitTag);
+        articleTagsBar.appendChild(inp);
+      }
+    }
+
+    // Меню слэш-команд (/) в редакторе
+    const slashMenuEl = document.createElement('div');
+    slashMenuEl.className = 'tg-slash-menu';
+    const SLASH_COMMANDS = [
+      { id: 'code', icon: '&lt;/&gt;', label: 'Блок кода', keys: 'code код промпт' },
+      { id: 'h3', icon: 'H', label: 'Подзаголовок', keys: 'h h3 заголовок' },
+      { id: 'quote', icon: '”', label: 'Цитата', keys: 'quote цитата' },
+      { id: 'list', icon: '•', label: 'Список', keys: 'list ul список' },
+      { id: 'hr', icon: '—', label: 'Разделитель', keys: 'hr divider линия разделитель' }
+    ];
+    let slashSelectedIdx = 0;
+    let slashFiltered = [...SLASH_COMMANDS];
+    let slashTriggerState = null;
+    document.body.appendChild(slashMenuEl);
+
+    function closeSlashMenu() {
+      slashMenuEl.classList.remove('open');
+      slashTriggerState = null;
+    }
+
+    function executeSlashCommand(cmdId) {
+      const state = slashTriggerState;
+      closeSlashMenu();
+      if (state && state.node && state.node.parentNode) {
+        const txt = state.node.textContent || '';
+        state.node.textContent = txt.slice(0, state.startOffset) + txt.slice(state.endOffset);
+        const r = document.createRange();
+        r.setStart(state.node, state.startOffset);
+        r.collapse(true);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+      if (cmdId === 'code') {
+        codeBtn?.click();
+      } else if (cmdId === 'h3') {
+        document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="H3"]')?.click();
+      } else if (cmdId === 'quote') {
+        document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]')?.click();
+      } else if (cmdId === 'list') {
+        document.querySelector('.tool-btn[data-cmd="insertUnorderedList"]')?.click();
+      } else if (cmdId === 'hr') {
+        pushStoryUndoState();
+        const sel = window.getSelection();
+        const hr = document.createElement('hr');
+        const p = document.createElement('p');
+        p.innerHTML = '<br>';
+        if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+          const range = sel.getRangeAt(0);
+          const host = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('p, div');
+          if (host && host !== storyEl && !(host.textContent || '').trim()) {
+            host.replaceWith(hr, p);
+          } else {
+            range.insertNode(p);
+            range.insertNode(hr);
+          }
+          const nr = document.createRange();
+          nr.setStart(p, 0);
+          nr.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(nr);
+        } else {
+          storyEl.append(hr, p);
+        }
+        updatePublishState();
+        saveDraftToLocal();
+      }
+    }
+
+    function updateSlashMenuFromCaret() {
+      if (isViewMode || !storyEl.isContentEditable || isSelectionInsideCodeBlock()) {
+        closeSlashMenu();
+        return;
+      }
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed || !storyEl.contains(sel.anchorNode)) {
+        closeSlashMenu();
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      const node = range.startContainer;
+      if (node.nodeType !== Node.TEXT_NODE) {
+        closeSlashMenu();
+        return;
+      }
+      const before = node.textContent.slice(0, range.startOffset);
+      const m = before.match(/(?:^|\s)\/([a-zа-яё0-9_-]*)$/i);
+      if (!m) {
+        closeSlashMenu();
+        return;
+      }
+      const query = (m[1] || '').toLowerCase();
+      slashFiltered = SLASH_COMMANDS.filter(c => !query || c.label.toLowerCase().includes(query) || c.keys.includes(query));
+      if (!slashFiltered.length) {
+        closeSlashMenu();
+        return;
+      }
+      slashSelectedIdx = Math.min(slashSelectedIdx, slashFiltered.length - 1);
+      const slashPos = before.lastIndexOf('/');
+      slashTriggerState = { node, startOffset: slashPos, endOffset: range.startOffset };
+
+      slashMenuEl.innerHTML = slashFiltered.map((item, idx) => `
+        <button type="button" class="tg-slash-item${idx === slashSelectedIdx ? ' is-active' : ''}" data-slash-id="${item.id}">
+          <span class="tg-slash-icon">${item.icon}</span>
+          <span>${item.label}</span>
+        </button>
+      `).join('');
+
+      slashMenuEl.querySelectorAll('.tg-slash-item').forEach(btn => {
+        btn.addEventListener('mousedown', e => {
+          e.preventDefault();
+          executeSlashCommand(btn.dataset.slashId);
+        });
+      });
+
+      const rect = range.getBoundingClientRect();
+      slashMenuEl.classList.add('open');
+      const topY = window.scrollY + (rect.bottom || storyEl.getBoundingClientRect().top) + 6;
+      const leftX = Math.max(12, Math.min(window.innerWidth - 240, window.scrollX + (rect.left || storyEl.getBoundingClientRect().left)));
+      slashMenuEl.style.top = topY + 'px';
+      slashMenuEl.style.left = leftX + 'px';
+    }
+
+    document.addEventListener('click', e => {
+      if (!slashMenuEl.contains(e.target)) closeSlashMenu();
+    });
 
     let currentSlug = window.location.pathname.replace(/^\/+|\/+$/g, '');
+    renderArticleTagsBar();
     captureInitialSnapshot();
     updateNewPostAuthorPreview();
-
     // Восстанавливаем черновик, если открыта главная страница /
 
     if (!pathSlug) {
@@ -10814,9 +11162,35 @@
         e.preventDefault();
       }
     }, true);
-
             storyEl.addEventListener('keydown', e => {
+      if (slashMenuEl.classList.contains('open')) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          slashSelectedIdx = (slashSelectedIdx + 1) % slashFiltered.length;
+          updateSlashMenuFromCaret();
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          slashSelectedIdx = (slashSelectedIdx - 1 + slashFiltered.length) % slashFiltered.length;
+          updateSlashMenuFromCaret();
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          e.stopPropagation();
+          const chosen = slashFiltered[slashSelectedIdx];
+          if (chosen) executeSlashCommand(chosen.id);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeSlashMenu();
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && !isViewMode) {
+
         if (!e.altKey) {
           if (e.code === 'KeyZ' && !e.shiftKey) {
             if (applyStoryUndo()) {
@@ -15160,8 +15534,9 @@
             loadArticle(currentSlug);
             return;
           }
-          updateEditVisibility();
+                    updateEditVisibility();
           updateViewsBadge();
+          if (typeof renderArticleTagsBar === 'function') renderArticleTagsBar();
           if (!isViewMode) {
             metaInfoEl.contentEditable = Boolean(user && isAdmin(user));
             updateNewPostAuthorPreview();
@@ -25520,11 +25895,11 @@
         return;
       }
             const adminMode = isAdmin(currentUser);
-      const blogParams = new URLSearchParams(window.location.search);
+            const blogParams = new URLSearchParams(window.location.search);
       let onlyTodayFilter = blogParams.get('today') === '1';
+      let activeTagFilter = normalizeSingleTag(blogParams.get('tag') || '');
       const initialAuthorFilter = adminMode ? cleanLogin(blogParams.get('author') || '') : '';
       let adminOnlyMine = false;
-
       const searchInput = document.createElement('input');
       searchInput.type = 'text';
       searchInput.className = 'blog-search';
@@ -25942,12 +26317,48 @@
         });
         loadMoreWrap.appendChild(loadMoreBtn);
         loadMoreWrap.appendChild(collapseBlogBtn);
+        const tagsFilterRow = document.createElement('div');
+        tagsFilterRow.className = 'blog-tags-filter-row';
+        tagsFilterRow.style.display = 'none';
+
+        function renderBlogTagsBar(sourcePosts) {
+          const tagCounts = new Map();
+          sourcePosts.forEach(p => {
+            (Array.isArray(p.tags) ? p.tags : []).forEach(rawT => {
+              const t = normalizeSingleTag(rawT);
+              if (t) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+            });
+          });
+          if (tagCounts.size === 0 && !activeTagFilter) {
+            tagsFilterRow.style.display = 'none';
+            tagsFilterRow.innerHTML = '';
+            return;
+          }
+          tagsFilterRow.style.display = 'flex';
+          tagsFilterRow.innerHTML = '';
+          Array.from(tagCounts.entries())
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 20)
+            .forEach(([tag, cnt]) => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'tg-tag-pill' + (activeTagFilter === tag ? ' is-active' : '');
+              btn.textContent = `${tag} (${cnt})`;
+              btn.addEventListener('click', () => {
+                activeTagFilter = activeTagFilter === tag ? '' : tag;
+                const nextUrl = activeTagFilter ? `/blog?tag=${encodeURIComponent(activeTagFilter.slice(1))}` : '/blog';
+                window.history.replaceState({}, '', nextUrl);
+                renderList(searchInput.value);
+              });
+              tagsFilterRow.appendChild(btn);
+            });
+        }
 
         function renderList(filterText = '', keepLimit = false) {
           if (!keepLimit) blogVisibleLimit = BLOG_PAGE_STEP;
 
           const q = filterText.toLowerCase().trim();
-          if ((q || onlyTodayFilter || (adminMode && adminOnlyMine)) && hasMoreServerPosts && !isFetchingMorePosts) {
+          if ((q || onlyTodayFilter || activeTagFilter || (adminMode && adminOnlyMine)) && hasMoreServerPosts && !isFetchingMorePosts) {
             fetchServerPostsChunk(true).then(() => renderList(searchInput.value, true));
             return;
           }
@@ -25975,19 +26386,25 @@
             }
             return (b.updatedAt || 0) - (a.updatedAt || 0);
           });
-
+          renderBlogTagsBar(basePosts);
           orderedPosts.forEach(post => {
             if (onlyTodayFilter) {
-            const createdTs = Number(post.createdAt || post.updatedAt || 0);
-            if (createdTs < blogTodayStartTs) return;
+              const createdTs = Number(post.createdAt || post.updatedAt || 0);
+              if (createdTs < blogTodayStartTs) return;
+            }
+            const postTags = Array.isArray(post.tags) ? post.tags.map(normalizeSingleTag).filter(Boolean) : [];
+            if (activeTagFilter && !postTags.includes(activeTagFilter)) {
+              return;
             }
             const temp = document.createElement('div');
             temp.innerHTML = post.title || post.id;
             const cleanTitle = temp.innerText.trim() || post.id;
             const ownerName = Array.isArray(post.ownerLogin) ? post.ownerLogin.at(0) : (post.ownerLogin || 'неизвестен (старая запись)');
-            if (q && !cleanTitle.toLowerCase().includes(q) && !post.id.toLowerCase().includes(q) && !(adminMode && ownerName.toLowerCase().includes(q))) {
-            return;
+            const matchesTagQuery = q.startsWith('#') && postTags.some(t => t.includes(q));
+            if (q && !matchesTagQuery && !cleanTitle.toLowerCase().includes(q) && !post.id.toLowerCase().includes(q) && !(adminMode && ownerName.toLowerCase().includes(q))) {
+              return;
             }
+
             count++;
             if (count > blogVisibleLimit) return;
                         const dateStr = formatRuDate(post.updatedAt);
@@ -26442,8 +26859,7 @@
           searchInput.value = initialAuthorFilter;
         }
         searchInput.addEventListener('input', () => renderList(searchInput.value));
-        storyEl.after(searchInput, ul, loadMoreWrap);
-
+        storyEl.after(searchInput, tagsFilterRow, ul, loadMoreWrap);
         renderList(searchInput.value);
       } catch (e) {
         setStatus('Ошибка загрузки списка: ' + e.message, 'error');
@@ -26551,7 +26967,8 @@
 
 
           syncCodeEditableState();
-
+          currentArticleTags = Array.isArray(data.tags) ? data.tags.map(normalizeSingleTag).filter(Boolean).slice(0, 5) : [];
+          renderArticleTagsBar();
           currentArticleUpdatedAt = Number(data.updatedAt) || 0;
           currentArticleViews = Number(data.views) || 0;
           currentArticleViewsLog = Array.isArray(data.viewsLog) ? data.viewsLog : [];
@@ -26631,9 +27048,15 @@
     function finishEditingTransition(restoreInitial = false) {
       const keepY = window.scrollY;
       const storyTopBefore = storyEl.getBoundingClientRect().top;
-             if (restoreInitial) {
+                   if (restoreInitial) {
         titleEl.innerHTML = initialSnapshot.title;
         storyEl.innerHTML = initialSnapshot.story;
+        try {
+          currentArticleTags = JSON.parse(initialSnapshot.tags || '[]').map(normalizeSingleTag).filter(Boolean).slice(0, 5);
+        } catch (e) {
+          currentArticleTags = [];
+        }
+        renderArticleTagsBar();
         const metaRaw = initialSnapshot.meta || '';
         const dotIdx = metaRaw.indexOf(' • ');
         const authorPart = dotIdx > -1 ? metaRaw.slice(0, dotIdx).trim() : metaRaw.trim();
@@ -26780,10 +27203,11 @@
         unwrapImageBlocksToPlainImg();
         if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
       }
-
       syncCodeEditableState();
+      renderArticleTagsBar();
 
       cancelEditBtn.style.display = (canEdit && currentSlug) ? 'inline-flex' : 'none';
+
       if (canEdit) {
         articleAccessWrap.classList.remove('can-manage-access');
         articleAccessDropdown.classList.remove('open');
@@ -27102,16 +27526,18 @@ const titleText = titleEl.innerText.trim();
             targetSlug = `${baseSlug}${counter++}`;
           }
         }
-
         const now = Date.now();
+        const tagsToSave = canUserUseArticleTags() ? currentArticleTags.slice(0, 5) : [];
         const payload = {
           title: titleEl.innerHTML,
           story: storyEl.innerHTML,
+          tags: tagsToSave,
           updatedAt: now,
           ip: clientIp,
           countryCode: netInfo.countryCode || '',
           userAgent: navigator.userAgent || ''
         };
+
         const isSystemSitePage = ['changelog', 'start', 'security', 'rules', 'premium'].includes(targetSlug);
         if (isSystemSitePage) {
           payload.customMeta = `Последнее обновление • ${formatRuDate(now)}`;
@@ -27186,9 +27612,9 @@ const titleText = titleEl.innerText.trim();
         } else {
           payload.chunksCount = 0;
         }
-
         const metaPayload = {
           title: payload.title,
+          tags: tagsToSave,
           updatedAt: payload.updatedAt,
           ip: payload.ip || '',
           countryCode: payload.countryCode || '',
@@ -27197,6 +27623,7 @@ const titleText = titleEl.innerText.trim();
           bytesSize: approxBytes,
           imgCount: imgMatchesCount
         };
+
         if (payload.ownerUid) metaPayload.ownerUid = payload.ownerUid;
         if (payload.ownerLogin) metaPayload.ownerLogin = payload.ownerLogin;
         if (payload.createdAt) metaPayload.createdAt = payload.createdAt;
