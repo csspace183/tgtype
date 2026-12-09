@@ -8232,18 +8232,27 @@
       if (tagWrapEl && tagTextEl) {
         tagWrapEl.classList.toggle('is-empty', !tagTextEl.textContent.trim());
       }
-      const oldRightToggle = rightBox?.querySelector('.tg-code-head-toggle');
+            const oldRightToggle = rightBox?.querySelector('.tg-code-head-toggle');
       if (oldRightToggle) oldRightToggle.remove();
       const oldEditBtn = rightBox?.querySelector('.tg-code-edit');
       if (oldEditBtn) oldEditBtn.remove();
-      if (rightBox && !rightBox.querySelector('.tg-code-unwrap')) {
-        const headUnwrapBtn = document.createElement('button');
-        headUnwrapBtn.type = 'button';
-        headUnwrapBtn.className = 'tg-code-unwrap';
-        headUnwrapBtn.title = 'Убрать окно кода и оставить обычный текст';
-        headUnwrapBtn.textContent = 'Убрать code';
-        rightBox.prepend(headUnwrapBtn);
+      if (rightBox) {
+        const isAutoCodeBlock = block.dataset.autoCode === '1';
+        let headUnwrapBtn = rightBox.querySelector('.tg-code-unwrap');
+        if (isAutoCodeBlock) {
+          if (!headUnwrapBtn) {
+            headUnwrapBtn = document.createElement('button');
+            headUnwrapBtn.type = 'button';
+            headUnwrapBtn.className = 'tg-code-unwrap';
+            headUnwrapBtn.title = 'Убрать окно кода и оставить обычный текст';
+            headUnwrapBtn.textContent = 'Убрать code';
+            rightBox.prepend(headUnwrapBtn);
+          }
+        } else if (headUnwrapBtn) {
+          headUnwrapBtn.remove();
+        }
       }
+
       if (leftBox && !leftBox.querySelector('.tg-code-head-toggle')) {
 
         const headToggle = document.createElement('button');
@@ -11504,7 +11513,6 @@
           /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^>]*)?>/.test(cleanText) ||
           /=>|\bdocument\.|\bwindow\.|\bconsole\.|;\s*(?:\n|$)|\{\s*\n[\s\S]*\n\s*\}/.test(cleanText);
         const isDirectCodePaste = isMultiLine && (hasCodeSyntax || (hasCodeIndent && rawLines.length >= 3));
-
         if (isDirectCodePaste) {
           pushStoryUndoState();
           if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed')) {
@@ -11512,7 +11520,9 @@
           }
           const block = document.createElement('div');
           block.className = 'tg-code-block';
+          block.dataset.autoCode = '1';
           block.setAttribute('contenteditable', 'false');
+
           block.innerHTML = `
             <div class="tg-code-head">
               <div class="tg-code-head-left">
@@ -26828,7 +26838,8 @@ const titleText = titleEl.innerText.trim();
           im.setAttribute('height', String(im.naturalHeight));
         }
       });
-      storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
+            storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
+      storyEl.querySelectorAll('.tg-code-block[data-auto-code]').forEach(cb => delete cb.dataset.autoCode);
       await ensureImgbbConfigReady();
       if (imgbbApiKey && imgbbUploadEnabled) {
         const rawImgs = Array.from(storyEl.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
