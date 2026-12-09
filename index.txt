@@ -13406,10 +13406,10 @@
         let secureUrl = cachedMedia?.url || '';
         let finalTitle = cachedMedia?.title || cleanName;
         let uploadedBytes = Number(cachedMedia?.bytes || file.size || 0);
-
         if (!secureUrl) {
+          const uniqueUploadName = `${Date.now()}_${cleanName}`;
           const fd = new FormData();
-          fd.append('file', file);
+          fd.append('file', file, uniqueUploadName);
           fd.append('upload_preset', cloudinaryUploadPreset);
           const cloudHost = ['api', 'cloudinary', 'com'].join('.');
           const endpoint = ['https:', '', cloudHost, 'v1_1', encodeURIComponent(cloudinaryCloudName), 'video', 'upload'].join('/');
@@ -13423,16 +13423,14 @@
             throw new Error(errMsg);
           }
           const json = await res.json();
-          const rawSecureUrl = String(json?.secure_url || '').trim();
-          if (!/^https:\/\//i.test(rawSecureUrl)) throw new Error('Не получена ссылка');
-          secureUrl = rawSecureUrl + (rawSecureUrl.includes('?') ? '&' : '?') + '_v=' + Date.now();
-          finalTitle = String(json?.original_filename ? `${json.original_filename}${json.format ? '.' + json.format : ''}` : cleanName).trim() || cleanName;
+          secureUrl = String(json?.secure_url || '').trim();
+          if (!/^https:\/\//i.test(secureUrl)) throw new Error('Не получена ссылка');
+          finalTitle = cleanName;
           uploadedBytes = Number(json?.bytes || file.size || 0);
           if (mediaHash) {
             saveCachedMediaByHash(mediaHash, { url: secureUrl, bytes: uploadedBytes, title: finalTitle, kind: isAudio ? 'audio' : 'video' });
           }
         }
-
         wrap.innerHTML = '';
         wrap.dataset.title = finalTitle;
         if (uploadedBytes > 0) wrap.dataset.bytes = String(uploadedBytes);
