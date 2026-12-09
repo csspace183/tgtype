@@ -12316,10 +12316,53 @@
             audio.pause();
           }
         });
-
         audio.addEventListener('play', () => {
           playBtn.innerHTML = AP_PAUSE_SVG;
           playBtn.title = 'Пауза';
+          if ('mediaSession' in navigator) {
+            try {
+              const trackName = (card.querySelector('.tg-cloud-audio-title')?.textContent || card.dataset?.title || 'Аудиозапись').trim();
+              const pageAuthor = (document.querySelector('#metaInfo .author-profile-link, #metaInfo .author-role-name')?.textContent || document.title || 'tgtype').trim();
+              navigator.mediaSession.metadata = new MediaMetadata({
+                title: trackName,
+                artist: pageAuthor
+              });
+              navigator.mediaSession.playbackState = 'playing';
+
+              const switchPlaylistTrack = (dir) => {
+                const list = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio audio')).filter(a => a && a.src);
+                if (!list.length) return;
+                const idx = list.indexOf(audio);
+                if (idx === -1) return;
+                if (dir < 0 && audio.currentTime > 3 && list.length === 1) {
+                  audio.currentTime = 0;
+                  return;
+                }
+                const targetIdx = idx + dir;
+                if (targetIdx >= 0 && targetIdx < list.length) {
+                  audio.pause();
+                  const targetAudio = list[targetIdx];
+                  targetAudio.currentTime = 0;
+                  targetAudio.muted = false;
+                  targetAudio.play().catch(() => {});
+                  const targetCard = targetAudio.closest('.tg-cloud-media');
+                  if (targetCard) {
+                    const rect = targetCard.getBoundingClientRect();
+                    if (rect.top < 20 || rect.bottom > window.innerHeight - 20) {
+                      targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                  }
+                } else if (dir < 0) {
+                  audio.currentTime = 0;
+                }
+              };
+
+              navigator.mediaSession.setActionHandler('play', () => { audio.muted = false; audio.play().catch(() => {}); });
+              navigator.mediaSession.setActionHandler('pause', () => { audio.pause(); });
+              navigator.mediaSession.setActionHandler('previoustrack', () => switchPlaylistTrack(-1));
+              navigator.mediaSession.setActionHandler('nexttrack', () => switchPlaylistTrack(1));
+            } catch (e) {}
+          }
         });
         audio.addEventListener('pause', () => {
           playBtn.innerHTML = AP_PLAY_SVG;
