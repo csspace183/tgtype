@@ -2925,11 +2925,10 @@
       color: var(--text);
       border-color: var(--text);
     }
-
-    #story .tg-code-block.is-collapsed .tg-code-foot,
-    #story .tg-code-block.is-short .tg-code-foot {
+    #story .tg-code-block.is-collapsed .tg-code-foot {
       display: none;
     }
+
     .tg-code-del {
       background: none;
       color: var(--muted);
@@ -8068,13 +8067,15 @@
       const headToggleBtn = block.querySelector('.tg-code-head-toggle');
       const preEl = block.querySelector('pre');
       if (!preEl) return;
-      const isShort = preEl.scrollHeight <= 48;
+           const isShort = preEl.scrollHeight <= 48;
       block.classList.toggle('is-short', isShort);
       if (isShort) {
         block.classList.remove('is-collapsed');
         if (headToggleBtn) headToggleBtn.style.display = 'none';
+        if (toggleBtn) toggleBtn.style.visibility = 'hidden';
         return;
       }
+      if (toggleBtn) toggleBtn.style.visibility = '';
       if (headToggleBtn) headToggleBtn.style.display = 'inline-flex';
       const collapsed = block.classList.contains('is-collapsed');
       if (toggleBtn) toggleBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
@@ -8087,10 +8088,17 @@
       }
       return block.dataset.codeId;
     }
-    function formatCodeLinesWord(n) {
+        function formatCodeLinesWord(n) {
       const m10 = n % 10;
       const m100 = n % 100;
       const w = (m100 >= 11 && m100 <= 14) ? 'строк' : (m10 === 1 ? 'строка' : (m10 >= 2 && m10 <= 4 ? 'строки' : 'строк'));
+      return `${n} ${w}`;
+    }
+
+    function formatCodeCharsWord(n) {
+      const m10 = n % 10;
+      const m100 = n % 100;
+      const w = (m100 >= 11 && m100 <= 14) ? 'символов' : (m10 === 1 ? 'символ' : (m10 >= 2 && m10 <= 4 ? 'символа' : 'символов'));
       return `${n} ${w}`;
     }
 
@@ -8108,24 +8116,28 @@
         linesCol.setAttribute('aria-hidden', 'true');
         bodyEl.prepend(linesCol);
       }
+
       const cloneCode = codeEl.cloneNode(true);
       cloneCode.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
       const rawText = (cloneCode.textContent || '').replace(/\r\n/g, '\n');
       const lineCount = Math.max(1, rawText ? rawText.split('\n').length : 1);
+      const charCount = rawText.length;
 
       const nums = [];
       for (let i = 1; i <= lineCount; i++) nums.push(i);
       linesCol.textContent = nums.join('\n');
 
-      const rightBox = block.querySelector('.tg-code-head-right');
-      if (rightBox) {
-        let countBadge = rightBox.querySelector('.tg-code-line-count');
+      block.querySelector('.tg-code-head-right .tg-code-line-count')?.remove();
+
+      const footRight = block.querySelector('.tg-code-foot-right') || block.querySelector('.tg-code-foot');
+      if (footRight) {
+        let countBadge = footRight.querySelector('.tg-code-line-count');
         if (!countBadge) {
           countBadge = document.createElement('span');
           countBadge.className = 'tg-code-line-count';
-          rightBox.prepend(countBadge);
+          footRight.prepend(countBadge);
         }
-        countBadge.textContent = formatCodeLinesWord(lineCount);
+        countBadge.textContent = `${formatCodeLinesWord(lineCount)} • ${formatCodeCharsWord(charCount)}`;
       }
     }
 
@@ -8218,11 +8230,15 @@
         foot.className = 'tg-code-foot';
         block.appendChild(foot);
       }
-            foot.innerHTML = `
+           foot.innerHTML = `
         <button type="button" class="tg-code-toggle">Развернуть ▾</button>
-        <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+        <div class="tg-code-foot-right">
+          <span class="tg-code-line-count"></span>
+          <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+        </div>
       `;
       updateCodeLineNumbers(block);
+
     }
 
     function applyCodeHighlight(codeEl, preserveCaret = false) {
