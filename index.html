@@ -8116,14 +8116,24 @@
         linesCol.setAttribute('aria-hidden', 'true');
         bodyEl.prepend(linesCol);
       }
-      const cloneCode = codeEl.cloneNode(true);
+            const cloneCode = codeEl.cloneNode(true);
       cloneCode.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+      cloneCode.querySelectorAll('p, div, li').forEach((el, idx) => {
+        if (idx > 0) el.before('\n');
+      });
       let rawText = (cloneCode.textContent || '').replace(/\r\n/g, '\n');
       if (rawText.endsWith('\n\n')) {
         rawText = rawText.slice(0, -1);
       }
-      const lineCount = Math.max(1, rawText ? rawText.split('\n').length : 1);
+      const logicalLines = Math.max(1, rawText ? rawText.split('\n').length : 1);
+      const cs = window.getComputedStyle(preEl);
+      const lineH = parseFloat(cs.lineHeight) || 20.925;
+      const padV = (parseFloat(cs.paddingTop) || 10) + (parseFloat(cs.paddingBottom) || 10);
+      const innerH = Math.max(0, (preEl.scrollHeight || codeEl.offsetHeight || 0) - padV);
+      const visualLines = innerH > 0 ? Math.max(1, Math.round(innerH / lineH)) : 1;
+      const lineCount = Math.max(logicalLines, visualLines);
       const charCount = rawText.length;
+
       const nums = [];
       for (let i = 1; i <= lineCount; i++) nums.push(i);
       linesCol.textContent = nums.join('\n');
