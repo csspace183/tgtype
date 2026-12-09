@@ -1148,9 +1148,37 @@
       transition: opacity 0.15s ease;
     }
 
-    #story[contenteditable="false"] img:hover {
+        #story[contenteditable="false"] img:hover {
       opacity: 0.94;
     }
+    .tg-admin-img-src-wrap {
+      position: relative;
+      display: block;
+      width: 100%;
+    }
+    .tg-admin-img-src-badge {
+      display: none;
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 6;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      border: 1px solid rgba(88, 166, 255, 0.45);
+      color: #58a6ff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.3;
+      pointer-events: none;
+      user-select: none;
+    }
+    body.is-admin-user #story[contenteditable="false"] .tg-admin-img-src-badge {
+      display: inline-block;
+    }
+
         /* Lightbox для картинок в режиме чтения (во весь экран) */
     .lightbox-overlay {
       position: fixed;
@@ -11995,7 +12023,6 @@
           hostNode.style.display = '';
         };
         img.addEventListener('load', revealLoadedImage, { once: true });
-
         if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
@@ -12003,6 +12030,51 @@
             }
           }, 4500);
         }
+      });
+      if (typeof renderAdminImageSourceBadges === 'function') {
+        renderAdminImageSourceBadges(rootEl);
+      }
+    }
+
+    function detectImageStorageLabel(rawSrc, isFallback = false) {
+      if (isFallback) return 'Резервный канал';
+      const s = String(rawSrc || '').trim();
+      if (!s) return 'Неизвестно';
+      if (s.startsWith('data:image/')) return 'Firebase';
+      if (/^https?:\/\/[^/]*ibb\.co\//i.test(s)) return 'ImgBB';
+      if (/^https?:\/\/res\.cloudinary\.com\//i.test(s)) return 'Cloudinary';
+      try {
+        return new URL(s).hostname.replace(/^www\./i, '');
+      } catch (e) {
+        return 'Внешний URL';
+      }
+    }
+
+    function renderAdminImageSourceBadges(rootEl = storyEl) {
+      if (!rootEl || !isViewMode) return;
+      rootEl.querySelectorAll('img').forEach(img => {
+        if (img.closest('.tg-code-block, .tg-img-load-box')) return;
+        const origSrc = img.dataset.tgOrigSrc || img.getAttribute('src') || '';
+        const isFb = img.dataset.tgFallbackDone === '1' || (img.src || '').startsWith('blob:');
+        const label = detectImageStorageLabel(origSrc, isFb);
+
+        let wrap = img.parentElement;
+        if (!wrap || !wrap.classList.contains('tg-admin-img-src-wrap')) {
+          wrap = document.createElement('span');
+          wrap.className = 'tg-admin-img-src-wrap';
+          const align = detectImageAlignValue(img);
+          if (align === 'center') wrap.style.textAlign = 'center';
+          else if (align === 'right') wrap.style.textAlign = 'right';
+          img.replaceWith(wrap);
+          wrap.appendChild(img);
+        }
+        let badge = wrap.querySelector('.tg-admin-img-src-badge');
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'tg-admin-img-src-badge';
+          wrap.appendChild(badge);
+        }
+        badge.textContent = label;
       });
     }
 
@@ -12069,11 +12141,12 @@
               clearTimeout(tid);
             }
           }
-
           if (recoveredBlobUrl) {
             mediaEl.dataset.tgFallbackDone = '1';
             delete mediaEl.dataset.tgFallbackActive;
             mediaEl.src = recoveredBlobUrl;
+            if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
+
                         if (mediaEl._tgLoadBox) {
               mediaEl._tgLoadBox.remove();
               mediaEl._tgLoadBox = null;
@@ -25442,8 +25515,15 @@
           ifr.style.display = '';
           delete ifr.dataset.ytChecked;
         });
+                storyEl.querySelectorAll('.tg-admin-img-src-badge').forEach(b => b.remove());
+        storyEl.querySelectorAll('.tg-admin-img-src-wrap').forEach(w => {
+          const innerImg = w.querySelector('img');
+          if (innerImg) w.replaceWith(innerImg);
+          else w.remove();
+        });
         storyEl.querySelectorAll('.tg-img-load-box').forEach(b => b.remove());
         storyEl.querySelectorAll('img, .tg-img-block').forEach(el => {
+
           if (el.style.opacity === '0' || el.style.width === '1px') {
             el.style.width = '';
             el.style.height = '';
@@ -25453,11 +25533,12 @@
             el.style.display = '';
           }
         });
-        wrapStandaloneImagesInEditor();
+                wrapStandaloneImagesInEditor();
 
         ensureLeadingParagraphBeforeMedia();
       } else {
         unwrapImageBlocksToPlainImg();
+        if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
       }
 
       syncCodeEditableState();
