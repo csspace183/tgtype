@@ -5272,10 +5272,56 @@
       flex-shrink: 0;
       transition: background-color 0.15s ease;
     }
-    .tg-toast-close:hover {
+        .tg-toast-close:hover {
       background: rgba(0, 0, 0, 0.42);
     }
-
+    .tg-toast.is-update-card {
+      background: #181a1f;
+      border: 1px solid #363636;
+      color: #f1f5f9;
+      padding: 15px 18px;
+      border-radius: 14px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+      max-width: 380px;
+      width: calc(100vw - 32px);
+      box-sizing: border-box;
+    }
+    .tg-toast-update-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .tg-toast-upd-btn {
+      flex: 1;
+      background: #111215;
+      border-radius: 9px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, transform 0.12s ease;
+    }
+    .tg-toast-upd-btn:active {
+      transform: scale(0.97);
+    }
+    .tg-toast-upd-btn.is-save-upd {
+      border: 1.5px solid #28a745;
+      color: #4ade80;
+    }
+    .tg-toast-upd-btn.is-save-upd:hover {
+      background: rgba(40, 167, 69, 0.18);
+    }
+    .tg-toast-upd-btn.is-later {
+      border: 1.5px solid #52525b;
+      color: #e4e4e7;
+    }
+    .tg-toast-upd-btn.is-later:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
     .btn-danger {
       position: relative;
       overflow: hidden;
@@ -6011,13 +6057,13 @@
     }
         const tgToast = document.getElementById('tgToast');
     let toastTimer = null;
-    function hideToast() {
+        function hideToast() {
       if (!tgToast) return;
       if (toastTimer) {
         clearTimeout(toastTimer);
         toastTimer = null;
       }
-      tgToast.classList.remove('show', 'is-sticky', 'is-ban');
+      tgToast.classList.remove('show', 'is-sticky', 'is-ban', 'is-update-card');
     }
     function showToast(msg, isBan = false, isSticky = false) {
       if (!tgToast) return;
@@ -29116,15 +29162,35 @@ const titleText = titleEl.innerText.trim();
             } catch (e) {}
             window.location.reload();
           } else {
-
             pendingReloadAfterSave = true;
-            if (!updateNotified) {
+            if (!updateNotified && tgToast) {
               updateNotified = true;
               const waitTarget = isBackupBusy ? 'восстановления' : 'сохранения';
-              showToast(`Вышло обновление (${remoteBuildLabel}) - применится после ${waitTarget}`, false, true);
+              if (toastTimer) {
+                clearTimeout(toastTimer);
+                toastTimer = null;
+              }
+              tgToast.classList.remove('is-ban');
+              tgToast.classList.add('is-sticky', 'is-update-card');
+              tgToast.innerHTML = `
+                <div style="font-size:13.5px; line-height:1.4; text-align:center;">Вышло обновление (${escapeHtml(remoteBuildLabel)}) — применится после ${waitTarget}</div>
+                <div class="tg-toast-update-actions">
+                  ${isBackupBusy ? '' : '<button type="button" class="tg-toast-upd-btn is-save-upd" id="tgUpdSaveNowBtn">Сохранить и обновить</button>'}
+                  <button type="button" class="tg-toast-upd-btn is-later" id="tgUpdLaterBtn">Позже</button>
+                </div>
+              `;
+              tgToast.querySelector('#tgUpdSaveNowBtn')?.addEventListener('click', () => {
+                hideToast();
+                if (!actionBtn.disabled && !(window.__activeImgbbUploads > 0)) {
+                  actionBtn.click();
+                } else {
+                  window.location.reload();
+                }
+              });
+              tgToast.querySelector('#tgUpdLaterBtn')?.addEventListener('click', hideToast);
+              tgToast.classList.add('show');
             }
           }
-
         }
       } catch (e) {}
     }
