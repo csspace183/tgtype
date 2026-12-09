@@ -7372,17 +7372,22 @@
       initialSnapshot = getCurrentSnapshot();
       updatePublishState();
     }
-
     let storyDirtyFast = false;
-    storyEl.addEventListener('input', () => { storyDirtyFast = true; }, true);
-    storyEl.addEventListener('paste', () => { storyDirtyFast = true; }, true);
+
+    function normalizeHtmlForDiff(rawHtml) {
+      return String(rawHtml || '')
+        .replace(/[\u200B\u00A0]/g, ' ')
+        .replace(/<(p|div)>\s*(?:<br\s*\/?>)?\s*<\/\1>/gi, '')
+        .replace(/^(?:\s|<br\s*\/?>)+|(?:\s|<br\s*\/?>)+$/gi, '')
+        .trim();
+    }
 
     function hasUnsavedChanges() {
-      if (titleEl.innerHTML !== initialSnapshot.title) return true;
+      if (normalizeHtmlForDiff(titleEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.title)) return true;
       if (currentUser && isAdmin(currentUser) && metaInfoEl.innerText.trim() !== initialSnapshot.meta) return true;
-      if (storyDirtyFast) return true;
-      return storyEl.innerHTML !== initialSnapshot.story;
+      return normalizeHtmlForDiff(storyEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.story);
     }
+
     function updatePublishState() {
       if (actionBtn.classList.contains('is-saved')) {
         actionBtn.disabled = false;
