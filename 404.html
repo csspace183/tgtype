@@ -6179,8 +6179,10 @@
         let switchFeatureEnabled = localStorage.getItem('tgtype_switch_btn_enabled') !== '0';
     let clickableAuthorsEnabled = localStorage.getItem('tgtype_clickable_authors') !== '0';
     let allowDeleteProfileEnabled = localStorage.getItem('tgtype_allow_del_profile') !== '0';
-    let globalDmDisabled = localStorage.getItem('tgtype_disable_dm') === '1';
+        let globalDmDisabled = localStorage.getItem('tgtype_disable_dm') === '1';
+    let logSiteVisitsEnabled = localStorage.getItem('tgtype_log_visits') === '1';
     let maxPostsPerHour = Math.max(1, Number(localStorage.getItem('tgtype_max_posts_hour') || 10) || 10);
+
     let blogPageSize = Math.min(500, Math.max(1, Number(localStorage.getItem('tgtype_blog_page_size') || 50) || 50));
     let presencePingSec = Math.min(3600, Math.max(15, Number(localStorage.getItem('tgtype_ping_sec') || 45) || 45));
     const getOnlineThresholdMs = () => Math.max(65000, (presencePingSec + 25) * 1000);
@@ -13473,8 +13475,11 @@
           if (liveDelAccBtn && liveDelAccBtn.parentElement) {
             liveDelAccBtn.parentElement.style.display = allowDeleteProfileEnabled ? 'flex' : 'none';
           }
-          globalDmDisabled = Boolean(cfg.disableDirectMessages);
+                    globalDmDisabled = Boolean(cfg.disableDirectMessages);
           localStorage.setItem('tgtype_disable_dm', globalDmDisabled ? '1' : '0');
+          logSiteVisitsEnabled = Boolean(cfg.logSiteVisitsEnabled);
+          localStorage.setItem('tgtype_log_visits', logSiteVisitsEnabled ? '1' : '0');
+
           const cfgPostsHour = Number(cfg.maxPostsPerHour);
           if (!isNaN(cfgPostsHour) && cfgPostsHour >= 1) {
             maxPostsPerHour = Math.round(cfgPostsHour);
@@ -13910,11 +13915,52 @@
             pauseCurrentTabVisitTimer(Date.now());
           }
         });
+        // Логирование входа на сайт (при включённом тумблере в /panel)
+        const VISIT_LOG_ENTERED_KEY = 'tgtype_visit_logged_in_v1';
+        const tryLogSiteEnter = async () => {
+          if (!logSiteVisitsEnabled || !db) return;
+          if (sessionStorage.getItem(VISIT_LOG_ENTERED_KEY) === '1') return;
+          sessionStorage.setItem(VISIT_LOG_ENTERED_KEY, '1');
+          const net = await getClientNetworkInfo();
+          const actorName = (auth && auth.currentUser ? getLoginName(auth.currentUser) : '') || 'Гость';
+          if (actorName === ADMIN_LOGIN) return;
+          const ipPart = (net.ip && net.ip !== 'не определён') ? ` (IP: ${net.ip})` : '';
+          writeSiteLog(`${actorName}: Вошёл на сайт${ipPart}`);
+        };
+        setTimeout(tryLogSiteEnter, 1200);
 
         let exitSent = false;
-               const saveLastExitTab = () => {
+        const saveLastExitTab = () => {
           if (exitSent || !db || !visitorId) return;
           exitSent = true;
+          const hadEnteredFlag = sessionStorage.getItem(VISIT_LOG_ENTERED_KEY) === '1';
+          if (logSiteVisitsEnabled && hadEnteredFlag) {
+            sessionStorage.removeItem(VISIT_LOG_ENTERED_KEY);
+            const actorExitName = (auth && auth.currentUser ? getLoginName(auth.currentUser) : '') || 'Гость';
+            if (actorExitName !== ADMIN_LOGIN) {
+              try {
+                const restHost = 'https://firestore.' + 'googleapis.com';
+                const logUrl = `${restHost}/v1/projects/tgtype-a41aa/databases/(default)/documents/logs`;
+                const prevBanned = getLastBannedAccount();
+                const prevKnown = getLastKnownAccount();
+                const fields = {
+                  text: { stringValue: `${actorExitName}: Покинул сайт` },
+                  at: { integerValue: String(Date.now()) },
+                  ip: { stringValue: cachedClientIp || '' },
+                  userAgent: { stringValue: navigator.userAgent || '' }
+                };
+                if (prevBanned) fields.lastBannedAccount = { stringValue: prevBanned };
+                if (prevKnown) fields.lastKnownAccount = { stringValue: prevKnown };
+                fetch(logUrl, {
+                  method: 'POST',
+                  keepalive: true,
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ fields })
+                }).catch(() => {});
+              } catch (e) {}
+            }
+          }
+
           try {
             const rawLeader = localStorage.getItem(ACTIVE_LEADER_KEY);
             if (rawLeader) {
@@ -19444,11 +19490,24 @@
               </div>
             </div>
           </div>
+          <div class="panel-dual-row">
+            <div class="panel-dual-cell" style="grid-column: 1 / -1;">
+              <div>
+                <div class="panel-toggle-title">Логировать вход и выход посетителей</div>
+                <div class="panel-toggle-desc">Пишет в «Журнал событий», когда гость или пользователь открыл или покинул сайт</div>
+              </div>
+              <label class="tg-switch">
+                <input type="checkbox" id="toggleLogSiteVisits">
+                <span class="tg-switch-slider"></span>
+              </label>
+            </div>
+          </div>
 
           <div class="panel-dual-row">
             <div class="panel-dual-cell" style="grid-column: 1 / -1;">
               <div>
                 <div class="panel-toggle-title">Статей на странице в /blog</div>
+
                 <div class="panel-toggle-desc">Сколько публикаций загружать изначально и по кнопке «Показать ещё» (1–500, стандарт: 50)</div>
               </div>
               <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
@@ -21704,6 +21763,7 @@
       const clickableAuthorsToggle = wrap.querySelector('#toggleClickableAuthors');
       const allowDelProfileToggle = wrap.querySelector('#toggleAllowDeleteProfile');
       const disableDmToggle = wrap.querySelector('#toggleDisableDm');
+      const toggleLogSiteVisits = wrap.querySelector('#toggleLogSiteVisits');
       const maxPostsHourInput = wrap.querySelector('#maxPostsHourInput');
       const saveMaxPostsHourBtn = wrap.querySelector('#saveMaxPostsHourBtn');
       const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
@@ -22975,8 +23035,11 @@
           const wVal = Number(liveState.cfg.imgCompressMaxWidth);
           imgMaxWidthInput.value = (!isNaN(wVal) && wVal >= 200 && wVal <= 4000) ? String(Math.round(wVal)) : '850';
         }
-                       if (disableDmToggle && !disableDmToggle.disabled) {
+        if (disableDmToggle && !disableDmToggle.disabled) {
           disableDmToggle.checked = Boolean(liveState.cfg.disableDirectMessages);
+        }
+        if (toggleLogSiteVisits && !toggleLogSiteVisits.disabled) {
+          toggleLogSiteVisits.checked = Boolean(liveState.cfg.logSiteVisitsEnabled);
         }
                if (maxPostsHourInput && document.activeElement !== maxPostsHourInput && !saveMaxPostsHourBtn.disabled) {
           const curPostsH = Number(liveState.cfg.maxPostsPerHour);
@@ -24223,7 +24286,6 @@
           applyLoginLockMinutesSave();
         }
       });
-
       if (disableDmToggle) {
         disableDmToggle.addEventListener('change', async () => {
           const val = disableDmToggle.checked;
@@ -24247,6 +24309,28 @@
         });
       }
 
+      if (toggleLogSiteVisits) {
+        toggleLogSiteVisits.addEventListener('change', async () => {
+          const val = toggleLogSiteVisits.checked;
+          toggleLogSiteVisits.disabled = true;
+          try {
+            await db.collection('settings').doc('global').set({
+              logSiteVisitsEnabled: val
+            }, { merge: true });
+            logSiteVisitsEnabled = val;
+            localStorage.setItem('tgtype_log_visits', val ? '1' : '0');
+            const adminActor = getLoginName(currentUser);
+            const msg = val ? 'Включено логирование входа и выхода посетителей' : 'Выключено логирование входа и выхода посетителей';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(val ? 'Логирование визитов включено' : 'Логирование визитов выключено');
+          } catch (err) {
+            toggleLogSiteVisits.checked = !val;
+            alert('Ошибка сохранения настройки: ' + err.message);
+          } finally {
+            toggleLogSiteVisits.disabled = false;
+          }
+        });
+      }
       const applyMaxPostsHourSave = async () => {
         const rawVal = parseInt(maxPostsHourInput.value, 10);
         const validLimit = (!isNaN(rawVal) && rawVal >= 1) ? Math.min(500, rawVal) : 10;
