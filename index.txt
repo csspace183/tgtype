@@ -7935,37 +7935,57 @@
           articleTagsBar.appendChild(chip);
         }
       });
-
       if (!isViewMode && allowedTags && currentArticleTags.length < 5) {
-        const inp = document.createElement('input');
-        inp.type = 'text';
-        inp.className = 'tg-tag-input';
-        inp.maxLength = 25;
-        inp.placeholder = `+ тег (${currentArticleTags.length}/5)`;
-        const commitTag = () => {
-          const t = normalizeSingleTag(inp.value);
-          inp.value = '';
-          if (!t) return;
-          if (!currentArticleTags.includes(t) && currentArticleTags.length < 5) {
-            currentArticleTags.push(t);
-            renderArticleTagsBar();
-            updatePublishState();
-            articleTagsBar.querySelector('.tg-tag-input')?.focus();
-          }
+        const triggerBtn = document.createElement('button');
+        triggerBtn.type = 'button';
+        triggerBtn.className = 'tg-tag-input';
+        triggerBtn.style.cssText = 'width:auto; cursor:pointer; color:var(--muted); font-family:inherit; display:inline-flex; align-items:center;';
+        triggerBtn.textContent = '+ тег';
+
+        const openTagEditor = () => {
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.className = 'tg-tag-input';
+          inp.maxLength = 25;
+          inp.placeholder = `тег (${currentArticleTags.length}/5)...`;
+          const commitTag = (keepOpen = false) => {
+            const t = normalizeSingleTag(inp.value);
+            inp.value = '';
+            if (t && !currentArticleTags.includes(t) && currentArticleTags.length < 5) {
+              currentArticleTags.push(t);
+              renderArticleTagsBar();
+              updatePublishState();
+              if (keepOpen) {
+                const nextTrigger = articleTagsBar.querySelector('button.tg-tag-input');
+                if (nextTrigger) nextTrigger.click();
+              }
+              return;
+            }
+            if (!keepOpen) {
+              renderArticleTagsBar();
+            }
+          };
+          inp.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === ',') {
+              e.preventDefault();
+              commitTag(true);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              renderArticleTagsBar();
+            } else if (e.key === 'Backspace' && !inp.value && currentArticleTags.length > 0) {
+              currentArticleTags.pop();
+              renderArticleTagsBar();
+              updatePublishState();
+              articleTagsBar.querySelector('button.tg-tag-input')?.click();
+            }
+          });
+          inp.addEventListener('blur', () => commitTag(false));
+          triggerBtn.replaceWith(inp);
+          inp.focus();
         };
-        inp.addEventListener('keydown', e => {
-          if (e.key === 'Enter' || e.key === ' ' || e.key === ',') {
-            e.preventDefault();
-            commitTag();
-          } else if (e.key === 'Backspace' && !inp.value && currentArticleTags.length > 0) {
-            currentArticleTags.pop();
-            renderArticleTagsBar();
-            updatePublishState();
-            articleTagsBar.querySelector('.tg-tag-input')?.focus();
-          }
-        });
-        inp.addEventListener('blur', commitTag);
-        articleTagsBar.appendChild(inp);
+
+        triggerBtn.addEventListener('click', openTagEditor);
+        articleTagsBar.appendChild(triggerBtn);
       }
     }
 
