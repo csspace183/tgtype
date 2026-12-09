@@ -559,6 +559,12 @@
       pointer-events: auto;
       transform: translateY(0);
     }
+        .scroll-top-btn svg {
+      transition: transform 0.22s ease;
+    }
+    .scroll-top-btn.is-down svg {
+      transform: rotate(180deg);
+    }
     .scroll-top-btn:hover {
       border-color: var(--text);
       color: var(--text);
@@ -3368,10 +3374,19 @@
       border-color: #9e86ff;
       background: rgba(124, 93, 250, 0.28);
     }
-    .tg-tag-pill.is-active {
+        .tg-tag-pill.is-active {
       background: #7c5dfa;
       border-color: #7c5dfa;
       color: #ffffff;
+    }
+    .tg-tag-plain {
+      font-size: 13px;
+      font-weight: 600;
+      color: #6b4ce6;
+      user-select: text;
+    }
+    html.dark .tg-tag-plain {
+      color: #b8a6ff;
     }
     .tg-tag-del {
       background: none;
@@ -4230,19 +4245,19 @@
     @media (max-width: 680px) {
       .post-item { flex-direction: column; align-items: flex-start; }
     }
-        .post-title-row { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; }
+            .post-title-row { display: inline-flex; align-items: flex-start; gap: 6px; max-width: 100%; }
     .post-info a { font-family: Georgia, serif; font-size: 20px; font-weight: 700; color: var(--text); text-decoration: none; }
     .post-info a:hover { color: var(--link); }
-           .post-pin-btn {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      width: 24px;
-      height: 24px;
+    .post-pin-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      width: 22px;
+      height: 22px;
       padding: 0;
-      margin: 0;
+      margin: 1px 0 0;
       border-radius: 50%;
-      color: var(--muted);
-      opacity: 0.85;
+      color: var(--subtle);
+      opacity: 0.48;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
@@ -4253,21 +4268,16 @@
     .post-pin-btn:hover {
       opacity: 1;
       color: var(--text);
-      border-color: var(--text);
-      background: var(--hover-bg);
+      border-color: transparent;
+      background: transparent;
+      transform: scale(1.12);
     }
     .post-pin-btn.is-pinned {
       opacity: 1;
-      color: #7c5dfa;
-      border-color: rgba(124, 93, 250, 0.45);
-      background: rgba(124, 93, 250, 0.12);
+      color: var(--text);
+      border-color: transparent;
+      background: transparent;
     }
-    html.dark .post-pin-btn.is-pinned {
-      color: #a78bfa;
-      border-color: rgba(167, 139, 250, 0.45);
-      background: rgba(124, 93, 250, 0.2);
-    }
-
     .post-pin-btn.is-pinned:hover {
       transform: scale(1.1);
     }
@@ -6573,12 +6583,31 @@
         }, 280);
       }
     });
-
     const scrollTopBtn = document.getElementById('scrollTopBtn');
 
+    function updateSmartScrollButton() {
+      if (!scrollTopBtn) return;
+      const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+      const maxScroll = Math.max(0, docHeight - window.innerHeight);
+      if (maxScroll < 300) {
+        scrollTopBtn.classList.remove('visible', 'is-down');
+        return;
+      }
+      const goDown = window.scrollY < (maxScroll / 2);
+      scrollTopBtn.classList.add('visible');
+      scrollTopBtn.classList.toggle('is-down', goDown);
+      scrollTopBtn.title = goDown ? 'В самый низ' : 'Наверх';
+    }
+
     scrollTopBtn.addEventListener('click', () => {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (scrollTopBtn.classList.contains('is-down')) {
+        const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+        window.scrollTo({ top: docHeight, behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     });
+
     const switchAccBtn = document.getElementById('switchAccBtn');
     const switchPassModal = document.getElementById('switchPassModal');
     const switchPassTitle = document.getElementById('switchPassTitle');
@@ -8062,15 +8091,24 @@
       }
       articleTagsBar.classList.add('is-visible');
       articleTagsBar.innerHTML = '';
+      const canFilterInBlog = Boolean(currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser)));
 
       currentArticleTags.forEach((tag, idx) => {
         if (isViewMode) {
-          const link = document.createElement('a');
-          link.className = 'tg-tag-pill';
-          link.href = `/blog?tag=${encodeURIComponent(tag.slice(1))}`;
-          link.textContent = tag;
-          articleTagsBar.appendChild(link);
+          if (canFilterInBlog) {
+            const link = document.createElement('a');
+            link.className = 'tg-tag-pill';
+            link.href = `/blog?tag=${encodeURIComponent(tag.slice(1))}`;
+            link.textContent = tag;
+            articleTagsBar.appendChild(link);
+          } else {
+            const span = document.createElement('span');
+            span.className = 'tg-tag-plain';
+            span.textContent = tag;
+            articleTagsBar.appendChild(span);
+          }
                 } else {
+
           const chip = document.createElement('span');
           chip.className = 'tg-tag-pill';
           chip.title = 'Нажмите, чтобы изменить тег';
@@ -8446,8 +8484,7 @@
             actionBtn.classList.toggle('is-scrolled', nextScrolled);
       articleAccessWrap.classList.toggle('is-scrolled', nextScrolled);
       deleteArticleBtn.classList.toggle('is-scrolled', nextScrolled);
-
-      scrollTopBtn.classList.toggle('visible', window.scrollY > 300);
+      updateSmartScrollButton();
 
       if (wasScrolled && !nextScrolled && isViewMode) {
         actionBtn.classList.remove('is-slide-back');
@@ -12391,11 +12428,16 @@
         if (textColor) {
           el.style.color = textColor;
         }
-        if (tag === 'A') {
+                if (tag === 'A') {
           const href = node.getAttribute('href');
           if (href && /^https?:\/\//i.test(href.trim())) {
-            const cleanHref = cleanUrlTrackingParams(href.trim());
+            const rawTrimmedHref = href.trim();
+            const cleanInfo = inspectAndCleanUrlTracking(rawTrimmedHref);
+            const cleanHref = cleanInfo.url;
             el.href = cleanHref;
+            if (cleanInfo.removedKeys.length > 0) {
+              el.dataset.origHref = rawTrimmedHref;
+            }
             el.target = '_blank';
             el.rel = 'noopener noreferrer';
             if (node.classList && node.classList.contains('tg-link-btn')) {
@@ -27918,7 +27960,6 @@
         repositionLinkBar();
         updatePublishState();
         saveDraftToLocal();
-        showToast('Исходная ссылка с трекингом возвращена');
       });
       linkBar.querySelector('[data-link-act="shorten"]')?.addEventListener('click', ev => {
         ev.preventDefault();
@@ -28179,16 +28220,20 @@
         hideHoverLinkPencil(true);
         if (!a.isConnected) return;
         pushStoryUndoState();
-        const fullHref = a.getAttribute('href') || '';
+        const rawFullHref = a.dataset.origHref || a.getAttribute('href') || '';
+        const cleanInfo = inspectAndCleanUrlTracking(rawFullHref);
+        const cleanedHref = cleanInfo.url;
         a.classList.remove('tg-link-btn');
         a.removeAttribute('contenteditable');
         a.removeAttribute('title');
-        if (fullHref) a.textContent = fullHref;
+        if (cleanedHref) {
+          a.href = cleanedHref;
+          a.textContent = cleanedHref;
+        }
         updatePublishState();
         saveDraftToLocal();
-        if (fullHref) showPasteLinkActionBar(a, fullHref, []);
+        if (cleanedHref) showPasteLinkActionBar(a, rawFullHref, cleanInfo.removedKeys);
       });
-
       hoverWrap.querySelector('.tg-link-hover-del')?.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -29013,24 +29058,22 @@ const titleText = titleEl.innerText.trim();
         if (!res.ok && res.status !== 404) return;
         const htmlText = await res.text();
         if (!htmlText || htmlText.length < 5000) return;
-
         const remoteSig = computeHtmlSignature(htmlText);
         const lastModHeader = res.headers.get('last-modified');
         const headerTs = lastModHeader ? Date.parse(lastModHeader) : 0;
-        const savedSig = localStorage.getItem(BUILD_SIG_KEY);
-
-        if (!savedSig || savedSig !== remoteSig) {
-          localStorage.setItem(BUILD_SIG_KEY, remoteSig);
-          const resolvedTs = (headerTs && !isNaN(headerTs)) ? headerTs : Date.now();
-          localStorage.setItem(BUILD_UPDATED_AT_KEY, String(resolvedTs));
-          refreshDevUpdatedLabel();
-        } else if (headerTs && !isNaN(headerTs) && !localStorage.getItem(BUILD_UPDATED_AT_KEY)) {
-          localStorage.setItem(BUILD_UPDATED_AT_KEY, String(headerTs));
-          refreshDevUpdatedLabel();
-        }
 
         if (!baselineHtmlSignature) {
           baselineHtmlSignature = remoteSig;
+          const savedSig = localStorage.getItem(BUILD_SIG_KEY);
+          if (!savedSig || savedSig !== remoteSig) {
+            localStorage.setItem(BUILD_SIG_KEY, remoteSig);
+            const resolvedTs = (headerTs && !isNaN(headerTs)) ? headerTs : Date.now();
+            localStorage.setItem(BUILD_UPDATED_AT_KEY, String(resolvedTs));
+            refreshDevUpdatedLabel();
+          } else if (headerTs && !isNaN(headerTs) && !localStorage.getItem(BUILD_UPDATED_AT_KEY)) {
+            localStorage.setItem(BUILD_UPDATED_AT_KEY, String(headerTs));
+            refreshDevUpdatedLabel();
+          }
           return;
         }
         const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
