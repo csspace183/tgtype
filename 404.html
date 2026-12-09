@@ -24146,8 +24146,17 @@
       });
 
     }
+    let isLoadingBlogPage = false;
+    window.__needReloadBlogPage = false;
 
     async function loadBlogPage(skipAutoModal = false) {
+      if (isLoadingBlogPage) {
+        window.__needReloadBlogPage = true;
+        return;
+      }
+      isLoadingBlogPage = true;
+      window.__needReloadBlogPage = false;
+      try {
       metaInfoEl.style.display = 'none';
       toolbarRow.style.display = 'none';
       storyEl.style.display = 'none';
@@ -24159,6 +24168,7 @@
 
       document.querySelector('.blog-search')?.remove();
       document.querySelector('.posts-list')?.remove();
+      document.querySelector('.blog-load-more-wrap')?.remove();
       document.querySelector('.panel-wrap')?.remove();
 
       if (!currentUser) {
@@ -24571,9 +24581,10 @@
             loadMoreBtn.disabled = false;
           }
         }
-
         const loadMoreWrap = document.createElement('div');
+        loadMoreWrap.className = 'blog-load-more-wrap';
         loadMoreWrap.style.cssText = 'display:none; justify-content:flex-start; align-items:center; gap:14px; margin-top:14px;';
+
         const loadMoreBtn = document.createElement('button');
         loadMoreBtn.type = 'button';
         loadMoreBtn.className = 'mini-btn';
@@ -25102,14 +25113,17 @@
         storyEl.after(searchInput, ul, loadMoreWrap);
 
         renderList(searchInput.value);
-
       } catch (e) {
         setStatus('Ошибка загрузки списка: ' + e.message, 'error');
       } finally {
+        isLoadingBlogPage = false;
         hideLoader();
+        if (window.__needReloadBlogPage) {
+          window.__needReloadBlogPage = false;
+          loadBlogPage(skipAutoModal);
+        }
       }
     }
-
     function parseFirestoreRestDoc(fields) {
       if (!fields) return {};
       const readVal = v => {
