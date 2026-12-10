@@ -12952,13 +12952,14 @@
             storyEl.insertAdjacentHTML('beforeend', cleanHtml);
             placeCaretAtEnd(storyEl);
           }
-                              refreshAllCodeBlocks(false);
+          refreshAllCodeBlocks(false);
           wrapStandaloneImagesInEditor();
           enforceActiveImageStorage(storyEl);
           syncCodeEditableState();
           updatePublishState();
           saveDraftToLocal();
           return;
+
 
         }
       }
@@ -15542,6 +15543,13 @@
       });
       if (changed) updatePublishState();
     }
+        const FIREBASE_ONLY_IMAGE_SLUGS = new Set(['premium', 'changelog', 'dev', 'start', 'security', 'rules']);
+
+    function shouldForceFirebaseImages(slug = currentSlug || pathSlug) {
+      const clean = String(slug || '').trim().toLowerCase();
+      return FIREBASE_ONLY_IMAGE_SLUGS.has(clean);
+    }
+
     async function convertExternalImgToFirebaseDataUrl(imgEl) {
       if (!imgEl || !imgEl.isConnected) return false;
       const origUrl = (imgEl.dataset.tgOrigSrc || imgEl.getAttribute('src') || '').trim();
@@ -15578,13 +15586,14 @@
       return false;
     }
 
-    async function enforceActiveImageStorage(rootEl = storyEl) {
+    async function enforceActiveImageStorage(rootEl = storyEl, slugOverride = '') {
       if (!rootEl || !currentUser) return;
       await ensureImgbbConfigReady();
       const imgs = Array.from(rootEl.querySelectorAll('img'));
       if (!imgs.length) return;
 
-      if (!imgbbUploadEnabled) {
+      const useFirebase = shouldForceFirebaseImages(slugOverride || currentSlug || pathSlug) || !imgbbUploadEnabled;
+      if (useFirebase) {
         const ibbImgs = imgs.filter(im => /^https?:\/\/[^/]*ibb\.co\//i.test((im.dataset.tgOrigSrc || im.getAttribute('src') || '').trim()));
         if (ibbImgs.length > 0) {
           window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + ibbImgs.length;
@@ -15606,8 +15615,7 @@
     }
 
     function scheduleImgbbUploadForElement(imgEl) {
-      if (!imgEl || !currentUser || !imgbbUploadEnabled || !imgEl.src || !imgEl.src.startsWith('data:image/')) return null;
-
+      if (!imgEl || !currentUser || shouldForceFirebaseImages() || !imgbbUploadEnabled || !imgEl.src || !imgEl.src.startsWith('data:image/')) return null;
       if (pendingImgbbUploads.has(imgEl)) return pendingImgbbUploads.get(imgEl);
       const rawSrc = imgEl.src;
       const uploadState = { imgEl, ctrl: null, aborted: false, decremented: false };
@@ -29562,15 +29570,17 @@ const titleText = titleEl.innerText.trim();
       });
             storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
       storyEl.querySelectorAll('.tg-code-block[data-auto-code]').forEach(cb => delete cb.dataset.autoCode);
-            await ensureImgbbConfigReady();
-      if (!imgbbUploadEnabled) {
+                  await ensureImgbbConfigReady();
+      const forceFirebaseHere = shouldForceFirebaseImages(currentSlug || pathSlug);
+      if (forceFirebaseHere || !imgbbUploadEnabled) {
         const ibbImgs = Array.from(storyEl.querySelectorAll('img')).filter(im => /^https?:\/\/[^/]*ibb\.co\//i.test((im.dataset.tgOrigSrc || im.getAttribute('src') || '').trim()));
         if (ibbImgs.length > 0) {
           setActionBtnText('ПЕРЕНОС В FIREBASE...');
-          await enforceActiveImageStorage(storyEl);
+          await enforceActiveImageStorage(storyEl, currentSlug || pathSlug);
           setActionBtnText('СОХРАНЕНИЕ...');
         }
       } else if (imgbbApiKey && imgbbUploadEnabled) {
+
         const rawImgs = Array.from(storyEl.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
         if (rawImgs.length > 0) {
           setActionBtnText('ЗАГРУЗКА ФОТО...');
