@@ -1783,12 +1783,19 @@
       background: var(--hover-bg);
       border-color: var(--text);
     }
-            .tg-purple-star {
+                .tg-blue-star {
+      display: inline-block;
+      filter: hue-rotate(155deg) saturate(1.6) brightness(0.92) contrast(1.15);
+      line-height: 1;
+      user-select: none;
+    }
+    .tg-purple-star {
       display: inline-block;
       filter: hue-rotate(216deg) saturate(1.75) brightness(0.56) contrast(1.32);
       line-height: 1;
       user-select: none;
     }
+
     .nick-emoji-custom-row {
       display: flex;
       align-items: center;
@@ -6750,15 +6757,19 @@
       }
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
-        let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
+            let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
+    const BLUE_STAR_TOKEN = '💎⭐';
     const PURPLE_STAR_TOKEN = '💜⭐';
-    const SITE_NICK_EMOJIS = ['⭐️',PURPLE_STAR_TOKEN,'🔆','🔥','⚡','👑','💎','❤️','🖤','✨','🚀','👨‍💻','🎯','🎱','🎲','🎵','🍀','🐱','🐶','🧸','🦋','👻','😈','👾','🛡️','💯','✔️','🌙','🌸','🌷','🌈','❄️','💫','🦄','🍷','🥷','💜','〽️','♥️','🌵'];
+    const SITE_NICK_EMOJIS = ['⭐️',BLUE_STAR_TOKEN,PURPLE_STAR_TOKEN,'🔆','🔥','⚡','👑','💎','❤️','🖤','✨','🚀','👨‍💻','🎯','🎱','🎲','🎵','🍀','🐱','🐶','🧸','🦋','👻','😈','👾','🛡️','💯','✔️','🌙','🌸','🌷','🌈','❄️','💫','🦄','🍷','🥷','💜','〽️','♥️','🌵'];
     function getSiteNickEmojis() {
       return SITE_NICK_EMOJIS;
     }
     function renderNickEmojiHtml(emStr) {
       const clean = extractSingleEmoji(emStr);
       if (!clean) return '';
+      if (clean === BLUE_STAR_TOKEN) {
+        return '<span class="tg-blue-star">⭐️</span>';
+      }
       if (clean === PURPLE_STAR_TOKEN) {
         return '<span class="tg-purple-star">⭐️</span>';
       }
@@ -7978,11 +7989,10 @@
             if (e.target.closest('.imp-del-btn')) return;
             if (!currentSlug) setSelectedImpersonateAuthor(loginText);
             pickMenu.classList.remove('open');
-
             const lowName = loginText.toLowerCase();
             let em = extractSingleEmoji(getUserNickEmoji(lowName) || localStorage.getItem('tgtype_nick_emoji_login_' + lowName) || '');
             const tailPart = (currentSlug && currentArticleUpdatedAt) ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
-            metaInfoEl.textContent = loginText + em + tailPart;
+            metaInfoEl.innerHTML = `${escapeHtml(loginText)}${renderNickEmojiHtml(em)}${escapeHtml(tailPart)}`;
             if (!currentSlug) captureInitialSnapshot();
             else updatePublishState();
             showToast(`Автор публикации: ${loginText}`);
@@ -7992,7 +8002,7 @@
                 const dbEm = extractSingleEmoji(uSnap.docs[0].data()?.nickEmoji || '');
                 if (dbEm && getSelectedImpersonateAuthor().toLowerCase() === lowName) {
                   localStorage.setItem('tgtype_nick_emoji_login_' + lowName, dbEm);
-                  metaInfoEl.textContent = loginText + dbEm;
+                  metaInfoEl.innerHTML = `${escapeHtml(loginText)}${renderNickEmojiHtml(dbEm)}${escapeHtml(tailPart)}`;
                   captureInitialSnapshot();
                 }
               }
@@ -8002,12 +8012,13 @@
             e.stopPropagation();
             const nextList = readImpersonateLogins().filter(x => x.toLowerCase() !== loginText.toLowerCase());
             writeImpersonateLogins(nextList);
-            if (getSelectedImpersonateAuthor().toLowerCase() === loginText.toLowerCase()) {
+                        if (getSelectedImpersonateAuthor().toLowerCase() === loginText.toLowerCase()) {
               setSelectedImpersonateAuthor(ADMIN_LOGIN);
               const admEm = extractSingleEmoji(globalAdminEmoji || localStorage.getItem('tgtype_nick_emoji_login_' + ADMIN_LOGIN) || '');
-              metaInfoEl.textContent = ADMIN_LOGIN + admEm;
+              metaInfoEl.innerHTML = `${escapeHtml(ADMIN_LOGIN)}${renderNickEmojiHtml(admEm)}`;
               captureInitialSnapshot();
             }
+
             renderMenu();
           });
           pickMenu.appendChild(row);
@@ -8105,7 +8116,7 @@
               pickMenu.classList.remove('open');
               const em = dbEmoji || extractSingleEmoji(getUserNickEmoji(lowRes) || localStorage.getItem('tgtype_nick_emoji_login_' + lowRes) || '');
               if (em) localStorage.setItem('tgtype_nick_emoji_login_' + lowRes, em);
-              metaInfoEl.textContent = resolvedName + em;
+              metaInfoEl.innerHTML = `${escapeHtml(resolvedName)}${renderNickEmojiHtml(em)}`;
               captureInitialSnapshot();
               showToast(`Автор публикации: ${resolvedName}`);
             } finally {
@@ -8148,16 +8159,16 @@
         const em = (prefLow === login && canHaveEm)
           ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || localStorage.getItem('tgtype_nick_emoji_login_' + login) || '')
           : extractSingleEmoji(getUserNickEmoji(prefLow) || localStorage.getItem('tgtype_nick_emoji_login_' + prefLow) || '');
-                const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
+                        const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
         if (!isAdmin(currentUser) || !curClean || curClean === login || curClean === preferredAuthor || curClean === initialSnapshot.meta.replace(/[^\x20-\x7E]/g, '').trim()) {
-          metaInfoEl.textContent = preferredAuthor + em;
+          metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${renderNickEmojiHtml(em)}`;
           if (!em && isAdmin(currentUser) && prefLow !== ADMIN_LOGIN && db) {
             db.collection('users').where('login', '==', prefLow).limit(1).get().then(snap => {
               if (!snap || snap.empty || isViewMode || currentSlug || pathSlug) return;
               const dbEm = extractSingleEmoji(snap.docs[0].data()?.nickEmoji || '');
               if (dbEm && getSelectedImpersonateAuthor().toLowerCase() === prefLow) {
                 localStorage.setItem('tgtype_nick_emoji_login_' + prefLow, dbEm);
-                metaInfoEl.textContent = preferredAuthor + dbEm;
+                metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${renderNickEmojiHtml(dbEm)}`;
                 captureInitialSnapshot();
               }
             }).catch(() => {});
@@ -8809,9 +8820,10 @@
       }
       window.location.reload();
     });
-    function extractSingleEmoji(raw) {
+        function extractSingleEmoji(raw) {
       const s = String(raw || '').trim();
       if (!s) return '';
+      if (s === BLUE_STAR_TOKEN || s.startsWith(BLUE_STAR_TOKEN)) return BLUE_STAR_TOKEN;
       if (s === PURPLE_STAR_TOKEN || s.startsWith(PURPLE_STAR_TOKEN)) return PURPLE_STAR_TOKEN;
       const emojiRe = /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)/u;
       const m = s.match(emojiRe);
