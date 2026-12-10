@@ -6221,7 +6221,7 @@
       if (quotaCountdownTimer) clearInterval(quotaCountdownTimer);
       quotaCountdownTimer = setInterval(updateTick, 1000);
     }
-    function triggerQuotaExceededBanner(err) {
+        function triggerQuotaExceededBanner(err) {
       const msg = String(err?.message || err || '').toLowerCase();
       const code = String(err?.code || '').toLowerCase();
       if (code === 'resource-exhausted' || msg.includes('quota') || msg.includes('resource-exhausted')) {
@@ -6231,7 +6231,11 @@
       }
       return false;
     }
-
+    window.addEventListener('unhandledrejection', e => {
+      if (triggerQuotaExceededBanner(e?.reason)) {
+        e.preventDefault();
+      }
+    });
     const FS_QUOTA_STORAGE_KEY = 'tgtype_fs_ops_period_v1';
     function getCurrentFirestoreQuotaDayKey() {
       const shifted = new Date(Date.now() - 8 * 3600 * 1000);
@@ -16257,14 +16261,10 @@
               }
             }
           }
-
-          isMaintenanceActive = Boolean(cfg.maintenanceMode);
-
+        isMaintenanceActive = Boolean(cfg.maintenanceMode);
           localStorage.setItem('tgtype_maint_enabled', isMaintenanceActive ? '1' : '0');
           updateMaintenanceScreen();
-        }, () => {});
-
-
+        }, err => triggerQuotaExceededBanner(err));
         // Учёт посетителей онлайн и за текущий день
         const startOfToday = new Date();
         startOfToday.setHours(0, 0, 0, 0);
