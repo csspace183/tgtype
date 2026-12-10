@@ -13791,7 +13791,7 @@
         if (!hostNode || !hostNode.parentNode) return;
         img._tgLoadStartAt = performance.now();
         img.dataset.tgOrigSrc = src;
-
+        img.referrerPolicy = 'no-referrer';
         const box = document.createElement('div');
         box.className = 'tg-img-load-box';
         box.innerHTML = `
@@ -13807,6 +13807,7 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
+
         const revealLoadedImage = () => {
           const origUrlNow = img.dataset.tgOrigSrc || src;
           const attrW = parseInt(img.getAttribute('width') || '0', 10);
@@ -14337,10 +14338,43 @@
             attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
           };
+          // Сбрасываем зависший сокет/кэш обычного браузера чистым запросом (как в инкогнито)
+          if (mediaEl.dataset.tgCleanRetry !== '1') {
+            mediaEl.dataset.tgCleanRetry = '1';
+            const sep = origSrc.includes('?') ? '&' : '?';
+            try {
+              mediaEl.referrerPolicy = 'no-referrer';
+              mediaEl.src = `${origSrc}${sep}_cb=${Date.now()}`;
+            } catch (e) {}
+          }
 
-          const hardDeadlineTid = setTimeout(finishWithFailure, 15000);
+          const handleDeadlineOrAutoRetry = () => {
+            if (settled) return;
+            if (mediaEl.dataset.tgAutoRetried !== '1') {
+              mediaEl.dataset.tgAutoRetried = '1';
+              settled = true;
+              mediaEl._tgStopRace = null;
+              spawnTimers.forEach(t => clearTimeout(t));
+              activeProbes.forEach(p => {
+                if (!p.done) {
+                  p.done = true;
+                  try { p.probeImg.onload = null; p.probeImg.onerror = null; p.probeImg.src = ''; } catch (e) {}
+                }
+              });
+              delete mediaEl.dataset.tgFallbackActive;
+              const sep = origSrc.includes('?') ? '&' : '?';
+              mediaEl._tgLoadStartAt = performance.now();
+              mediaEl.src = `${origSrc}${sep}_r=${Date.now()}`;
+              handleBlockedRegionalMedia(mediaEl, 'Автоповтор после прогрева кэша');
+              return;
+            }
+            finishWithFailure();
+          };
+
+          const hardDeadlineTid = setTimeout(handleDeadlineOrAutoRetry, 10000);
 
           mirrors.forEach((mirrorUrl, idx) => {
+
             const delayMs = idx * 2500;
             const tid = setTimeout(() => {
               if (settled) return;
