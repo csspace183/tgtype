@@ -13896,11 +13896,8 @@
           return;
         }
                 logImgAction(img, 'Проверка готовности DOM (img.complete)', 'Ещё не загружена, ставим заглушку и ждём сеть', 'info', 0);
-
         if (EXTERNAL_MEDIA_HOST_RE.test(src) && !cachedMirror) {
-          const freshNetUrl = `${src}${src.includes('?') ? '&' : '?'}_cb=${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-          logImgAction(img, 'Обход HTTP-кэша браузера (холодный старт)', 'Запрос со свежим соединением (без старого кэша)', 'info', 0);
-          img.setAttribute('src', freshNetUrl);
+          logImgAction(img, 'Запрос к основному серверу', `Загрузка оригинала с ${primaryNameInit}`, 'info', 0);
         }
 
         const hostNode = img.closest('.tg-img-block') || img;
@@ -14567,11 +14564,14 @@
             mediaEl.dataset.tgFallbackReason = 'Ни один из каналов не ответил';
             delete mediaEl.dataset.tgFallbackActive;
             try { mediaEl.removeAttribute('src'); } catch (e) {}
-                                    const isImgbbUrl = /^https?:\/\/[^/]*ibb\.co\//i.test(origSrc);
+                        const isImgbbUrl = /^https?:\/\/[^/]*ibb\.co\//i.test(origSrc);
+            const mirrorSteps = allSteps.filter(s => /wp\.com|wsrv\.nl|allorigins\.win/i.test(s.channel || ''));
+            const failedMirrorsCount = mirrorSteps.filter(s => !s.ok).length;
             const isHostDown = mediaEl.dataset.tgImgbbHostDown === '1' || allSteps.some(s =>
               String(s.status).includes('service unavailable') ||
               String(s.status).startsWith('Файл удалён')
-            ) || (isImgbbUrl && allSteps.slice(1).filter(s => !s.ok && s.status === 'Ошибка загрузки / недоступен' && s.ms > 0 && s.ms < 2500).length >= 2);
+            ) || (isImgbbUrl && mirrorSteps.length >= 2 && failedMirrorsCount === mirrorSteps.length);
+
             const failTitle = isHostDown
               ? 'На сервере хранения ведутся технические работы. Попробуйте позже'
               : 'Ошибка: ваш регион VPN не поддерживается';
