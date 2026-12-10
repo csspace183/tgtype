@@ -14207,55 +14207,62 @@
         ${uploadLogHtml}
       `;
     }
+        function openGlobalImgDiagPopover(anchorBtn, mediaEl, urlToCopy) {
+      let pop = document.getElementById('tgGlobalImgDiagPopover');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'tgGlobalImgDiagPopover';
+        pop.className = 'nick-emoji-popover tg-admin-img-popover';
+        pop.addEventListener('click', ev => ev.stopPropagation());
+        document.body.appendChild(pop);
+      }
+      const isSameOpen = pop.classList.contains('open') && pop._anchorBtn === anchorBtn;
+      document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
+      if (isSameOpen) {
+        pop._anchorBtn = null;
+        return;
+      }
+      pop._anchorBtn = anchorBtn;
+      pop.innerHTML = buildAdminImgPopoverHtml(mediaEl);
+      pop.querySelector('.tg-admin-copy-img-url')?.addEventListener('click', e2 => {
+        e2.stopPropagation();
+        navigator.clipboard?.writeText(urlToCopy || '');
+        showToast('Ссылка на оригинал скопирована');
+      });
+      pop.style.visibility = 'hidden';
+      pop.classList.add('open');
+
+      const rect = anchorBtn.getBoundingClientRect();
+      const pw = pop.offsetWidth || 280;
+      const ph = pop.offsetHeight || 240;
+      const leftPos = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.right - pw));
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      let topPos = rect.bottom + 6;
+      if (ph > spaceBelow && spaceAbove > spaceBelow) {
+        topPos = Math.max(12, rect.top - ph - 6);
+      } else if (topPos + ph > window.innerHeight - 12) {
+        topPos = Math.max(12, window.innerHeight - ph - 12);
+      }
+      pop.style.left = Math.round(leftPos) + 'px';
+      pop.style.top = Math.round(topPos) + 'px';
+      pop.style.visibility = '';
+    }
+
     function attachAdminDiagBadgeToBox(targetContainer, mediaEl, origSrc, badgeLabel, isErrorTone) {
       if (!targetContainer || !mediaEl) return;
       let uiBox = targetContainer.querySelector(':scope > .tg-admin-img-ui');
       if (!uiBox) {
         uiBox = document.createElement('span');
         uiBox.className = 'tg-admin-img-ui';
-               uiBox.innerHTML = `
-          <button type="button" class="tg-admin-img-src-badge"></button>
-          <div class="nick-emoji-popover tg-admin-img-popover"></div>
-        `;
+        uiBox.innerHTML = `<button type="button" class="tg-admin-img-src-badge"></button>`;
         targetContainer.appendChild(uiBox);
-                        const bBtn = uiBox.querySelector('.tg-admin-img-src-badge');
-        const pBox = uiBox.querySelector('.tg-admin-img-popover');
+        const bBtn = uiBox.querySelector('.tg-admin-img-src-badge');
         bBtn.addEventListener('click', ev => {
           ev.preventDefault();
           ev.stopPropagation();
-          const willOpen = !pBox.classList.contains('open');
-          document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
-          if (willOpen) {
-            pBox.innerHTML = buildAdminImgPopoverHtml(mediaEl);
-            pBox.querySelector('.tg-admin-copy-img-url')?.addEventListener('click', e2 => {
-              e2.stopPropagation();
-              navigator.clipboard?.writeText(origSrc);
-              showToast('Ссылка на оригинал скопирована');
-            });
-                        pBox.style.visibility = 'hidden';
-            pBox.classList.add('open');
-            requestAnimationFrame(() => {
-              const rect = bBtn.getBoundingClientRect();
-              const pw = pBox.offsetWidth || 280;
-              const ph = pBox.offsetHeight || 240;
-              const leftPos = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.right - pw));
-              const spaceBelow = window.innerHeight - rect.bottom - 12;
-              const spaceAbove = rect.top - 12;
-              let topPos = rect.bottom + 6;
-              if (ph > spaceBelow && spaceAbove > spaceBelow) {
-                topPos = Math.max(12, rect.top - ph - 6);
-              } else if (topPos + ph > window.innerHeight - 12) {
-                topPos = Math.max(12, window.innerHeight - ph - 12);
-              }
-              pBox.style.left = Math.round(leftPos) + 'px';
-              pBox.style.top = Math.round(topPos) + 'px';
-              pBox.style.visibility = '';
-            });
-
-          }
+          openGlobalImgDiagPopover(bBtn, mediaEl, origSrc);
         });
-
-        pBox.addEventListener('click', ev => ev.stopPropagation());
       }
       const badge = uiBox.querySelector('.tg-admin-img-src-badge');
       if (badge) {
@@ -14263,7 +14270,6 @@
         badge.classList.toggle('is-fallback', Boolean(isErrorTone));
       }
     }
-
     function reportMediaLoadErrorBatch(mediaKind, storageName, origSrc, attemptSteps) {
       try {
         const pagePathNow = window.location.pathname || '/';
@@ -14356,56 +14362,21 @@
           img.replaceWith(wrap);
           wrap.appendChild(img);
         }
-
         let uiBox = wrap.querySelector('.tg-admin-img-ui');
         if (!uiBox) {
           uiBox = document.createElement('span');
           uiBox.className = 'tg-admin-img-ui';
-          uiBox.innerHTML = `
-            <button type="button" class="tg-admin-img-src-badge" title="Нажмите, чтобы посмотреть детали загрузки"></button>
-            <div class="nick-emoji-popover tg-admin-img-popover"></div>
-          `;
+          uiBox.innerHTML = `<button type="button" class="tg-admin-img-src-badge" title="Нажмите, чтобы посмотреть детали загрузки"></button>`;
           wrap.appendChild(uiBox);
 
           const badgeBtn = uiBox.querySelector('.tg-admin-img-src-badge');
-          const popBox = uiBox.querySelector('.tg-admin-img-popover');
-
           badgeBtn.addEventListener('click', e => {
             e.preventDefault();
             e.stopPropagation();
-            const willOpen = !popBox.classList.contains('open');
-            document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
-            if (willOpen) {
-              popBox.innerHTML = buildAdminImgPopoverHtml(img);
-              popBox.querySelector('.tg-admin-copy-img-url')?.addEventListener('click', ev => {
-                ev.stopPropagation();
-                navigator.clipboard?.writeText(img.dataset.tgOrigSrc || '');
-                showToast('Ссылка на оригинал скопирована');
-              });
-                            popBox.style.visibility = 'hidden';
-              popBox.classList.add('open');
-              requestAnimationFrame(() => {
-                const rect = badgeBtn.getBoundingClientRect();
-                const pw = popBox.offsetWidth || 280;
-                const ph = popBox.offsetHeight || 240;
-                const leftPos = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.right - pw));
-                const spaceBelow = window.innerHeight - rect.bottom - 12;
-                const spaceAbove = rect.top - 12;
-                let topPos = rect.bottom + 6;
-                if (ph > spaceBelow && spaceAbove > spaceBelow) {
-                  topPos = Math.max(12, rect.top - ph - 6);
-                } else if (topPos + ph > window.innerHeight - 12) {
-                  topPos = Math.max(12, window.innerHeight - ph - 12);
-                }
-                popBox.style.left = Math.round(leftPos) + 'px';
-                popBox.style.top = Math.round(topPos) + 'px';
-                popBox.style.visibility = '';
-              });
-
-            }
+            openGlobalImgDiagPopover(badgeBtn, img, img.dataset.tgOrigSrc || '');
           });
-          popBox.addEventListener('click', e => e.stopPropagation());
         }
+
         const badge = uiBox.querySelector('.tg-admin-img-src-badge');
         if (badge) {
           badge.textContent = info.label;
