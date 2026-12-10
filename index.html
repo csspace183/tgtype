@@ -13812,6 +13812,7 @@
         localStorage.setItem(MIRROR_URL_CACHE_KEY, JSON.stringify(map));
       } catch (e) {}
     }
+    window.__tgImgDiagCache = window.__tgImgDiagCache || new Map();
 
     function attachImageLoadPlaceholders(rootEl = storyEl) {
       if (!rootEl) return;
@@ -13820,12 +13821,32 @@
         let src = (img.getAttribute('src') || '').trim();
         if (!src || src.startsWith('data:image/')) return;
         img.dataset.tgLoadBound = '1';
+        img.dataset.tgOrigSrc = src;
+
+        const prevDiag = window.__tgImgDiagCache.get(src);
+        if (prevDiag && prevDiag.ok) {
+          if (prevDiag.mirrorUrl) {
+            img.dataset.tgFallbackDone = '1';
+            img.dataset.tgFallbackMirror = prevDiag.mirrorHost || 'прокси';
+            img.dataset.tgFallbackReason = 'Загружено из кэша резервного канала';
+            img.setAttribute('src', prevDiag.mirrorUrl);
+          }
+          const primaryName = detectImageStorageInfo(src, false).baseName;
+          const activeChannel = prevDiag.mirrorUrl
+            ? (prevDiag.mirrorHost || 'прокси')
+            : `${primaryName} (прямой)`;
+          img.dataset.tgLoadMs = '0';
+          img.dataset.tgAttemptSteps = JSON.stringify([
+            { channel: activeChannel, ok: true, status: 'Из кэша браузера', ms: 0 }
+          ]);
+          return;
+        }
+
         const cachedMirror = EXTERNAL_MEDIA_HOST_RE.test(src) ? getSavedMirrorForUrl(src) : '';
         if (cachedMirror) {
           let mHostSaved = 'прокси';
           try { mHostSaved = new URL(cachedMirror).hostname; } catch (e) {}
           const primaryName = detectImageStorageInfo(src, false).baseName;
-          img.dataset.tgOrigSrc = src;
           img.dataset.tgFallbackDone = '1';
           img.dataset.tgFallbackMirror = mHostSaved;
           img.dataset.tgFallbackReason = 'Загружено из кэша резервного канала';
@@ -13837,8 +13858,14 @@
           src = cachedMirror;
         }
 
-        if (img.complete && img.naturalWidth > 0) return;
-
+        if (img.complete && img.naturalWidth > 0) {
+          window.__tgImgDiagCache.set(img.dataset.tgOrigSrc || src, {
+            ok: true,
+            mirrorUrl: cachedMirror || '',
+            mirrorHost: img.dataset.tgFallbackMirror || ''
+          });
+          return;
+        }
         const hostNode = img.closest('.tg-img-block') || img;
         if (!hostNode || !hostNode.parentNode) return;
         img._tgLoadStartAt = performance.now();
@@ -13924,10 +13951,16 @@
           if (img.dataset.tgFallbackFailed === '1') {
             return;
           }
+                    window.__tgImgDiagCache.set(origUrlNow, {
+            ok: true,
+            mirrorUrl: '',
+            mirrorHost: ''
+          });
           if (typeof img._tgStopRace === 'function') {
             const primaryStorage = detectImageStorageInfo(origUrlNow, false).baseName;
             img._tgStopRace(`${primaryStorage} (прямой)`);
           }
+
                     if (!img.dataset.tgLoadMs && img._tgLoadStartAt) {
             const msVal = Math.max(1, Math.round(performance.now() - img._tgLoadStartAt));
             img.dataset.tgLoadMs = String(msVal);
@@ -14596,14 +14629,21 @@
                                 if (/^https?:\/\/[^/]*ibb\.co\//i.test(origSrc) && !isHeavy4k) {
                   sessionStorage.setItem('tgtype_imgbb_blocked_sess', '1');
                 }
-                saveMirrorForUrl(origSrc, mirrorUrl);
+                                saveMirrorForUrl(origSrc, mirrorUrl);
+                window.__tgImgDiagCache.set(origSrc, {
+                  ok: true,
+                  mirrorUrl: mirrorUrl,
+                  mirrorHost: channelLabel
+                });
                 stopAllOtherChannels(channelLabel);
                 mediaEl.dataset.tgAttemptSteps = JSON.stringify(allSteps);
                 mediaEl.dataset.tgFallbackDone = '1';
                 mediaEl.dataset.tgFallbackMirror = channelLabel;
                 delete mediaEl.dataset.tgFallbackActive;
                 mediaEl.src = mirrorUrl;
+
                 if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(isSmsRoute ? document.body : storyEl);
+
                 if (mediaEl._tgLoadBox) {
                   mediaEl._tgLoadBox.remove();
                   mediaEl._tgLoadBox = null;
