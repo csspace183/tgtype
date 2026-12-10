@@ -2883,7 +2883,7 @@
       gap: 6px;
       margin-left: -8px;
     }
-    body.is-dev-mode.is-admin-user .dev-download-wrap {
+    body.is-admin-user .dev-download-wrap {
       display: inline-flex;
     }
         .dev-page-link {
@@ -15498,12 +15498,15 @@
           roleEmulatorEnabled = cfg.roleEmulatorEnabled !== false;
           localStorage.setItem('tgtype_role_emulator_enabled', roleEmulatorEnabled ? '1' : '0');
           if (typeof auth !== 'undefined' && auth) syncRolePreviewBarUI(auth.currentUser);
-
           const nextDevMode = Boolean(cfg.devMode);
+          if (cfg.devModeEnabledAt) {
+            localStorage.setItem('tgtype_dev_mode_since', String(Number(cfg.devModeEnabledAt) || 0));
+          } else if (!nextDevMode) {
+            localStorage.removeItem('tgtype_dev_mode_since');
+          }
           localStorage.setItem('tgtype_dev_mode', nextDevMode ? '1' : '0');
           document.body.classList.toggle('is-dev-mode', nextDevMode);
           if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(nextDevMode);
-
                     imagesUploadAllowed = cfg.imagesUploadAllowed !== false;
           localStorage.setItem('tgtype_images_allowed', imagesUploadAllowed ? '1' : '0');
           allowImagesInSmsOnly = Boolean(cfg.allowImagesInSmsOnly);
@@ -26464,17 +26467,20 @@
           resetImgCompressBtn.disabled = false;
         }
       });
-      toggleDevMode.addEventListener('change', async () => {
+            toggleDevMode.addEventListener('change', async () => {
         const val = toggleDevMode.checked;
         toggleDevMode.disabled = true;
+        const nowSince = val ? Date.now() : 0;
         try {
           await db.collection('settings').doc('global').set({
-            devMode: val
+            devMode: val,
+            devModeEnabledAt: nowSince
           }, { merge: true });
-                    localStorage.setItem('tgtype_dev_mode', val ? '1' : '0');
+          localStorage.setItem('tgtype_dev_mode', val ? '1' : '0');
+          if (val) localStorage.setItem('tgtype_dev_mode_since', String(nowSince));
+          else localStorage.removeItem('tgtype_dev_mode_since');
           document.body.classList.toggle('is-dev-mode', val);
           if (typeof restartBuildCheckTimer === 'function') restartBuildCheckTimer(val);
-
           const adminActor = getLoginName(currentUser);
           const msg = val ? 'Включён режим разработки (обновление каждые 2 сек.)' : 'Выключен режим разработки';
           writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
@@ -28599,8 +28605,9 @@
 
         ensureLeadingParagraphBeforeMedia();
       } else {
-        unwrapImageBlocksToPlainImg();
+                unwrapImageBlocksToPlainImg();
         if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
+        if (typeof renderAdminMediaSourceBadges === 'function') renderAdminMediaSourceBadges(storyEl);
       }
             syncCodeEditableState();
       renderArticleTagsBar();
@@ -29365,7 +29372,6 @@ const titleText = titleEl.innerText.trim();
         const remoteSig = computeHtmlSignature(htmlText);
         const lastModHeader = res.headers.get('last-modified');
         const headerTs = lastModHeader ? Date.parse(lastModHeader) : 0;
-
         if (!baselineHtmlSignature) {
           baselineHtmlSignature = remoteSig;
           const savedSig = localStorage.getItem(BUILD_SIG_KEY);
@@ -29379,6 +29385,28 @@ const titleText = titleEl.innerText.trim();
             refreshDevUpdatedLabel();
           }
           return;
+        }
+        if (isDevModeActive && remoteSig === baselineHtmlSignature) {
+          const lastUpdTs = Number(localStorage.getItem(BUILD_UPDATED_AT_KEY) || 0);
+          const devSinceTs = Number(localStorage.getItem('tgtype_dev_mode_since') || 0);
+          if (!devSinceTs) {
+            localStorage.setItem('tgtype_dev_mode_since', String(Date.now()));
+          } else {
+            const lastActivityTs = Math.max(lastUpdTs, devSinceTs);
+            if (Date.now() - lastActivityTs >= 3600000) {
+              localStorage.setItem('tgtype_dev_mode', '0');
+              localStorage.removeItem('tgtype_dev_mode_since');
+              document.body.classList.remove('is-dev-mode');
+              restartBuildCheckTimer(false);
+              const devSwitchEl = document.getElementById('toggleDevMode');
+              if (devSwitchEl) devSwitchEl.checked = false;
+              if (db && currentUser && isAdmin(currentUser)) {
+                db.collection('settings').doc('global').set({ devMode: false, devModeEnabledAt: 0 }, { merge: true }).catch(() => {});
+                writeSiteLog('Система: Режим разработки автоматически отключён (нет обновлений более 1 часа)');
+              }
+              return;
+            }
+          }
         }
         const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
         const remoteBuildLabel = match ? match[1].trim() : initialBuildLabel;
