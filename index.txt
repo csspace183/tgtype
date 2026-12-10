@@ -1779,10 +1779,17 @@
     .nick-emoji-opt:hover {
       background: var(--hover-bg);
     }
-    .nick-emoji-opt.is-selected {
+        .nick-emoji-opt.is-selected {
       background: var(--hover-bg);
       border-color: var(--text);
     }
+    .tg-purple-star {
+      display: inline-block;
+      filter: hue-rotate(235deg) saturate(1.15);
+      line-height: 1;
+      user-select: none;
+    }
+
     .nick-emoji-custom-row {
       display: flex;
       align-items: center;
@@ -6744,11 +6751,21 @@
       }
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
-    let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
-    const SITE_NICK_EMOJIS = ['⭐️','🔆','🔥','⚡','👑','💎','❤️','🖤','✨','🚀','👨‍💻','🎯','🎱','🎲','🎵','🍀','🐱','🐶','🧸','🦋','👻','😈','👾','🛡️','💯','✔️','🌙','🌸','🌷','🌈','❄️','💫','🦄','🍷','🥷','💜','〽️','♥️','🌵'];
+        let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
+    const PURPLE_STAR_TOKEN = '💜⭐';
+    const SITE_NICK_EMOJIS = ['⭐️',PURPLE_STAR_TOKEN,'🔆','🔥','⚡','👑','💎','❤️','🖤','✨','🚀','👨‍💻','🎯','🎱','🎲','🎵','🍀','🐱','🐶','🧸','🦋','👻','😈','👾','🛡️','💯','✔️','🌙','🌸','🌷','🌈','❄️','💫','🦄','🍷','🥷','💜','〽️','♥️','🌵'];
     function getSiteNickEmojis() {
       return SITE_NICK_EMOJIS;
     }
+    function renderNickEmojiHtml(emStr) {
+      const clean = extractSingleEmoji(emStr);
+      if (!clean) return '';
+      if (clean === PURPLE_STAR_TOKEN) {
+        return '<span class="tg-purple-star">⭐️</span>';
+      }
+      return escapeHtml(clean);
+    }
+
         const pendingNickEmojiSaves = new Map();
     async function flushNickEmojiSync(lowLogin) {
       const task = pendingNickEmojiSaves.get(lowLogin);
@@ -6824,12 +6841,12 @@
       await flushNickEmojiSync(lowLogin);
       return cleanEm;
     }
-
     function buildAuthorEmojiBadgeHtml(emStr, targetLogin = '', targetUid = '') {
       if (!emStr) return '';
       const lowTarget = String(targetLogin || '').trim().toLowerCase();
-      return `<span class="author-emoji-info-wrap" data-target-login="${escapeHtml(lowTarget)}" data-target-uid="${escapeHtml(String(targetUid || ''))}" contenteditable="false"><button type="button" class="author-emoji-info-btn" title="Эмодзи-статус Премиум">${escapeHtml(emStr)}</button><div class="nick-emoji-popover" style="width:220px;"><div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div></div></span>`;
+      return `<span class="author-emoji-info-wrap" data-target-login="${escapeHtml(lowTarget)}" data-target-uid="${escapeHtml(String(targetUid || ''))}" contenteditable="false"><button type="button" class="author-emoji-info-btn" title="Эмодзи-статус Премиум">${renderNickEmojiHtml(emStr)}</button><div class="nick-emoji-popover" style="width:220px;"><div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div></div></span>`;
     }
+
     function bindAuthorEmojiPopover(rootScope = document) {
       (rootScope || document).querySelectorAll('.author-emoji-info-wrap').forEach(wrap => {
         if (wrap.dataset.tgEmojiBound === '1') return;
@@ -6903,17 +6920,16 @@
                 : (cleanEm ? `${actorName}: Установил эмодзи (${cleanEm}) пользователю ${targetLogin}` : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`);
 
               scheduleUserNickEmojiEverywhere(targetLogin, targetUid || currentUser?.uid || '', cleanEm, logMsg);
-
               document.querySelectorAll(`.author-emoji-info-wrap[data-target-login="${targetLogin}"]`).forEach(w => {
                 if (cleanEm) {
                   const b = w.querySelector('.author-emoji-info-btn');
-                  if (b) b.textContent = cleanEm;
+                  if (b) b.innerHTML = renderNickEmojiHtml(cleanEm);
                 } else {
                   w.remove();
                 }
               });
               pop.classList.remove('open');
-              showToast(cleanEm ? `Эмодзи ${cleanEm} установлен` : 'Эмодзи убран');
+              showToast(cleanEm ? 'Эмодзи-статус установлен' : 'Эмодзи убран');
             };
 
             const admClearCell = document.createElement('button');
@@ -6929,7 +6945,7 @@
               const ob = document.createElement('button');
               ob.type = 'button';
               ob.className = 'nick-emoji-opt' + (curEm === em ? ' is-selected' : '');
-              ob.textContent = em;
+              ob.innerHTML = renderNickEmojiHtml(em);
               ob.addEventListener('click', () => applyEmojiForTarget(em));
               gridEl.appendChild(ob);
             });
@@ -8792,16 +8808,14 @@
       }
       window.location.reload();
     });
-
-
     function extractSingleEmoji(raw) {
       const s = String(raw || '').trim();
       if (!s) return '';
+      if (s === PURPLE_STAR_TOKEN || s.startsWith(PURPLE_STAR_TOKEN)) return PURPLE_STAR_TOKEN;
       const emojiRe = /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)/u;
       const m = s.match(emojiRe);
       return m ? m[0] : '';
     }
-
        const isSpecialBlock = el => el && el.nodeType === 1 && (
       el.classList.contains('tg-code-block') ||
       el.classList.contains('tg-ymusic-embed') ||
@@ -17803,10 +17817,9 @@
                         : `<div id="profCustomEmojiHintBox" style="display:none; margin-top:8px; padding-top:8px; border-top:1px solid var(--border-light); font-size:12px; font-weight:500; color:var(--text); line-height:1.4;">
                 Для добавления своего эмодзи напишите администратору <a href="/sms/${encodeURIComponent(ADMIN_LOGIN)}?prefill=emoji" style="color:#58a6ff; font-weight:700; text-decoration:underline;">администратору</a>.
               </div>`;
-
           profileEmojiPartHtml = `
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
-              <button type="button" id="profNickEmojiBtn" class="${profileEmojiVal ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger'}" title="${profileEmojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${profileEmojiVal ? escapeHtml(profileEmojiVal) : '+'}</button>
+              <button type="button" id="profNickEmojiBtn" class="${profileEmojiVal ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger'}" title="${profileEmojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${profileEmojiVal ? renderNickEmojiHtml(profileEmojiVal) : '+'}</button>
                             <div class="nick-emoji-popover" id="profNickEmojiPopover">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
                   <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи после ника</span>
@@ -17820,7 +17833,8 @@
                 else if (profileEmojiVal) {
           profileEmojiPartHtml = `
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
-              <button type="button" id="profNickEmojiBtn" class="profile-nick-emoji-btn" title="Эмодзи-статус Премиум">${escapeHtml(profileEmojiVal)}</button>
+              <button type="button" id="profNickEmojiBtn" class="profile-nick-emoji-btn" title="Эмодзи-статус Премиум">${renderNickEmojiHtml(profileEmojiVal)}</button>
+
               <div class="nick-emoji-popover" id="profNickEmojiPopover" style="width:220px;">
                 <div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div>
               </div>
@@ -17946,8 +17960,8 @@
               if (isSelf && authProfileBtn) authProfileBtn.textContent = displayLoginLow;
               profEmojiPopover.classList.remove('open');
 
-              profEmojiBtn.className = cleanEm ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger';
-              profEmojiBtn.textContent = cleanEm || '+';
+                            profEmojiBtn.className = cleanEm ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger';
+              profEmojiBtn.innerHTML = cleanEm ? renderNickEmojiHtml(cleanEm) : '+';
               profEmojiBtn.title = cleanEm ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника';
               if (profClearBtn) profClearBtn.style.display = cleanEm ? 'inline-block' : 'none';
               if (profInput) profInput.value = cleanEm;
@@ -17958,7 +17972,7 @@
                   b.classList.toggle('is-selected', Boolean(cleanEm) && b.dataset.emoji === cleanEm);
                 }
               });
-              showToast(cleanEm ? `Эмодзи установлен: ${displayLoginLow}${cleanEm}` : 'Эмодзи убран');
+              showToast(cleanEm ? 'Эмодзи-статус установлен' : 'Эмодзи убран');
             };
 
             const clearCell = document.createElement('button');
@@ -17978,7 +17992,8 @@
               b.type = 'button';
               b.className = 'nick-emoji-opt' + (curProfEmoji === em ? ' is-selected' : '');
               b.dataset.emoji = em;
-              b.textContent = em;
+              b.innerHTML = renderNickEmojiHtml(em);
+
               b.addEventListener('click', () => {
                 if (curProfEmoji === em) {
                   profEmojiPopover.classList.remove('open');
@@ -18826,8 +18841,9 @@
                                           <div class="social-profile-name-row" style="margin-top:2px; gap:6px;">
             <span class="settings-profile-login" id="settingsHeroLoginSpan" style="margin-top:0;">${escapeHtml(login)}</span>
                        ${canUseNickEmoji ? `
-            <div class="nick-emoji-picker-wrap" id="nickEmojiPickerWrap">
-              <button type="button" id="nickEmojiTriggerBtn" class="nick-emoji-trigger${currentNickEmoji ? ' has-emoji' : ''}" title="${currentNickEmoji ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${currentNickEmoji ? escapeHtml(currentNickEmoji) : '+'}</button>
+                        <div class="nick-emoji-picker-wrap" id="nickEmojiPickerWrap">
+              <button type="button" id="nickEmojiTriggerBtn" class="nick-emoji-trigger${currentNickEmoji ? ' has-emoji' : ''}" title="${currentNickEmoji ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${currentNickEmoji ? renderNickEmojiHtml(currentNickEmoji) : '+'}</button>
+
                             <div class="nick-emoji-popover" id="nickEmojiPopover">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
                   <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи после ника</span>
@@ -19008,10 +19024,10 @@
       const clearNickEmojiBtn = wrap.querySelector('#clearNickEmojiBtn');
       const PRESET_NICK_EMOJIS = getSiteNickEmojis();
       let activeSavedEmoji = currentNickEmoji;
-      const syncNickEmojiPickerUI = (emojiVal) => {
+            const syncNickEmojiPickerUI = (emojiVal) => {
         activeSavedEmoji = emojiVal;
         if (nickTriggerBtn) {
-          nickTriggerBtn.textContent = emojiVal || '+';
+          nickTriggerBtn.innerHTML = emojiVal ? renderNickEmojiHtml(emojiVal) : '+';
           nickTriggerBtn.classList.toggle('has-emoji', Boolean(emojiVal));
           nickTriggerBtn.title = emojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника';
         }
@@ -19067,14 +19083,14 @@
           applyNickEmojiSave('');
         });
         nickGrid.appendChild(clearCellBtn);
-
         PRESET_NICK_EMOJIS.forEach(em => {
           const btn = document.createElement('button');
 
           btn.type = 'button';
           btn.className = 'nick-emoji-opt' + (activeSavedEmoji === em ? ' is-selected' : '');
           btn.dataset.emoji = em;
-          btn.textContent = em;
+          btn.innerHTML = renderNickEmojiHtml(em);
+
           btn.addEventListener('click', () => {
             if (activeSavedEmoji === em) {
               nickPopover.classList.remove('open');
