@@ -1783,19 +1783,14 @@
       background: var(--hover-bg);
       border-color: var(--text);
     }
-                    .tg-blue-star {
+                       .tg-custom-emoji {
       display: inline-block;
-      filter: hue-rotate(183deg) saturate(2) brightness(0.78) contrast(1.4);
       line-height: 1;
       user-select: none;
     }
-    .tg-purple-star {
-      display: inline-block;
-      filter: hue-rotate(216deg) saturate(1.75) brightness(0.56) contrast(1.32);
-      line-height: 1;
-      user-select: none;
-    }
-
+    .tg-blue-star { filter: hue-rotate(172deg) saturate(1.7) brightness(0.84) contrast(1.18); }
+    .tg-purple-star { filter: hue-rotate(216deg) saturate(1.75) brightness(0.56) contrast(1.32); }
+    .tg-red-heart { filter: hue-rotate(14deg) saturate(1.45) brightness(0.82) contrast(1.18); }
     .nick-emoji-custom-row {
       display: flex;
       align-items: center;
@@ -6757,30 +6752,30 @@
       }
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
-            let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
-    const BLUE_STAR_TOKEN = '💎⭐';
-    const PURPLE_STAR_TOKEN = '💜⭐';
-    const SITE_NICK_EMOJIS = ['⭐️',BLUE_STAR_TOKEN,PURPLE_STAR_TOKEN,'🔆','🔥','⚡','👑','💎','❤️','🖤','✨','🚀','👨‍💻','🎯','🎱','🎲','🎵','🍀','🐱','🐶','🧸','🦋','👻','😈','👾','🛡️','💯','✔️','🌙','🌸','🌷','🌈','❄️','💫','🦄','🍷','🥷','💜','〽️','♥️','🌵'];
+                let globalAdminEmoji = localStorage.getItem('tgtype_admin_emoji') || '';
+    const CUSTOM_COLORED_EMOJIS = {
+      '💎⭐': { char: '⭐️', cls: 'tg-blue-star', label: 'Синяя звезда' },
+      '💜⭐': { char: '⭐️', cls: 'tg-purple-star', label: 'Фиолетовая звезда' },
+      '❤️🔴': { char: '❤️', cls: 'tg-red-heart', label: 'Красное сердце' }
+    };
+    const SITE_NICK_EMOJIS = ['⭐️','💎⭐','💜⭐','🔆','🔥','⚡','👑','💎','❤️🔴','🖤','✨','🚀','👨‍💻','🎯','🎱','🎲','🎵','🍀','🐱','🐶','🧸','🦋','👻','😈','👾','🛡️','💯','✔️','🌙','🌸','🌷','🌈','❄️','💫','🦄','🍷','🥷','💜','〽️','♥️','🌵'];
     function getSiteNickEmojis() {
       return SITE_NICK_EMOJIS;
     }
-        function formatEmojiLogLabel(emStr) {
+    function formatEmojiLogLabel(emStr) {
       const clean = extractSingleEmoji(emStr);
-      if (clean === BLUE_STAR_TOKEN) return 'Синяя звезда';
-      if (clean === PURPLE_STAR_TOKEN) return 'Фиолетовая звезда';
-      return clean;
+      return CUSTOM_COLORED_EMOJIS[clean]?.label || clean;
     }
     function renderNickEmojiHtml(emStr) {
       const clean = extractSingleEmoji(emStr);
       if (!clean) return '';
-      if (clean === BLUE_STAR_TOKEN) {
-        return '<span class="tg-blue-star">⭐️</span>';
-      }
-      if (clean === PURPLE_STAR_TOKEN) {
-        return '<span class="tg-purple-star">⭐️</span>';
+      const cfg = CUSTOM_COLORED_EMOJIS[clean];
+      if (cfg) {
+        return `<span class="tg-custom-emoji ${cfg.cls}">${cfg.char}</span>`;
       }
       return escapeHtml(clean);
     }
+
         const pendingNickEmojiSaves = new Map();
     async function flushNickEmojiSync(lowLogin) {
       const task = pendingNickEmojiSaves.get(lowLogin);
@@ -8828,11 +8823,12 @@
       }
       window.location.reload();
     });
-        function extractSingleEmoji(raw) {
+           function extractSingleEmoji(raw) {
       const s = String(raw || '').trim();
       if (!s) return '';
-      if (s === BLUE_STAR_TOKEN || s.startsWith(BLUE_STAR_TOKEN)) return BLUE_STAR_TOKEN;
-      if (s === PURPLE_STAR_TOKEN || s.startsWith(PURPLE_STAR_TOKEN)) return PURPLE_STAR_TOKEN;
+      for (const token of Object.keys(CUSTOM_COLORED_EMOJIS)) {
+        if (s === token || s.startsWith(token)) return token;
+      }
       const emojiRe = /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)/u;
       const m = s.match(emojiRe);
       return m ? m[0] : '';
