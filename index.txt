@@ -1266,18 +1266,27 @@
       border-color: rgba(255, 107, 107, 0.6);
       color: #ff6b6b;
     }
-        .tg-admin-img-popover {
-      position: fixed !important;
-      left: auto !important;
-      right: auto !important;
-      top: auto !important;
-      transform: none !important;
-      width: 280px !important;
-      max-width: calc(100vw - 24px) !important;
-      max-height: calc(100vh - 24px) !important;
-      overflow-y: auto !important;
-      z-index: 260 !important;
+               .tg-admin-img-popover {
+      display: none;
+      position: fixed;
+      width: 280px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+      box-sizing: border-box;
+      white-space: normal;
+      word-break: break-word;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--popover-bg);
+      box-shadow: 0 10px 28px var(--shadow);
+      text-align: left;
+      z-index: 9999;
       cursor: default;
+    }
+    .tg-admin-img-popover.open {
+      display: block;
     }
 
     .tg-admin-img-meta-row {
@@ -14207,17 +14216,17 @@
         ${uploadLogHtml}
       `;
     }
-        function openGlobalImgDiagPopover(anchorBtn, mediaEl, urlToCopy) {
+            function openGlobalImgDiagPopover(anchorBtn, mediaEl, urlToCopy) {
       let pop = document.getElementById('tgGlobalImgDiagPopover');
       if (!pop) {
         pop = document.createElement('div');
         pop.id = 'tgGlobalImgDiagPopover';
-        pop.className = 'nick-emoji-popover tg-admin-img-popover';
+        pop.className = 'tg-admin-img-popover';
         pop.addEventListener('click', ev => ev.stopPropagation());
         document.body.appendChild(pop);
       }
       const isSameOpen = pop.classList.contains('open') && pop._anchorBtn === anchorBtn;
-      document.querySelectorAll('.nick-emoji-popover.open').forEach(p => p.classList.remove('open'));
+      document.querySelectorAll('.nick-emoji-popover.open, .tg-admin-img-popover.open').forEach(p => p.classList.remove('open'));
       if (isSameOpen) {
         pop._anchorBtn = null;
         return;
@@ -14229,12 +14238,6 @@
         navigator.clipboard?.writeText(urlToCopy || '');
         showToast('Ссылка на оригинал скопирована');
       });
-            pop.style.setProperty('position', 'fixed', 'important');
-      pop.style.setProperty('right', 'auto', 'important');
-      pop.style.setProperty('bottom', 'auto', 'important');
-      pop.style.setProperty('transform', 'none', 'important');
-      pop.style.setProperty('width', '280px', 'important');
-      pop.style.setProperty('z-index', '9999', 'important');
       pop.style.visibility = 'hidden';
       pop.classList.add('open');
 
@@ -14250,10 +14253,9 @@
       } else if (topPos + ph > window.innerHeight - 12) {
         topPos = Math.max(12, window.innerHeight - ph - 12);
       }
-      pop.style.setProperty('left', Math.round(leftPos) + 'px', 'important');
-      pop.style.setProperty('top', Math.round(topPos) + 'px', 'important');
+      pop.style.left = Math.round(leftPos) + 'px';
+      pop.style.top = Math.round(topPos) + 'px';
       pop.style.visibility = '';
-
     }
 
     function attachAdminDiagBadgeToBox(targetContainer, mediaEl, origSrc, badgeLabel, isErrorTone) {
@@ -14349,7 +14351,7 @@
         attachAdminDiagBadgeToBox(card, mediaEl, origSrc, info.label, info.tone === 'fallback');
       });
     }
-       function renderAdminImageSourceBadges(rootEl = storyEl) {
+           function renderAdminImageSourceBadges(rootEl = storyEl) {
       if (!rootEl || (!isViewMode && !isSmsRoute)) return;
       rootEl.querySelectorAll('img').forEach(img => {
         if (img.closest('.tg-code-block, .tg-img-load-box, .sms-reply-quote, .sms-banner-thumb')) return;
@@ -14369,13 +14371,23 @@
           img.replaceWith(wrap);
           wrap.appendChild(img);
         }
-                if (badge) {
-          badge.textContent = info.label;
-          badge.classList.toggle('is-firebase', info.tone === 'firebase');
-          badge.classList.toggle('is-fallback', info.tone === 'fallback');
-        }
-      });
 
+        let uiBox = wrap.querySelector('.tg-admin-img-ui');
+        if (!uiBox) {
+          uiBox = document.createElement('span');
+          uiBox.className = 'tg-admin-img-ui';
+          uiBox.innerHTML = `<button type="button" class="tg-admin-img-src-badge" title="Нажмите, чтобы посмотреть детали загрузки"></button>`;
+          wrap.appendChild(uiBox);
+
+          const badgeBtn = uiBox.querySelector('.tg-admin-img-src-badge');
+          badgeBtn.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            openGlobalImgDiagPopover(badgeBtn, img, img.dataset.tgOrigSrc || '');
+          });
+        }
+
+        const badge = uiBox.querySelector('.tg-admin-img-src-badge');
         if (badge) {
           badge.textContent = info.label;
           badge.classList.toggle('is-firebase', info.tone === 'firebase');
@@ -14390,6 +14402,7 @@
         });
       }
     }
+
     function handleBlockedRegionalMedia(mediaEl, reasonMsg = 'Ошибка сети / блокировка хоста') {
       if (!mediaEl || mediaEl.dataset.tgFallbackActive === '1' || mediaEl.dataset.tgFallbackDone === '1') return;
       if (!isViewMode && !isSmsRoute) return;
