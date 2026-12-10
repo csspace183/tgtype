@@ -13743,16 +13743,17 @@
 
     // Автовосстановление недоступных в регионе медиа (ImgBB / Cloudinary) и заглушки загрузки с размерами
     const EXTERNAL_MEDIA_HOST_RE = /^https?:\/\/(?:[^/]*ibb\.co|res\.cloudinary\.com)\//i;
-                        function buildMediaMirrorUrls(origUrl) {
+                                function buildMediaMirrorUrls(origUrl) {
       const clean = String(origUrl || '').trim();
       const noProto = clean.replace(/^https?:\/\//i, '');
       const encFull = encodeURIComponent(clean);
       return [
-        ['https:', '', ['wsrv', 'nl'].join('.'), '?url=' + encodeURIComponent(noProto) + '&n=-1'].join('/'),
+        ['https:', '', ['wsrv', 'nl'].join('.'), '?url=' + encodeURI(noProto) + '&n=-1'].join('/'),
         ['https:', '', ['i0', 'wp', 'com'].join('.'), noProto].join('/'),
         ['https:', '', ['api', 'allorigins', 'win'].join('.'), 'raw?url=' + encFull].join('/')
       ];
     }
+
     function applyPlaceholderDimensions(boxEl, imgEl) {
       if (!boxEl || !imgEl) return;
       const w = parseInt(imgEl.getAttribute('width') || '0', 10);
@@ -13820,6 +13821,10 @@
           if (img.dataset.tgFallbackFailed === '1') {
             return;
           }
+          if (typeof img._tgStopRace === 'function') {
+            const primaryStorage = detectImageStorageInfo(origUrlNow, false).baseName;
+            img._tgStopRace(`${primaryStorage} (прямой)`);
+          }
           if (!img.dataset.tgLoadMs && img._tgLoadStartAt) {
             img.dataset.tgLoadMs = String(Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)));
           }
@@ -13848,10 +13853,11 @@
         if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
-              handleBlockedRegionalMedia(img, 'Таймаут основного сервера (> 3 сек.)');
+              handleBlockedRegionalMedia(img, 'Ожидание основного сервера (> 2.5 сек.)');
             }
-          }, 3000);
+          }, 2500);
         }
+
       });
       if (typeof renderAdminImageSourceBadges === 'function') {
         renderAdminImageSourceBadges(rootEl);
@@ -14236,78 +14242,55 @@
         const attemptSteps = [
           { channel: `${primaryStorageName} (прямой)`, ok: false, status: reasonMsg, ms: primaryElapsedMs }
         ];
+        (() => {
+          let settled = false;
+          const spawnTimers = [];
+          const activeProbes = [];
+          const primaryStep = { channel: `${primaryStorageName} (прямой)`, ok: false, status: reasonMsg, ms: primaryElapsedMs };
+          const allSteps = [primaryStep];
 
-        (async () => {
-          let recoveredBlobUrl = '';
-          let usedMirrorHost = '';
-          let recoveredBytes = 0;
-          for (const mirrorUrl of mirrors) {
-            if (mediaEl.complete && mediaEl.naturalWidth > 0 && !(mediaEl.naturalWidth === 180 && mediaEl.naturalHeight === 180)) {
-              return;
-            }
-            let mHost = 'прокси';
-            try { mHost = new URL(mirrorUrl).hostname; } catch (e) {}
-                        const stepStart = performance.now();
-            const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), 8000);
-            try {
-              const res = await fetch(mirrorUrl, { signal: ctrl.signal });
-              clearTimeout(tid);
-
-              const stepMs = Math.max(1, Math.round(performance.now() - stepStart));
-              if (!res.ok) {
-                attemptSteps.push({ channel: mHost, ok: false, status: `HTTP ${res.status}`, ms: stepMs });
-                continue;
+          const stopAllOtherChannels = (winnerName) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(hardDeadlineTid);
+            spawnTimers.forEach(t => clearTimeout(t));
+            activeProbes.forEach(p => {
+              if (!p.done) {
+                p.done = true;
+                p.step.status = `Остановлен (загружено через ${winnerName})`;
+                p.step.ms = Math.max(1, Math.round(performance.now() - p.startAt));
+                try { p.probeImg.onload = null; p.probeImg.onerror = null; p.probeImg.src = ''; } catch (e) {}
               }
-              const blob = await res.blob();
-              const totalStepMs = Math.max(1, Math.round(performance.now() - stepStart));
-              if (!blob || blob.size < 128) {
-                attemptSteps.push({ channel: mHost, ok: false, status: 'Пустой ответ (< 128 Б)', ms: totalStepMs });
-                continue;
+            });
+            mediaEl._tgStopRace = null;
+          };
+
+          mediaEl._tgStopRace = (winnerName) => {
+            primaryStep.ok = true;
+            primaryStep.status = 'Загружено';
+            primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : primaryStep.ms;
+            stopAllOtherChannels(winnerName);
+            mediaEl.dataset.tgAttemptSteps = JSON.stringify(allSteps);
+          };
+
+          const finishWithFailure = () => {
+            if (settled) return;
+            settled = true;
+            mediaEl._tgStopRace = null;
+            spawnTimers.forEach(t => clearTimeout(t));
+            primaryStep.status = 'Таймаут основного сервера (> 15 сек.)';
+            primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : 15000;
+            activeProbes.forEach(p => {
+              if (!p.done) {
+                p.done = true;
+                p.step.status = 'Таймаут (> 15 сек.)';
+                p.step.ms = Math.max(1, Math.round(performance.now() - p.startAt));
+                try { p.probeImg.onload = null; p.probeImg.onerror = null; p.probeImg.src = ''; } catch (e) {}
               }
-              if ((blob.type || '').includes('text/html')) {
-                attemptSteps.push({ channel: mHost, ok: false, status: 'Вернул HTML вместо фото', ms: totalStepMs });
-                continue;
-              }
-              recoveredBlobUrl = URL.createObjectURL(blob);
-              recoveredBytes = blob.size;
-              usedMirrorHost = mHost;
-              attemptSteps.push({ channel: mHost, ok: true, status: `Загружено (${formatImgDiagBytes(blob.size)})`, ms: totalStepMs });
-              break;
-            } catch (e) {
-              clearTimeout(tid);
-              const stepMs = Math.max(1, Math.round(performance.now() - stepStart));
-              const errReason = (e && e.name === 'AbortError') ? 'Таймаут (> 4.5 сек.)' : 'Ошибка сети / недоступен';
-              attemptSteps.push({ channel: mHost, ok: false, status: errReason, ms: stepMs });
-            }
-          }
+            });
+            try { mediaEl.src = ''; } catch (e) {}
 
-          if (mediaEl.complete && mediaEl.naturalWidth > 0 && !(mediaEl.naturalWidth === 180 && mediaEl.naturalHeight === 180)) {
-            if (recoveredBlobUrl) URL.revokeObjectURL(recoveredBlobUrl);
-            return;
-          }
-
-          mediaEl.dataset.tgAttemptSteps = JSON.stringify(attemptSteps);
-
-          if (recoveredBlobUrl) {
-            mediaEl.dataset.tgFallbackDone = '1';
-            if (usedMirrorHost) mediaEl.dataset.tgFallbackMirror = usedMirrorHost;
-            if (recoveredBytes > 0) mediaEl.dataset.tgBlobBytes = String(recoveredBytes);
-            delete mediaEl.dataset.tgFallbackActive;
-            mediaEl.src = recoveredBlobUrl;
-            if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
-
-            if (mediaEl._tgLoadBox) {
-              mediaEl._tgLoadBox.remove();
-              mediaEl._tgLoadBox = null;
-            }
-            hostNode.style.width = '';
-            hostNode.style.height = '';
-            hostNode.style.opacity = '';
-            hostNode.style.overflow = '';
-            hostNode.style.pointerEvents = '';
-            hostNode.style.display = '';
-          } else {
+            mediaEl.dataset.tgAttemptSteps = JSON.stringify(allSteps);
             mediaEl.dataset.tgFallbackFailed = '1';
             mediaEl.dataset.tgFallbackReason = 'Ни один из каналов не ответил';
             delete mediaEl.dataset.tgFallbackActive;
@@ -14345,14 +14328,91 @@
                 retryBtn.remove();
                 box.querySelector('.tg-admin-img-ui')?.remove();
                 mediaEl._tgLoadStartAt = performance.now();
+                mediaEl.src = origSrc;
                 handleBlockedRegionalMedia(mediaEl, 'Повторная попытка загрузки');
               });
               box.appendChild(retryBtn);
             }
 
             attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
-            reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, attemptSteps);
-          }
+            reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
+          };
+
+          const hardDeadlineTid = setTimeout(finishWithFailure, 12500);
+
+          mirrors.forEach((mirrorUrl, idx) => {
+            const delayMs = idx * 2500;
+            const tid = setTimeout(() => {
+              if (settled) return;
+              if (mediaEl.complete && mediaEl.naturalWidth > 0 && !(mediaEl.naturalWidth === 180 && mediaEl.naturalHeight === 180)) {
+                mediaEl._tgStopRace?.(`${primaryStorageName} (прямой)`);
+                return;
+              }
+              let mHost = 'прокси';
+              try { mHost = new URL(mirrorUrl).hostname; } catch (e) {}
+              const stepObj = { channel: mHost, ok: false, status: 'Ожидание ответа...', ms: 0 };
+              allSteps.push(stepObj);
+              const probeImg = new Image();
+              probeImg.referrerPolicy = 'no-referrer';
+              const probeRec = { probeImg, step: stepObj, startAt: performance.now(), done: false };
+              activeProbes.push(probeRec);
+
+              probeImg.onload = () => {
+                if (settled || probeRec.done) return;
+                probeRec.done = true;
+                const stepMs = Math.max(1, Math.round(performance.now() - probeRec.startAt));
+                const is180Stub = probeImg.naturalWidth === 180 && probeImg.naturalHeight === 180 &&
+                  !(parseInt(mediaEl.getAttribute('width') || '0', 10) === 180 && parseInt(mediaEl.getAttribute('height') || '0', 10) === 180);
+                if (probeImg.naturalWidth <= 0 || is180Stub) {
+                  stepObj.ok = false;
+                  stepObj.status = is180Stub ? 'Файл удалён (180×180)' : 'Пустое изображение';
+                  stepObj.ms = stepMs;
+                  if (activeProbes.length === mirrors.length && activeProbes.every(p => p.done)) {
+                    finishWithFailure();
+                  }
+                  return;
+                }
+                stepObj.ok = true;
+                stepObj.status = 'Загружено';
+                stepObj.ms = stepMs;
+                primaryStep.status = `Остановлен (загружено через ${mHost})`;
+                primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : primaryStep.ms;
+
+                stopAllOtherChannels(mHost);
+                mediaEl.dataset.tgAttemptSteps = JSON.stringify(allSteps);
+                mediaEl.dataset.tgFallbackDone = '1';
+                mediaEl.dataset.tgFallbackMirror = mHost;
+                delete mediaEl.dataset.tgFallbackActive;
+                mediaEl.src = mirrorUrl;
+                if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
+
+                if (mediaEl._tgLoadBox) {
+                  mediaEl._tgLoadBox.remove();
+                  mediaEl._tgLoadBox = null;
+                }
+                hostNode.style.width = '';
+                hostNode.style.height = '';
+                hostNode.style.opacity = '';
+                hostNode.style.overflow = '';
+                hostNode.style.pointerEvents = '';
+                hostNode.style.display = '';
+              };
+
+              probeImg.onerror = () => {
+                if (settled || probeRec.done) return;
+                probeRec.done = true;
+                stepObj.ok = false;
+                stepObj.status = 'Ошибка загрузки / недоступен';
+                stepObj.ms = Math.max(1, Math.round(performance.now() - probeRec.startAt));
+                if (activeProbes.length === mirrors.length && activeProbes.every(p => p.done)) {
+                  finishWithFailure();
+                }
+              };
+
+              probeImg.src = mirrorUrl;
+            }, delayMs);
+            spawnTimers.push(tid);
+          });
         })();
         return;
       }
