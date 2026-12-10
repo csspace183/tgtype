@@ -14250,11 +14250,18 @@
           { channel: `${primaryStorageName} (прямой)`, ok: false, status: reasonMsg, ms: primaryElapsedMs }
         ];
         (() => {
-          let settled = false;
+                    let settled = false;
           const spawnTimers = [];
           const activeProbes = [];
-          const primaryStep = { channel: `${primaryStorageName} (прямой)`, ok: false, status: reasonMsg, ms: primaryElapsedMs };
-          const allSteps = [primaryStep];
+          const attemptNum = Number(mediaEl.dataset.tgAttemptNum || 0) + 1;
+          mediaEl.dataset.tgAttemptNum = String(attemptNum);
+          const primaryLabel = attemptNum > 1
+            ? `${primaryStorageName} (автоповтор #${attemptNum - 1})`
+            : `${primaryStorageName} (прямой)`;
+          const primaryStep = { channel: primaryLabel, ok: false, status: reasonMsg, ms: primaryElapsedMs };
+          mediaEl._tgFullHistory = Array.isArray(mediaEl._tgFullHistory) ? mediaEl._tgFullHistory : [];
+          mediaEl._tgFullHistory.push(primaryStep);
+          const allSteps = mediaEl._tgFullHistory;
 
           const stopAllOtherChannels = (winnerName) => {
             if (settled) return;
@@ -14338,10 +14345,11 @@
             attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
           };
-          // Сбрасываем зависший сокет/кэш обычного браузера чистым запросом (как в инкогнито)
+                    // Сбрасываем зависший сокет/кэш обычного браузера чистым запросом (как в инкогнито)
           if (mediaEl.dataset.tgCleanRetry !== '1') {
             mediaEl.dataset.tgCleanRetry = '1';
             const sep = origSrc.includes('?') ? '&' : '?';
+            allSteps.push({ channel: `${primaryStorageName} (сброс сокета)`, ok: false, status: 'Перезапрос в обход кэша', ms: primaryElapsedMs });
             try {
               mediaEl.referrerPolicy = 'no-referrer';
               mediaEl.src = `${origSrc}${sep}_cb=${Date.now()}`;
@@ -14355,9 +14363,13 @@
               settled = true;
               mediaEl._tgStopRace = null;
               spawnTimers.forEach(t => clearTimeout(t));
+              primaryStep.status = 'Таймаут (переход к автоповтору)';
+              primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : 12500;
               activeProbes.forEach(p => {
                 if (!p.done) {
                   p.done = true;
+                  p.step.status = 'Таймаут (переход к автоповтору)';
+                  p.step.ms = Math.max(1, Math.round(performance.now() - p.startAt));
                   try { p.probeImg.onload = null; p.probeImg.onerror = null; p.probeImg.src = ''; } catch (e) {}
                 }
               });
@@ -14365,12 +14377,11 @@
               const sep = origSrc.includes('?') ? '&' : '?';
               mediaEl._tgLoadStartAt = performance.now();
               mediaEl.src = `${origSrc}${sep}_r=${Date.now()}`;
-              handleBlockedRegionalMedia(mediaEl, 'Автоповтор после прогрева кэша');
+              handleBlockedRegionalMedia(mediaEl, 'Ожидание ответа после прогрева кэша');
               return;
             }
             finishWithFailure();
           };
-
           const hardDeadlineTid = setTimeout(handleDeadlineOrAutoRetry, 10000);
 
           mirrors.forEach((mirrorUrl, idx) => {
