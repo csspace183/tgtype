@@ -13743,13 +13743,13 @@
 
     // Автовосстановление недоступных в регионе медиа (ImgBB / Cloudinary) и заглушки загрузки с размерами
     const EXTERNAL_MEDIA_HOST_RE = /^https?:\/\/(?:[^/]*ibb\.co|res\.cloudinary\.com)\//i;
-                                function buildMediaMirrorUrls(origUrl) {
+    function buildMediaMirrorUrls(origUrl) {
       const clean = String(origUrl || '').trim();
       const noProto = clean.replace(/^https?:\/\//i, '');
       const encFull = encodeURIComponent(clean);
       return [
-        ['https:', '', ['wsrv', 'nl'].join('.'), '?url=' + encodeURI(noProto) + '&n=-1'].join('/'),
         ['https:', '', ['i0', 'wp', 'com'].join('.'), noProto].join('/'),
+        ['https:', '', ['wsrv', 'nl'].join('.'), '?url=' + encodeURI(noProto) + '&n=-1'].join('/'),
         ['https:', '', ['api', 'allorigins', 'win'].join('.'), 'raw?url=' + encFull].join('/')
       ];
     }
@@ -13791,7 +13791,6 @@
         if (!hostNode || !hostNode.parentNode) return;
         img._tgLoadStartAt = performance.now();
         img.dataset.tgOrigSrc = src;
-        img.referrerPolicy = 'no-referrer';
         const box = document.createElement('div');
         box.className = 'tg-img-load-box';
         box.innerHTML = `
@@ -14353,17 +14352,7 @@
             attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
           };
-                    // Сбрасываем зависший сокет/кэш обычного браузера чистым запросом (как в инкогнито)
-          if (mediaEl.dataset.tgCleanRetry !== '1') {
-            mediaEl.dataset.tgCleanRetry = '1';
-            const sep = origSrc.includes('?') ? '&' : '?';
-            allSteps.push({ channel: `${primaryStorageName} (сброс сокета)`, ok: false, status: 'Перезапрос в обход кэша', ms: primaryElapsedMs });
-            try {
-              mediaEl.referrerPolicy = 'no-referrer';
-              mediaEl.src = `${origSrc}${sep}_cb=${Date.now()}`;
-            } catch (e) {}
-          }
-
+            // Не перезаписываем src случайным ?_cb=, чтобы сохранить кэш браузера
           const handleDeadlineOrAutoRetry = () => {
             if (settled) return;
             if (mediaEl.dataset.tgAutoRetried !== '1') {
