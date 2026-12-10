@@ -6758,17 +6758,20 @@
       }
       pendingNickEmojiSaves.delete(lowLogin);
       if (!db) return;
-
       const { targetUid, cleanEm, logText } = task;
       const emPatch = { nickEmoji: cleanEm, nickEmojiHidden: !cleanEm };
-      const globalWrite = lowLogin === ADMIN_LOGIN
-        ? db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true })
-        : db.collection('settings').doc('global').set({ premiumUsers: { [lowLogin]: { emoji: cleanEm } } }, { merge: true });
+      const canWriteGlobal = Boolean(currentUser && isAdmin(currentUser));
+      const globalWrite = canWriteGlobal
+        ? (lowLogin === ADMIN_LOGIN
+          ? db.collection('settings').doc('global').set({ adminEmoji: cleanEm }, { merge: true })
+          : db.collection('settings').doc('global').set({ premiumUsers: { [lowLogin]: { emoji: cleanEm } } }, { merge: true }))
+        : Promise.resolve();
 
       try {
         await Promise.all([
           globalWrite,
-          targetUid ? db.collection('users').doc(targetUid).set({ uid: targetUid, login: lowLogin, ...emPatch }, { merge: true }).catch(() => {}) : Promise.resolve(),
+          targetUid ? db.collection('users').doc(targetUid).set({ uid: targetUid, login: lowLogin, ...emPatch }, { merge: true }) : Promise.resolve(),
+
           db.collection('users').where('login', '==', lowLogin).get().then(snap => {
             if (!snap || snap.empty) return;
             return Promise.all(snap.docs.map(d => d.id !== targetUid ? d.ref.set(emPatch, { merge: true }).catch(() => {}) : Promise.resolve()));
@@ -6984,7 +6987,7 @@
         });
       }
     }
-    function getUserNickEmoji(rawLogin, fallbackEmoji = '', fallbackHidden = false) {
+        function getUserNickEmoji(rawLogin, fallbackEmoji = '', fallbackHidden = false) {
 
       const low = String(rawLogin || '').trim().toLowerCase();
       if (!low) return '';
@@ -6992,12 +6995,16 @@
         return extractSingleEmoji(globalAdminEmoji || fallbackEmoji || '');
       }
       if (!isLoginPremiumNow(low)) return '';
+      if (fallbackHidden) return '';
+      const cleanFb = extractSingleEmoji(fallbackEmoji || '');
+      if (cleanFb) return cleanFb;
+      const cachedByLogin = extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_login_' + low) || '');
+      if (cachedByLogin) return cachedByLogin;
       const entry = globalPremiumUsers[low];
       if (entry && typeof entry === 'object' && 'emoji' in entry) {
         return extractSingleEmoji(entry.emoji || '');
       }
-      const cleanFb = extractSingleEmoji(fallbackEmoji || '');
-      return cleanFb || (!fallbackHidden ? '⭐' : '');
+      return '⭐';
     }
 
     let pendingSwitchTarget = null;
