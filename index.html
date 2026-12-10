@@ -29009,36 +29009,7 @@
           else w.remove();
         });
                                 storyEl.querySelectorAll('.tg-img-load-box').forEach(b => b.remove());
-        storyEl.querySelectorAll('img').forEach(im => {
-          if (im._tgSlowTimer) {
-            clearTimeout(im._tgSlowTimer);
-            im._tgSlowTimer = null;
-          }
-          if (typeof im._tgStopRace === 'function') {
-            im._tgStopRace('edit-mode');
-          }
-          im._tgLoadBox = null;
-          const savedOrig = im.dataset.tgOrigSrc || '';
-          const curSrc = im.getAttribute('src') || '';
-          if (savedOrig && (!curSrc || im.dataset.tgFallbackFailed === '1' || im.dataset.tgFallbackDone === '1')) {
-            im.setAttribute('src', savedOrig);
-          }
-          delete im.dataset.tgFallbackActive;
-          delete im.dataset.tgFallbackFailed;
-          delete im.dataset.tgFallbackDone;
-        });
-        storyEl.querySelectorAll('img, .tg-img-block').forEach(el => {
-          el.style.position = '';
-          el.style.left = '';
-          el.style.top = '';
-          el.style.width = '';
-          el.style.height = '';
-          el.style.opacity = '';
-          el.style.overflow = '';
-          el.style.pointerEvents = '';
-          el.style.display = '';
-        });
-                storyEl.querySelectorAll('img').forEach(im => {
+               storyEl.querySelectorAll('img').forEach(im => {
           if (!im.complete || im.naturalWidth === 0) {
             const wAttr = parseInt(im.getAttribute('width') || '0', 10);
             const hAttr = parseInt(im.getAttribute('height') || '0', 10);
@@ -29052,6 +29023,22 @@
             im.style.borderRadius = '8px';
             im.style.background = 'var(--surface)';
             im.style.border = '1px dashed var(--border)';
+
+            const wrapBlock = im.closest('.tg-img-block');
+            let editOverlay = null;
+            if (wrapBlock) {
+              editOverlay = document.createElement('div');
+              editOverlay.className = 'tg-img-edit-placeholder';
+              editOverlay.style.cssText = 'position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; pointer-events:none; text-align:center; padding:16px;';
+              const dimLabel = (wAttr > 0 && hAttr > 0) ? `Размер: ${wAttr} × ${hAttr} px` : 'Размер определяется...';
+              editOverlay.innerHTML = `
+                <div class="tg-img-load-title">Загрузка изображения...</div>
+                <div class="tg-img-load-dim">${dimLabel}</div>
+                <div class="tg-img-load-bar"><div class="tg-img-load-fill"></div></div>
+              `;
+              wrapBlock.appendChild(editOverlay);
+            }
+
             const clearEditStub = () => {
               im.style.width = '';
               im.style.aspectRatio = '';
@@ -29059,12 +29046,12 @@
               im.style.borderRadius = '';
               im.style.background = '';
               im.style.border = '';
+              if (editOverlay) editOverlay.remove();
             };
             im.addEventListener('load', clearEditStub, { once: true });
             im.addEventListener('error', clearEditStub, { once: true });
           }
         });
-
                 wrapStandaloneImagesInEditor();
 
         ensureLeadingParagraphBeforeMedia();
@@ -29337,7 +29324,7 @@ const titleText = titleEl.innerText.trim();
       }
       clearEdgeCaret();
       unwrapImageBlocksToPlainImg();
-            storyEl.querySelectorAll('.tg-img-load-box').forEach(b => b.remove());
+                    storyEl.querySelectorAll('.tg-img-load-box, .tg-img-edit-placeholder').forEach(b => b.remove());
       storyEl.querySelectorAll('.tg-img-block, img').forEach(el => { if (el.style.display === 'none') el.style.display = ''; });
       storyEl.querySelectorAll('img').forEach(im => {
         if (im.dataset.tgOrigSrc && (!im.getAttribute('src') || im.dataset.tgFallbackFailed === '1')) {
