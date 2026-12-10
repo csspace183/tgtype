@@ -14634,7 +14634,6 @@
               ${failHint ? `<div style="font-size:11.5px; color:var(--muted); line-height:1.35;">${failHint}</div>` : ''}
               <button type="button" class="mini-btn tg-img-retry-btn" style="margin-top:6px;">Попробовать ещё раз</button>
             `;
-
             box.querySelector('.tg-img-retry-btn')?.addEventListener('click', ev => {
               ev.preventDefault();
               ev.stopPropagation();
@@ -14642,6 +14641,8 @@
               delete mediaEl.dataset.tgFallbackActive;
               delete mediaEl.dataset.tgFallbackDone;
               delete mediaEl.dataset.tgFallbackReason;
+              delete mediaEl.dataset.tgImgbbHostDown;
+              delete mediaEl.dataset.tgPrimaryError;
               box.style.borderColor = '';
               box.innerHTML = `
                 <div class="tg-img-load-title">Загрузка изображения...</div>
@@ -14649,10 +14650,34 @@
                 <div class="tg-img-load-bar"><div class="tg-img-load-fill"></div></div>
               `;
               applyPlaceholderDimensions(box, mediaEl);
-              mediaEl._tgLoadStartAt = performance.now();
-              mediaEl.src = origSrc;
-              handleBlockedRegionalMedia(mediaEl, 'Повторная попытка загрузки');
+              const manualStartAt = performance.now();
+              mediaEl._tgLoadStartAt = manualStartAt;
+              logImgAction(mediaEl, 'Ручной повтор (кнопка)', 'Запуск свежего запроса без кэша ошибок', 'info');
+
+              const manualProbe = new Image();
+              manualProbe.onload = () => {
+                if (!mediaEl.isConnected) return;
+                const is180 = manualProbe.naturalWidth === 180 && manualProbe.naturalHeight === 180;
+                if (manualProbe.naturalWidth <= 0 || is180) {
+                  handleBlockedRegionalMedia(mediaEl, is180 ? 'Файл удалён (180×180)' : 'Пустой ответ при повторе');
+                  return;
+                }
+                const retryMs = Math.max(1, Math.round(performance.now() - manualStartAt));
+                mediaEl.dataset.tgLoadMs = String(retryMs);
+                mediaEl._tgStopRace = () => {
+                  logImgAction(mediaEl, `Ручной повтор (${primaryStorageName})`, 'Успешно загружено по кнопке', 'ok', retryMs);
+                  mediaEl._tgStopRace = null;
+                };
+                mediaEl.src = origSrc;
+              };
+              manualProbe.onerror = () => {
+                if (!mediaEl.isConnected) return;
+                handleBlockedRegionalMedia(mediaEl, 'Повторный прямой запрос не ответил');
+              };
+              manualProbe.src = `${origSrc}${origSrc.includes('?') ? '&' : '?'}_retry=${Date.now()}`;
             });
+
+
                         attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
 
