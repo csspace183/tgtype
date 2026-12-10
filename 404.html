@@ -13831,14 +13831,30 @@
         if (!src || src.startsWith('data:image/')) return;
         img.dataset.tgLoadBound = '1';
         img.dataset.tgOrigSrc = src;
+                       img._tgTraceStartAt = performance.now();
+        img._tgFullHistory = [];
+        const primaryNameInit = detectImageStorageInfo(src, false).baseName;
+
+        const memDiag = window.__tgImgDiagCache.get(src);
+        if (memDiag && memDiag.ok) {
+          logImgAction(img, 'Проверка кэша вкладки (RAM)', 'Найдено в памяти текущей вкладки', 'ok', 0);
+        } else {
+          logImgAction(img, 'Проверка кэша вкладки (RAM)', 'Пусто (нет в памяти)', 'info', 0);
+        }
+
         const isKnownDirectCached = (() => {
           try {
             const dMap = JSON.parse(localStorage.getItem('tgtype_direct_ok_cache_v1') || '{}') || {};
             return Boolean(dMap[src]);
           } catch (e) { return false; }
         })();
+        if (isKnownDirectCached) {
+          logImgAction(img, 'Проверка кэша прямых ссылок', 'Найдено в localStorage', 'ok', 0);
+        } else {
+          logImgAction(img, 'Проверка кэша прямых ссылок', 'Пусто (нет записи)', 'info', 0);
+        }
 
-        const prevDiag = window.__tgImgDiagCache.get(src) || (isKnownDirectCached ? { ok: true, mirrorUrl: '', mirrorHost: '' } : null);
+        const prevDiag = memDiag || (isKnownDirectCached ? { ok: true, mirrorUrl: '', mirrorHost: '' } : null);
         if (prevDiag && prevDiag.ok) {
           if (prevDiag.mirrorUrl) {
             img.dataset.tgFallbackDone = '1';
@@ -13846,14 +13862,11 @@
             img.dataset.tgFallbackReason = 'Загружено из кэша резервного канала';
             img.setAttribute('src', prevDiag.mirrorUrl);
           }
-          const primaryName = detectImageStorageInfo(src, false).baseName;
           const activeChannel = prevDiag.mirrorUrl
             ? (prevDiag.mirrorHost || 'прокси')
-            : `${primaryName} (прямой)`;
+            : `${primaryNameInit} (прямой)`;
+          logImgAction(img, `Загрузка (${activeChannel})`, 'Взято из кэша браузера без сетевых запросов', 'ok', 0);
           img.dataset.tgLoadMs = '0';
-          img.dataset.tgAttemptSteps = JSON.stringify([
-            { channel: activeChannel, ok: true, status: 'Из кэша браузера', ms: 0 }
-          ]);
           return;
         }
 
@@ -13861,19 +13874,20 @@
         if (cachedMirror) {
           let mHostSaved = 'прокси';
           try { mHostSaved = new URL(cachedMirror).hostname; } catch (e) {}
-          const primaryName = detectImageStorageInfo(src, false).baseName;
+          logImgAction(img, 'Проверка кэша зеркал', `Найдено зеркало (${mHostSaved})`, 'ok', 0);
+          logImgAction(img, 'Подмена URL на зеркало', `Прямой ${primaryNameInit} пропущен, берём через ${mHostSaved}`, 'info', 0);
           img.dataset.tgFallbackDone = '1';
           img.dataset.tgFallbackMirror = mHostSaved;
           img.dataset.tgFallbackReason = 'Загружено из кэша резервного канала';
-          img.dataset.tgAttemptSteps = JSON.stringify([
-            { channel: `${primaryName} (прямой)`, ok: false, status: 'Пропущен (есть кэш зеркала)', ms: 0 },
-            { channel: mHostSaved, ok: true, status: 'Из кэша браузера', ms: 0 }
-          ]);
           img.setAttribute('src', cachedMirror);
           src = cachedMirror;
+        } else if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
+          logImgAction(img, 'Проверка кэша зеркал', 'Пусто (сохранённых зеркал нет)', 'info', 0);
         }
 
         if (img.complete && img.naturalWidth > 0) {
+          logImgAction(img, 'Проверка готовности DOM (img.complete)', 'Картинка уже декодирована браузером', 'ok', 0);
+          logImgAction(img, 'Запись в кэш сессии', 'Сохранено в RAM и localStorage', 'info', 0);
           window.__tgImgDiagCache.set(img.dataset.tgOrigSrc || src, {
             ok: true,
             mirrorUrl: cachedMirror || '',
@@ -13881,6 +13895,8 @@
           });
           return;
         }
+        logImgAction(img, 'Проверка готовности DOM (img.complete)', 'Ещё не загружена, ставим заглушку и ждём сеть', 'info', 0);
+
         const hostNode = img.closest('.tg-img-block') || img;
         if (!hostNode || !hostNode.parentNode) return;
         img._tgLoadStartAt = performance.now();
@@ -13984,10 +14000,15 @@
             mirrorUrl: '',
             mirrorHost: ''
           });
+                              const primaryStorage = detectImageStorageInfo(origUrlNow, false).baseName;
+          const msFast = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
           if (typeof img._tgStopRace === 'function') {
-            const primaryStorage = detectImageStorageInfo(origUrlNow, false).baseName;
             img._tgStopRace(`${primaryStorage} (прямой)`);
+          } else {
+            logImgAction(img, `Ответ сервера ${primaryStorage} (прямой)`, 'Успешно загружено напрямую', 'ok', msFast);
           }
+          logImgAction(img, 'Проверка на заглушку ImgBB (180×180)', 'Оригинал валиден (не заглушка)', 'ok');
+          logImgAction(img, 'Сохранение в кэш', 'URL записан в RAM и localStorage', 'info');
 
                     if (!img.dataset.tgLoadMs && img._tgLoadStartAt) {
             const msVal = Math.max(1, Math.round(performance.now() - img._tgLoadStartAt));
@@ -14086,25 +14107,45 @@
       if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} КБ`;
       return `${(b / (1024 * 1024)).toFixed(2)} МБ`;
     }
+        function logImgAction(mediaEl, actionName, resultText, state = 'info', explicitMs = null) {
+      if (!mediaEl) return null;
+      if (!mediaEl._tgTraceStartAt) mediaEl._tgTraceStartAt = performance.now();
+      mediaEl._tgFullHistory = Array.isArray(mediaEl._tgFullHistory) ? mediaEl._tgFullHistory : [];
+      const msVal = explicitMs !== null
+        ? explicitMs
+        : Math.max(0, Math.round(performance.now() - mediaEl._tgTraceStartAt));
+      const rec = {
+        channel: actionName,
+        status: resultText,
+        ok: state === 'ok',
+        state: state,
+        ms: msVal
+      };
+      mediaEl._tgFullHistory.push(rec);
+      mediaEl.dataset.tgAttemptSteps = JSON.stringify(mediaEl._tgFullHistory);
+      return rec;
+    }
+
     function buildImgAttemptStepsHtml(stepsList) {
       if (!Array.isArray(stepsList) || !stepsList.length) return '';
       const rows = stepsList.map((st, idx) => {
-        const isOk = Boolean(st.ok);
-        const col = isOk ? '#3fb950' : '#ff6b6b';
-        const icon = isOk ? '✓' : '✕';
-        const msTxt = st.ms ? ` (${st.ms} мс)` : '';
+        const stMode = st.state || (st.ok ? 'ok' : 'fail');
+        const col = stMode === 'ok' ? '#3fb950' : (stMode === 'info' ? '#58a6ff' : '#ff6b6b');
+        const icon = stMode === 'ok' ? '✓' : (stMode === 'info' ? '•' : '✕');
+        const msTxt = st.ms > 0 ? ` (${st.ms} мс)` : '';
         return `<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; font-size:11px; line-height:1.35; padding:2px 0;">
-          <span style="color:${col}; font-weight:700; white-space:nowrap;">${idx + 1}. ${icon} ${escapeHtml(st.channel || 'Канал')}</span>
+          <span style="color:${col}; font-weight:700;">${idx + 1}. ${icon} ${escapeHtml(st.channel || 'Действие')}</span>
           <span style="color:var(--muted); text-align:right; word-break:break-word;">${escapeHtml(st.status || '—')}${msTxt}</span>
         </div>`;
       }).join('');
       return `
         <div style="margin-top:6px; padding-top:6px; border-top:1px dashed var(--border-light);">
-          <div style="font-size:11px; font-weight:700; color:var(--muted); margin-bottom:3px;">Лог каналов загрузки:</div>
+          <div style="font-size:11px; font-weight:700; color:var(--muted); margin-bottom:3px;">Лог всех действий:</div>
           ${rows}
         </div>
       `;
     }
+
     function buildAdminImgPopoverHtml(mediaEl) {
       const origSrc = mediaEl.dataset.tgOrigSrc || mediaEl.getAttribute('src') || '';
       const tag = (mediaEl.tagName || 'IMG').toUpperCase();
@@ -14465,12 +14506,11 @@
           const activeProbes = [];
           const attemptNum = Number(mediaEl.dataset.tgAttemptNum || 0) + 1;
           mediaEl.dataset.tgAttemptNum = String(attemptNum);
+                    logImgAction(mediaEl, 'Запуск резервного механизма', reasonMsg, 'info', primaryElapsedMs);
           const primaryLabel = attemptNum > 1
             ? `${primaryStorageName} (автоповтор #${attemptNum - 1})`
             : `${primaryStorageName} (прямой)`;
-          const primaryStep = { channel: primaryLabel, ok: false, status: reasonMsg, ms: primaryElapsedMs };
-          mediaEl._tgFullHistory = Array.isArray(mediaEl._tgFullHistory) ? mediaEl._tgFullHistory : [];
-          mediaEl._tgFullHistory.push(primaryStep);
+          const primaryStep = logImgAction(mediaEl, primaryLabel, reasonMsg, 'fail', primaryElapsedMs);
           const allSteps = mediaEl._tgFullHistory;
 
           const stopAllOtherChannels = (winnerName) => {
