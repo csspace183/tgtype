@@ -13877,14 +13877,21 @@
           img.dataset.tgPrimaryError = '1';
           handleBlockedRegionalMedia(img, 'Основной сервер вернул ошибку');
         });
-        if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
+                if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
+          const isImgbbHost = /^https?:\/\/[^/]*ibb\.co\//i.test(src);
+          const isImgbbSlowInSession = isImgbbHost && sessionStorage.getItem('tgtype_imgbb_blocked_sess') === '1';
+          const initialWaitMs = isImgbbSlowInSession ? 0 : 800;
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
-              handleBlockedRegionalMedia(img, 'Ожидание основного сервера (> 2.5 сек.)');
+              handleBlockedRegionalMedia(
+                img,
+                isImgbbSlowInSession
+                  ? 'Быстрый запуск зеркала (ImgBB недоступен в сессии)'
+                  : 'Ожидание основного сервера (> 0.8 сек.)'
+              );
             }
-          }, 2500);
+          }, initialWaitMs);
         }
-
       });
       if (typeof renderAdminImageSourceBadges === 'function') {
         renderAdminImageSourceBadges(rootEl);
@@ -14379,8 +14386,7 @@
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
           };
           const sep = origSrc.includes('?') ? '&' : '?';
-          const cleanCacheUrl = `${origSrc}${sep}_cb=${Date.now()}`;
-          const candidateUrls = [cleanCacheUrl, ...mirrors];
+          const candidateUrls = [...mirrors];
 
           const handleDeadlineOrAutoRetry = () => {
             if (settled) return;
@@ -14411,8 +14417,7 @@
           const hardDeadlineTid = setTimeout(handleDeadlineOrAutoRetry, 12500);
 
           candidateUrls.forEach((mirrorUrl, idx) => {
-            const isCleanBypass = idx === 0;
-            const delayMs = idx * 2000;
+            const delayMs = idx * 1500;
 
             const tid = setTimeout(() => {
               if (settled) return;
@@ -14422,7 +14427,7 @@
               }
               let mHost = 'прокси';
               try { mHost = new URL(mirrorUrl).hostname; } catch (e) {}
-              const channelLabel = isCleanBypass ? `${primaryStorageName} (сброс кэша)` : mHost;
+              const channelLabel = mHost;
               const stepObj = { channel: channelLabel, ok: false, status: 'Ожидание ответа...', ms: 0 };
               allSteps.push(stepObj);
               const probeImg = new Image();
@@ -14450,12 +14455,16 @@
                 primaryStep.status = `Остановлен (загружено через ${channelLabel})`;
                 primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : primaryStep.ms;
 
+                if (/^https?:\/\/[^/]*ibb\.co\//i.test(origSrc)) {
+                  sessionStorage.setItem('tgtype_imgbb_blocked_sess', '1');
+                }
                 stopAllOtherChannels(channelLabel);
                 mediaEl.dataset.tgAttemptSteps = JSON.stringify(allSteps);
                 mediaEl.dataset.tgFallbackDone = '1';
                 mediaEl.dataset.tgFallbackMirror = channelLabel;
                 delete mediaEl.dataset.tgFallbackActive;
                 mediaEl.src = mirrorUrl;
+
                 if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
 
                 if (mediaEl._tgLoadBox) {
