@@ -11249,13 +11249,13 @@
         return null;
       }
     }
-
     function insertYandexMusicEmbed(parsed, replaceNode = null) {
       const wrap = document.createElement('div');
       wrap.className = 'tg-ymusic-embed' + (parsed.isAlbum ? ' is-album' : '');
       wrap.setAttribute('contenteditable', 'false');
-      wrap.innerHTML = '<iframe src="' + parsed.src + '" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>';
-
+      const isYtSrc = /youtube(?:-nocookie)?\.com/i.test(parsed.src || '');
+      const refAttr = isYtSrc ? ' referrerpolicy="strict-origin-when-cross-origin"' : '';
+      wrap.innerHTML = '<iframe src="' + parsed.src + '"' + refAttr + ' allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>';
       const afterP = document.createElement('p');
       afterP.innerHTML = '<br>';
 
@@ -12357,7 +12357,6 @@
           }
           return null;
         }
-
         // Сохраняем встроенные плееры при переносе между заметками
         if (node.classList && node.classList.contains('tg-ymusic-embed')) {
           const iframe = node.querySelector('iframe');
@@ -12368,13 +12367,14 @@
               const wrap = document.createElement('div');
               wrap.className = 'tg-ymusic-embed' + (parsed.isAlbum ? ' is-album' : '');
               wrap.setAttribute('contenteditable', 'false');
-              wrap.innerHTML = '<iframe src="' + parsed.src + '" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>';
+              const isYtSrc = /youtube(?:-nocookie)?\.com/i.test(parsed.src || '');
+              const refAttr = isYtSrc ? ' referrerpolicy="strict-origin-when-cross-origin"' : '';
+              wrap.innerHTML = '<iframe src="' + parsed.src + '"' + refAttr + ' allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>';
               return wrap;
             }
           }
           return null;
         }
-
         const tag = node.tagName.toUpperCase();
         if (['STYLE', 'SCRIPT', 'META', 'LINK', 'XML', 'HEAD', 'TITLE', 'IFRAME', 'OBJECT'].includes(tag)) {
           return null;
@@ -13842,20 +13842,38 @@
           }
         };
         img.addEventListener('load', revealLoadedImage, { once: true });
-
-        if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
-          img._tgSlowTimer = setTimeout(() => {
-            if (!img.complete || img.naturalWidth === 0) {
-              handleBlockedRegionalMedia(img, 'Долгий ответ (> 2.5 сек.), подключаем резерв');
+        img.addEventListener('error', () => {
+          const retryIdx = Number(img.dataset.tgImgRetry || 0);
+          if (retryIdx < 3) {
+            img.dataset.tgImgRetry = String(retryIdx + 1);
+            const cleanBase = img.dataset.tgOrigSrc || src;
+            const sep = cleanBase.includes('?') ? '&' : '?';
+            const waitMs = [900, 2000, 3500][retryIdx] || 1500;
+            setTimeout(() => {
+              if (!img.isConnected) return;
+              img._tgLoadStartAt = performance.now();
+              img.src = `${cleanBase}${sep}_r=${Date.now()}`;
+            }, waitMs);
+            return;
+          }
+          img.dataset.tgFallbackFailed = '1';
+          img.dataset.tgFallbackReason = 'Сервер ImgBB временно недоступен';
+          if (img._tgLoadBox) {
+            const barEl = img._tgLoadBox.querySelector('.tg-img-load-bar');
+            if (barEl) barEl.style.display = 'none';
+            img._tgLoadBox.style.borderColor = 'rgba(217, 83, 79, 0.55)';
+            const tEl = img._tgLoadBox.querySelector('.tg-img-load-title');
+            if (tEl) {
+              tEl.style.color = '#d9534f';
+              tEl.textContent = 'Не удалось загрузить изображение (обновите страницу)';
             }
-          }, 2500);
-        }
+          }
+        });
       });
       if (typeof renderAdminImageSourceBadges === 'function') {
         renderAdminImageSourceBadges(rootEl);
       }
     }
-
     function detectImageStorageInfo(rawSrc, isFallback = false) {
       const s = String(rawSrc || '').trim();
       let baseName = 'Внешний URL';
@@ -14523,13 +14541,12 @@
         pumpAudioQueue();
       };
     })();
-
     document.addEventListener('error', e => {
       const target = e.target;
       if (!target || target.nodeType !== 1) return;
       const tag = target.tagName.toUpperCase();
       if (tag === 'IMG') {
-        handleBlockedRegionalMedia(target);
+        return;
       } else if (tag === 'AUDIO' || tag === 'VIDEO') {
         const curSrc = (target.currentSrc || target.getAttribute('src') || '').trim();
         if (!EXTERNAL_MEDIA_HOST_RE.test(curSrc)) return;
@@ -14600,14 +14617,17 @@
       const ytIframes = Array.from(rootEl.querySelectorAll('iframe[src*="youtube.com"], iframe[src*="youtube-nocookie.com"]'))
         .filter(ifr => ifr.dataset.ytChecked !== '1');
       if (!ytIframes.length) return;
-
       ytIframes.forEach(ifr => {
         ifr.dataset.ytChecked = '1';
+        if (!ifr.getAttribute('referrerpolicy')) {
+          ifr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+          const curSrc = ifr.getAttribute('src');
+          if (curSrc) ifr.setAttribute('src', curSrc);
+        }
         if (ytRegionReachable !== true) {
           ifr.style.visibility = 'hidden';
         }
       });
-
       const isReachable = await verifyYouTubeServerReachable();
       if (isReachable) {
         ytIframes.forEach(ifr => {
