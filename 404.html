@@ -13806,7 +13806,32 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
-                        const detectImgbbStubReason = (targetImg, origUrlCheck) => {
+                                const verifyImgbbBlueStubViaCors = (origUrlCheck) => new Promise(resolve => {
+          const noProto = String(origUrlCheck || '').trim().replace(/^https?:\/\//i, '');
+          if (!noProto) { resolve(false); return; }
+          const corsProbe = new Image();
+          corsProbe.crossOrigin = 'anonymous';
+          const tid = setTimeout(() => { corsProbe.src = ''; resolve(false); }, 3500);
+          corsProbe.onload = () => {
+            clearTimeout(tid);
+            try {
+              const c = document.createElement('canvas');
+              c.width = 4;
+              c.height = 4;
+              const ctx = c.getContext('2d');
+              ctx.drawImage(corsProbe, 0, 0, 4, 4);
+              const px = ctx.getImageData(0, 0, 1, 1).data;
+              const isBlue = px[3] > 200 && Math.abs(px[0] - 31) <= 22 && Math.abs(px[1] - 155) <= 22 && Math.abs(px[2] - 222) <= 22;
+              resolve(isBlue);
+            } catch (e) {
+              resolve(false);
+            }
+          };
+          corsProbe.onerror = () => { clearTimeout(tid); resolve(false); };
+          corsProbe.src = ['https:', '', ['wsrv', 'nl'].join('.'), '?url=' + encodeURI(noProto) + '&w=16&h=16'].join('/');
+        });
+
+        const detectImgbbStubReason = (targetImg, origUrlCheck) => {
           if (!/^https?:\/\/[^/]*ibb\.co\//i.test(origUrlCheck)) return '';
           const nw = targetImg.naturalWidth || 0;
           const nh = targetImg.naturalHeight || 0;
@@ -13823,16 +13848,21 @@
               const ctx = c.getContext('2d');
               ctx.drawImage(targetImg, 0, 0, 4, 4);
               const px = ctx.getImageData(0, 0, 1, 1).data;
-              const isImgbbBlue = px[3] > 200 && Math.abs(px[0] - 31) <= 18 && Math.abs(px[1] - 155) <= 18 && Math.abs(px[2] - 222) <= 18;
+              const isImgbbBlue = px[3] > 200 && Math.abs(px[0] - 31) <= 22 && Math.abs(px[1] - 155) <= 22 && Math.abs(px[2] - 222) <= 22;
               if (isImgbbBlue) return 'Проблема у хостинга ImgBB (service unavailable)';
-            } catch (e) {}
+            } catch (e) {
+              return 'CHECK_CORS_STUB';
+            }
           }
           return '';
         };
-
-        const revealLoadedImage = () => {
+        const revealLoadedImage = async () => {
           const origUrlNow = img.dataset.tgOrigSrc || src;
-          const stubReason = detectImgbbStubReason(img, origUrlNow);
+          let stubReason = detectImgbbStubReason(img, origUrlNow);
+          if (stubReason === 'CHECK_CORS_STUB') {
+            const isBlueStub = await verifyImgbbBlueStubViaCors(origUrlNow);
+            stubReason = isBlueStub ? 'Проблема у хостинга ImgBB (service unavailable)' : '';
+          }
           if (stubReason) {
             img.dataset.tgImgbbHostDown = '1';
             handleBlockedRegionalMedia(img, stubReason);
@@ -14303,7 +14333,8 @@
             settled = true;
             clearTimeout(hardDeadlineTid);
             spawnTimers.forEach(t => clearTimeout(t));
-            activeProbes.forEach(p => {
+                        activeProbes.forEach(p => {
+              releaseMirrorSlot(p);
               if (!p.done) {
                 p.done = true;
                 p.step.status = `Остановлен (загружено через ${winnerName})`;
@@ -14311,6 +14342,7 @@
                 try { p.probeImg.onload = null; p.probeImg.onerror = null; p.probeImg.src = ''; } catch (e) {}
               }
             });
+
             mediaEl._tgStopRace = null;
           };
 
@@ -14415,29 +14447,43 @@
           };
 
           const hardDeadlineTid = setTimeout(handleDeadlineOrAutoRetry, 12500);
+          window.__tgActiveMirrorSlots = window.__tgActiveMirrorSlots || 0;
+          const releaseMirrorSlot = (rec) => {
+            if (rec && !rec.slotReleased) {
+              rec.slotReleased = true;
+              window.__tgActiveMirrorSlots = Math.max(0, (window.__tgActiveMirrorSlots || 0) - 1);
+            }
+          };
 
           candidateUrls.forEach((mirrorUrl, idx) => {
             const delayMs = idx * 1500;
 
-            const tid = setTimeout(() => {
+            const launchMirrorProbe = () => {
               if (settled) return;
               if (mediaEl.complete && mediaEl.naturalWidth > 0 && !(mediaEl.naturalWidth === 180 && mediaEl.naturalHeight === 180)) {
                 mediaEl._tgStopRace?.(`${primaryStorageName} (прямой)`);
                 return;
               }
+              if ((window.__tgActiveMirrorSlots || 0) >= 4) {
+                const waitTid = setTimeout(launchMirrorProbe, 350);
+                spawnTimers.push(waitTid);
+                return;
+              }
+              window.__tgActiveMirrorSlots = (window.__tgActiveMirrorSlots || 0) + 1;
               let mHost = 'прокси';
               try { mHost = new URL(mirrorUrl).hostname; } catch (e) {}
               const channelLabel = mHost;
               const stepObj = { channel: channelLabel, ok: false, status: 'Ожидание ответа...', ms: 0 };
               allSteps.push(stepObj);
               const probeImg = new Image();
-              const probeRec = { probeImg, step: stepObj, startAt: performance.now(), done: false };
+              const probeRec = { probeImg, step: stepObj, startAt: performance.now(), done: false, slotReleased: false };
               activeProbes.push(probeRec);
-
               probeImg.onload = () => {
+                releaseMirrorSlot(probeRec);
                 if (settled || probeRec.done) return;
                 probeRec.done = true;
                 const stepMs = Math.max(1, Math.round(performance.now() - probeRec.startAt));
+
                 const is180Stub = probeImg.naturalWidth === 180 && probeImg.naturalHeight === 180 &&
                   !(parseInt(mediaEl.getAttribute('width') || '0', 10) === 180 && parseInt(mediaEl.getAttribute('height') || '0', 10) === 180);
                 if (probeImg.naturalWidth <= 0 || is180Stub) {
@@ -14480,21 +14526,24 @@
                 hostNode.style.pointerEvents = '';
                 hostNode.style.display = '';
               };
-
               probeImg.onerror = () => {
+                releaseMirrorSlot(probeRec);
                 if (settled || probeRec.done) return;
                 probeRec.done = true;
                 stepObj.ok = false;
+
                 stepObj.status = 'Ошибка загрузки / недоступен';
                 stepObj.ms = Math.max(1, Math.round(performance.now() - probeRec.startAt));
                 if (activeProbes.length === candidateUrls.length && activeProbes.every(p => p.done)) {
                   finishWithFailure();
                 }
               };
-              probeImg.src = mirrorUrl;
-            }, delayMs);
+                           probeImg.src = mirrorUrl;
+            };
+            const tid = setTimeout(launchMirrorProbe, delayMs);
             spawnTimers.push(tid);
           });
+
         })();
         return;
       }
