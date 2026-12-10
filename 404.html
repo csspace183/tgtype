@@ -13762,18 +13762,20 @@
         ['https:', '', ['api', 'allorigins', 'win'].join('.'), 'raw?url=' + encFull].join('/')
       ];
     }
-    function applyPlaceholderDimensions(boxEl, imgEl) {
+        function applyPlaceholderDimensions(boxEl, imgEl) {
       if (!boxEl || !imgEl) return;
       const isCompact = Boolean(imgEl.closest('.sms-msg-media, .sms-reply-quote, .sms-banner-thumb, .report-log-shot, #reportShotPreviewWrap'));
       if (isCompact) {
-        boxEl.style.width = '220px';
-        boxEl.style.minHeight = '90px';
-        boxEl.style.margin = '4px 0';
-        boxEl.style.padding = '10px';
+        boxEl.style.width = '250px';
+        boxEl.style.maxWidth = '100%';
+        boxEl.style.minHeight = '108px';
+        boxEl.style.margin = '0';
+        boxEl.style.padding = '30px 12px 32px';
         const dimEl = boxEl.querySelector('.tg-img-load-dim');
         if (dimEl) dimEl.textContent = 'Загрузка...';
         return;
       }
+
       const w = parseInt(imgEl.getAttribute('width') || '0', 10);
       const h = parseInt(imgEl.getAttribute('height') || '0', 10);
       const dimEl = boxEl.querySelector('.tg-img-load-dim');
@@ -14326,10 +14328,11 @@
         attachAdminDiagBadgeToBox(card, mediaEl, origSrc, info.label, info.tone === 'fallback');
       });
     }
-    function renderAdminImageSourceBadges(rootEl = storyEl) {
+       function renderAdminImageSourceBadges(rootEl = storyEl) {
       if (!rootEl || (!isViewMode && !isSmsRoute)) return;
       rootEl.querySelectorAll('img').forEach(img => {
         if (img.closest('.tg-code-block, .tg-img-load-box, .sms-reply-quote, .sms-banner-thumb')) return;
+        if (img.dataset.tgFallbackFailed === '1' || img._tgLoadBox) return;
         const origSrc = img.dataset.tgOrigSrc || img.getAttribute('src') || '';
         if (!img.dataset.tgOrigSrc && origSrc) img.dataset.tgOrigSrc = origSrc;
         const isFb = img.dataset.tgFallbackDone === '1' || (img.src || '').startsWith('blob:');
@@ -14530,12 +14533,20 @@
             mediaEl.dataset.tgFallbackReason = isHostDown
               ? 'Проблема у хостинга ImgBB (сервер временно недоступен)'
               : 'Проблема с регионом VPN / сетью у пользователя';
+                        const isCompactFail = Boolean(mediaEl.closest('.sms-msg-media, .sms-reply-quote, .sms-banner-thumb'));
+            if (isCompactFail) {
+              box.style.width = '255px';
+              box.style.maxWidth = '100%';
+              box.style.margin = '0';
+              box.style.padding = '32px 12px 34px';
+            }
             box.style.borderColor = 'rgba(217, 83, 79, 0.55)';
             box.innerHTML = `
-              <div style="font-size:13.5px; font-weight:600; color:#d9534f;">${failTitle}</div>
-              ${failHint ? `<div style="font-size:12px; color:var(--muted);">${failHint}</div>` : ''}
+              <div style="font-size:13px; font-weight:600; color:#d9534f; line-height:1.35;">${failTitle}</div>
+              ${failHint ? `<div style="font-size:11.5px; color:var(--muted); line-height:1.35;">${failHint}</div>` : ''}
               <button type="button" class="mini-btn tg-img-retry-btn" style="margin-top:6px;">Попробовать ещё раз</button>
             `;
+
             box.querySelector('.tg-img-retry-btn')?.addEventListener('click', ev => {
               ev.preventDefault();
               ev.stopPropagation();
@@ -14559,34 +14570,8 @@
           };
           const sep = origSrc.includes('?') ? '&' : '?';
           const candidateUrls = [...mirrors];
+          const hardDeadlineTid = setTimeout(finishWithFailure, 10000);
 
-          const handleDeadlineOrAutoRetry = () => {
-            if (settled) return;
-            if (mediaEl.dataset.tgAutoRetried !== '1') {
-              mediaEl.dataset.tgAutoRetried = '1';
-              settled = true;
-              mediaEl._tgStopRace = null;
-              spawnTimers.forEach(t => clearTimeout(t));
-              primaryStep.status = 'Таймаут (переход к автоповтору)';
-              primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : 12500;
-              activeProbes.forEach(p => {
-                if (!p.done) {
-                  p.done = true;
-                  p.step.status = 'Таймаут (переход к автоповтору)';
-                  p.step.ms = Math.max(1, Math.round(performance.now() - p.startAt));
-                  try { p.probeImg.onload = null; p.probeImg.onerror = null; p.probeImg.src = ''; } catch (e) {}
-                }
-              });
-              delete mediaEl.dataset.tgFallbackActive;
-              mediaEl._tgLoadStartAt = performance.now();
-              mediaEl.src = `${origSrc}${sep}_r=${Date.now()}`;
-              handleBlockedRegionalMedia(mediaEl, 'Ожидание ответа после прогрева кэша');
-              return;
-            }
-            finishWithFailure();
-          };
-
-          const hardDeadlineTid = setTimeout(handleDeadlineOrAutoRetry, 12500);
           window.__tgActiveMirrorSlots = window.__tgActiveMirrorSlots || 0;
           const releaseMirrorSlot = (rec) => {
             if (rec && !rec.slotReleased) {
@@ -15288,139 +15273,71 @@
           return cachedImg.url;
         }
       }
-
-      const adaptiveTimeoutMs = imgBlob.size > 1024 * 1024 ? 22000 : 14000;
+      const adaptiveTimeoutMs = imgBlob.size > 1024 * 1024 ? 20000 : 12000;
       const imgbbHost = ['api', 'imgbb', 'com'].join('.');
       const directEndpoint = ['https:', '', imgbbHost, '1', 'upload'].join('/');
-      const uploadChannels = [
-        { name: 'ImgBB (прямой)', url: directEndpoint, isDirect: true },
-        { name: 'corsproxy.io', url: ['https:', '', ['corsproxy', 'io'].join('.'), '?' + encodeURIComponent(directEndpoint)].join('/'), isDirect: false },
-        { name: 'codetabs.com', url: ['https:', '', ['api', 'codetabs', 'com'].join('.'), 'v1', 'proxy?quest=' + encodeURIComponent(directEndpoint)].join('/'), isDirect: false }
-      ];
+      const steps = [];
 
-      const isBlockedInSess = sessionStorage.getItem('tgtype_imgbb_upload_blocked_sess') === '1' ||
-        sessionStorage.getItem('tgtype_imgbb_blocked_sess') === '1';
-
-      return new Promise(resolve => {
-        let settled = false;
-        let finishedCount = 0;
-        const controllers = [];
-        const spawnTimers = [];
-        const steps = [];
-        let lastErr = '';
-
-        if (uploadState) {
-          uploadState.ctrl = { abort: () => controllers.forEach(c => { try { c.abort(); } catch (e) {} }) };
-        }
-
-        const finishAll = (winnerUrl, winnerChannel = '') => {
-          if (settled) return;
-          settled = true;
-          spawnTimers.forEach(t => clearTimeout(t));
-          controllers.forEach(c => { try { c.abort(); } catch (e) {} });
-          steps.forEach(s => {
-            if (!s.done) {
-              s.done = true;
-              s.status = winnerUrl ? `Остановлен (ушло через ${winnerChannel})` : 'Таймаут';
-              s.ms = Math.max(1, Math.round(performance.now() - s.startAt));
-            }
-          });
-          window.__lastImgbbUploadSteps = steps.map(({ channel, ok, status, ms }) => ({ channel, ok, status, ms }));
-          window.__lastImgbbFailReason = winnerUrl ? '' : (lastErr || 'все каналы недоступны');
-          resolve(winnerUrl || null);
-        };
-
-        const launchChannel = (ch) => {
-          if (settled || uploadState?.aborted) {
-            finishAll(null);
-            return;
-          }
-          const stepRec = { channel: ch.name, ok: false, status: 'Отправка...', ms: 0, startAt: performance.now(), done: false };
-          steps.push(stepRec);
-
-          const ctrl = new AbortController();
-          controllers.push(ctrl);
-          const tid = setTimeout(() => ctrl.abort(), adaptiveTimeoutMs);
-
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        if (uploadState?.aborted) return null;
+        const stepStart = performance.now();
+        const ctrl = new AbortController();
+        if (uploadState) uploadState.ctrl = ctrl;
+        const timerId = setTimeout(() => ctrl.abort(), adaptiveTimeoutMs);
+        try {
           const fd = new FormData();
           fd.append('key', key);
           fd.append('image', imgBlob, `image.${ext}`);
+          const res = await fetch(directEndpoint, {
+            method: 'POST',
+            body: fd,
+            signal: ctrl.signal
+          });
+          clearTimeout(timerId);
+          const elapsed = Math.max(1, Math.round(performance.now() - stepStart));
+          if (uploadState?.aborted) return null;
+          if (!res.ok) {
+            let apiErrMsg = '';
+            try {
+              const errJson = await res.json();
+              apiErrMsg = errJson?.error?.message ? `: ${errJson.error.message}` : '';
+            } catch (e) {}
+            const statusTxt = `HTTP ${res.status}${apiErrMsg}`;
+            steps.push({ channel: `ImgBB (попытка ${attempt})`, ok: false, status: statusTxt, ms: elapsed });
+            window.__lastImgbbFailReason = statusTxt;
+            window.__lastImgbbUploadSteps = steps;
+            if (res.status >= 400 && res.status < 500 && res.status !== 429) return null;
+            continue;
+          }
+          const json = await res.json();
+          const url = json?.data?.url || json?.data?.display_url || '';
+          if (!/^https?:\/\//i.test(url)) {
+            steps.push({ channel: `ImgBB (попытка ${attempt})`, ok: false, status: 'Нет URL в ответе', ms: elapsed });
+            window.__lastImgbbFailReason = 'нет URL в ответе';
+            window.__lastImgbbUploadSteps = steps;
+            continue;
+          }
+          steps.push({ channel: 'ImgBB (прямой)', ok: true, status: 'Загружено на сервер', ms: elapsed });
+          window.__lastImgbbUploadSteps = steps;
+          window.__lastImgbbFailReason = '';
+          window.__lastImgbbUploadedSize = Number(json?.data?.size || imgBlob.size || 0);
+          if (imgHash) {
+            saveCachedMediaByHash(imgHash, { url, bytes: window.__lastImgbbUploadedSize, kind: 'image' });
+          }
+          return url;
+        } catch (e) {
+          clearTimeout(timerId);
+          const elapsed = Math.max(1, Math.round(performance.now() - stepStart));
+          if (uploadState?.aborted) return null;
+          const errTxt = (e && e.name === 'AbortError') ? 'Таймаут' : 'Ошибка сети / недоступен';
+          steps.push({ channel: `ImgBB (попытка ${attempt})`, ok: false, status: errTxt, ms: elapsed });
+          window.__lastImgbbFailReason = `${errTxt} (${attempt}/2)`;
+          window.__lastImgbbUploadSteps = steps;
+          if (attempt < 2) await new Promise(r => setTimeout(r, 250));
+        }
+      }
+      return null;
 
-          fetch(ch.url, { method: 'POST', body: fd, signal: ctrl.signal })
-            .then(async res => {
-              clearTimeout(tid);
-              if (settled || stepRec.done) return;
-              const elapsed = Math.max(1, Math.round(performance.now() - stepRec.startAt));
-              if (!res.ok) {
-                stepRec.done = true;
-                stepRec.status = `HTTP ${res.status}`;
-                stepRec.ms = elapsed;
-                lastErr = `HTTP ${res.status}`;
-                finishedCount++;
-                if (ch.isDirect && !settled) {
-                  sessionStorage.setItem('tgtype_imgbb_upload_blocked_sess', '1');
-                  spawnTimers.forEach(t => clearTimeout(t));
-                  uploadChannels.slice(1).forEach(fb => {
-                    if (!steps.some(s => s.channel === fb.name)) launchChannel(fb);
-                  });
-                }
-                if (finishedCount >= uploadChannels.length) finishAll(null);
-                return;
-              }
-              const json = await res.json();
-              const uploadedUrl = json?.data?.url || json?.data?.display_url || '';
-              if (!/^https?:\/\//i.test(uploadedUrl)) {
-                stepRec.done = true;
-                stepRec.status = 'Нет URL в ответе';
-                stepRec.ms = elapsed;
-                lastErr = 'нет URL в ответе';
-                finishedCount++;
-                if (finishedCount >= uploadChannels.length) finishAll(null);
-                return;
-              }
-              stepRec.done = true;
-              stepRec.ok = true;
-              stepRec.status = 'Загружено на сервер';
-              stepRec.ms = elapsed;
-              if (!ch.isDirect) {
-                sessionStorage.setItem('tgtype_imgbb_upload_blocked_sess', '1');
-              }
-              window.__lastImgbbUploadedSize = Number(json?.data?.size || imgBlob.size || 0);
-              if (imgHash) {
-                saveCachedMediaByHash(imgHash, { url: uploadedUrl, bytes: window.__lastImgbbUploadedSize, kind: 'image' });
-              }
-              finishAll(uploadedUrl, ch.name);
-            })
-            .catch(err => {
-              clearTimeout(tid);
-              if (settled || stepRec.done) return;
-              stepRec.done = true;
-              stepRec.status = (err && err.name === 'AbortError') ? 'Таймаут' : 'Ошибка сети / недоступен';
-              stepRec.ms = Math.max(1, Math.round(performance.now() - stepRec.startAt));
-              lastErr = stepRec.status;
-              finishedCount++;
-              if (ch.isDirect && !settled) {
-                sessionStorage.setItem('tgtype_imgbb_upload_blocked_sess', '1');
-                spawnTimers.forEach(t => clearTimeout(t));
-                uploadChannels.slice(1).forEach(fb => {
-                  if (!steps.some(s => s.channel === fb.name)) launchChannel(fb);
-                });
-              }
-              if (finishedCount >= uploadChannels.length) finishAll(null);
-            });
-        };
-
-        launchChannel(uploadChannels[0]);
-        const fallbackDelayBase = isBlockedInSess ? 50 : 3500;
-        uploadChannels.slice(1).forEach((fbCh, idx) => {
-          const tid = setTimeout(() => {
-            if (!settled && !steps.some(s => s.channel === fbCh.name)) {
-              launchChannel(fbCh);
-            }
-          }, fallbackDelayBase + idx * 1200);
-          spawnTimers.push(tid);
-        });
-      });
     }
     const activeImgbbControllers = new Set();
     function abortRemovedImgbbUploads() {
