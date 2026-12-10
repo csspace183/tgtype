@@ -14653,9 +14653,31 @@
               mediaEl.src = origSrc;
               handleBlockedRegionalMedia(mediaEl, 'Повторная попытка загрузки');
             });
-            attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
+                        attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
+
+            if (mediaEl.dataset.tgSilentRetried !== '1') {
+              mediaEl.dataset.tgSilentRetried = '1';
+              setTimeout(() => {
+                if (!mediaEl.isConnected || (!isViewMode && !isSmsRoute)) return;
+                if (mediaEl.dataset.tgFallbackFailed !== '1') return;
+                logImgAction(mediaEl, 'Тихий автоповтор (через 3 сек.)', 'Фоновая проверка восстановления сервера', 'info');
+                const silentProbe = new Image();
+                silentProbe.onload = () => {
+                  if (!mediaEl.isConnected || (!isViewMode && !isSmsRoute)) return;
+                  const is180 = silentProbe.naturalWidth === 180 && silentProbe.naturalHeight === 180;
+                  if (silentProbe.naturalWidth <= 0 || is180) return;
+                  delete mediaEl.dataset.tgFallbackFailed;
+                  delete mediaEl.dataset.tgFallbackActive;
+                  delete mediaEl.dataset.tgFallbackReason;
+                  mediaEl._tgLoadStartAt = performance.now() - 1;
+                  mediaEl.src = origSrc;
+                };
+                silentProbe.src = `${origSrc}${origSrc.includes('?') ? '&' : '?'}_sr=${Date.now()}`;
+              }, 3000);
+            }
           };
+
           const sep = origSrc.includes('?') ? '&' : '?';
           const candidateUrls = [...mirrors];
           const hardDeadlineTid = setTimeout(finishWithFailure, 10000);
