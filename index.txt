@@ -13822,8 +13822,14 @@
         if (!src || src.startsWith('data:image/')) return;
         img.dataset.tgLoadBound = '1';
         img.dataset.tgOrigSrc = src;
+        const isKnownDirectCached = (() => {
+          try {
+            const dMap = JSON.parse(localStorage.getItem('tgtype_direct_ok_cache_v1') || '{}') || {};
+            return Boolean(dMap[src]);
+          } catch (e) { return false; }
+        })();
 
-        const prevDiag = window.__tgImgDiagCache.get(src);
+        const prevDiag = window.__tgImgDiagCache.get(src) || (isKnownDirectCached ? { ok: true, mirrorUrl: '', mirrorHost: '' } : null);
         if (prevDiag && prevDiag.ok) {
           if (prevDiag.mirrorUrl) {
             img.dataset.tgFallbackDone = '1';
@@ -13951,7 +13957,18 @@
           if (img.dataset.tgFallbackFailed === '1') {
             return;
           }
-                    window.__tgImgDiagCache.set(origUrlNow, {
+                             if (/^https?:\/\/[^/]*ibb\.co\//i.test(origUrlNow)) {
+            sessionStorage.removeItem('tgtype_imgbb_blocked_sess');
+            sessionStorage.removeItem('tgtype_imgbb_upload_blocked_sess');
+          }
+          try {
+            const dMap = JSON.parse(localStorage.getItem('tgtype_direct_ok_cache_v1') || '{}') || {};
+            dMap[origUrlNow] = Date.now();
+            const dKeys = Object.keys(dMap);
+            if (dKeys.length > 300) dKeys.slice(0, dKeys.length - 300).forEach(k => delete dMap[k]);
+            localStorage.setItem('tgtype_direct_ok_cache_v1', JSON.stringify(dMap));
+          } catch (e) {}
+          window.__tgImgDiagCache.set(origUrlNow, {
             ok: true,
             mirrorUrl: '',
             mirrorHost: ''
@@ -14468,13 +14485,13 @@
 
             mediaEl._tgStopRace = null;
           };
-
           mediaEl._tgStopRace = (winnerName) => {
             primaryStep.ok = true;
             primaryStep.status = 'Загружено';
             primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : primaryStep.ms;
             stopAllOtherChannels(winnerName);
-            mediaEl.dataset.tgAttemptSteps = JSON.stringify(allSteps);
+            const cleanSteps = allSteps.filter(s => s === primaryStep || s.ok || !String(s.status || '').startsWith('Остановлен'));
+            mediaEl.dataset.tgAttemptSteps = JSON.stringify(cleanSteps);
           };
 
           const finishWithFailure = () => {
