@@ -13784,13 +13784,28 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
-                const revealLoadedImage = () => {
-          if (!img.dataset.tgLoadMs && img._tgLoadStartAt) {
-            img.dataset.tgLoadMs = String(Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)));
+                        const revealLoadedImage = () => {
+          const totalMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
+          if (!img.dataset.tgLoadMs && totalMs > 0) {
+            img.dataset.tgLoadMs = String(totalMs);
           }
           if (img._tgSlowTimer) {
             clearTimeout(img._tgSlowTimer);
             img._tgSlowTimer = null;
+          }
+          if (typeof img._tgAbortMirrors === 'function') {
+            img._tgAbortMirrors();
+            img._tgAbortMirrors = null;
+          }
+          if (img.dataset.tgFallbackDone !== '1') {
+            const pName = detectImageStorageInfo(img.dataset.tgOrigSrc || src, false).baseName;
+            delete img.dataset.tgFallbackActive;
+            delete img.dataset.tgFallbackFailed;
+            delete img.dataset.tgFallbackReason;
+            delete img.dataset.tgFallbackMirror;
+            img.dataset.tgAttemptSteps = JSON.stringify([
+              { channel: `${pName} (прямой)`, ok: true, status: 'Загружено', ms: totalMs }
+            ]);
           }
           if (img._tgLoadBox) {
             img._tgLoadBox.remove();
@@ -13811,12 +13826,10 @@
         if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
-              handleBlockedRegionalMedia(img, 'Таймаут основного сервера (> 1.5 сек.)');
+              handleBlockedRegionalMedia(img, 'Долгий ответ (> 2.5 сек.), подключаем резерв');
             }
-          }, 1500);
+          }, 2500);
         }
-
-
       });
       if (typeof renderAdminImageSourceBadges === 'function') {
         renderAdminImageSourceBadges(rootEl);
@@ -14065,55 +14078,83 @@
           mediaEl._tgLoadBox = box;
 
         }
-                const titleElBox = box.querySelector('.tg-img-load-title');
+        const titleElBox = box.querySelector('.tg-img-load-title');
         if (titleElBox) titleElBox.textContent = 'Загрузка изображения...';
         const mirrors = buildMediaMirrorUrls(origSrc);
         const primaryStorageName = detectImageStorageInfo(origSrc, false).baseName;
-        const primaryElapsedMs = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : 1500;
+        const primaryElapsedMs = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : 2500;
         const attemptSteps = [
           { channel: `${primaryStorageName} (прямой)`, ok: false, status: reasonMsg, ms: primaryElapsedMs }
         ];
+        const raceControllers = [];
+        let raceSettled = false;
+        mediaEl._tgAbortMirrors = () => {
+          raceSettled = true;
+          raceControllers.forEach(c => { try { c.abort(); } catch (e) {} });
+        };
 
         (async () => {
           let recoveredBlobUrl = '';
           let usedMirrorHost = '';
           let recoveredBytes = 0;
-          for (const mirrorUrl of mirrors) {
+
+          const probeOneMirror = async (mirrorUrl) => {
             let mHost = 'прокси';
             try { mHost = new URL(mirrorUrl).hostname; } catch (e) {}
             const stepStart = performance.now();
             const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), 4500);
+            raceControllers.push(ctrl);
+            const tid = setTimeout(() => ctrl.abort(), 5000);
             try {
               const res = await fetch(mirrorUrl, { signal: ctrl.signal });
               clearTimeout(tid);
               const stepMs = Math.max(1, Math.round(performance.now() - stepStart));
               if (!res.ok) {
                 attemptSteps.push({ channel: mHost, ok: false, status: `HTTP ${res.status}`, ms: stepMs });
-                continue;
+                throw new Error('HTTP ' + res.status);
               }
               const blob = await res.blob();
               const totalStepMs = Math.max(1, Math.round(performance.now() - stepStart));
               if (!blob || blob.size < 128) {
                 attemptSteps.push({ channel: mHost, ok: false, status: 'Пустой ответ (< 128 Б)', ms: totalStepMs });
-                continue;
+                throw new Error('empty');
               }
               if ((blob.type || '').includes('text/html')) {
                 attemptSteps.push({ channel: mHost, ok: false, status: 'Вернул HTML вместо фото', ms: totalStepMs });
-                continue;
+                throw new Error('html');
               }
-              recoveredBlobUrl = URL.createObjectURL(blob);
-              recoveredBytes = blob.size;
-              usedMirrorHost = mHost;
               attemptSteps.push({ channel: mHost, ok: true, status: `Загружено (${formatImgDiagBytes(blob.size)})`, ms: totalStepMs });
-              break;
+              return { blobUrl: URL.createObjectURL(blob), host: mHost, bytes: blob.size };
             } catch (e) {
               clearTimeout(tid);
-              const stepMs = Math.max(1, Math.round(performance.now() - stepStart));
-              const errReason = (e && e.name === 'AbortError') ? 'Таймаут (> 4.5 сек.)' : 'Ошибка сети / недоступен';
-              attemptSteps.push({ channel: mHost, ok: false, status: errReason, ms: stepMs });
+              if (!raceSettled) {
+                const stepMs = Math.max(1, Math.round(performance.now() - stepStart));
+                const errReason = (e && e.name === 'AbortError') ? 'Таймаут (> 5 сек.)' : 'Ошибка сети / недоступен';
+                if (!attemptSteps.some(s => s.channel === mHost)) {
+                  attemptSteps.push({ channel: mHost, ok: false, status: errReason, ms: stepMs });
+                }
+              }
+              throw e;
             }
+          };
+
+          try {
+            const winner = await Promise.any(mirrors.map(m => probeOneMirror(m)));
+            if (raceSettled || (mediaEl.complete && mediaEl.naturalWidth > 0)) {
+              URL.revokeObjectURL(winner.blobUrl);
+              return;
+            }
+            raceSettled = true;
+            raceControllers.forEach(c => { try { c.abort(); } catch (e) {} });
+            recoveredBlobUrl = winner.blobUrl;
+            usedMirrorHost = winner.host;
+            recoveredBytes = winner.bytes;
+          } catch (allErr) {
+            if (raceSettled || (mediaEl.complete && mediaEl.naturalWidth > 0)) return;
           }
+
+          if (raceSettled && !recoveredBlobUrl) return;
+          if (mediaEl.complete && mediaEl.naturalWidth > 0) return;
 
           mediaEl.dataset.tgAttemptSteps = JSON.stringify(attemptSteps);
 
@@ -14148,7 +14189,6 @@
               titleElBox.textContent = 'Не удалось загрузить изображение (включите или смените VPN)';
             }
 
-            // Красная кнопка диагностики прямо в углу рамки ошибки для lordman
             if (!box.querySelector('.tg-admin-img-ui')) {
               const errUi = document.createElement('span');
               errUi.className = 'tg-admin-img-ui';
@@ -14177,7 +14217,6 @@
               pBox.addEventListener('click', ev => ev.stopPropagation());
             }
 
-            // Группируем все ошибки картинок на одной странице в 1 общий лог (буфер 2 сек)
             try {
               const pagePathNow = window.location.pathname || '/';
               window.__tgImgFailBatchMap = window.__tgImgFailBatchMap || new Map();
@@ -14237,7 +14276,6 @@
           }
         })();
         return;
-
       }
 
       const card = document.createElement('div');
@@ -14328,11 +14366,26 @@
       const target = e.target;
       if (!target || target.nodeType !== 1) return;
       const tag = target.tagName.toUpperCase();
-      if (tag === 'IMG' || tag === 'AUDIO' || tag === 'VIDEO') {
+      if (tag === 'IMG') {
+        handleBlockedRegionalMedia(target);
+      } else if (tag === 'AUDIO' || tag === 'VIDEO') {
+        const curSrc = (target.currentSrc || target.getAttribute('src') || '').trim();
+        if (!EXTERNAL_MEDIA_HOST_RE.test(curSrc)) return;
+        if (!target.dataset.tgOrigSrc) target.dataset.tgOrigSrc = curSrc;
+        if (target.dataset.tgDirectRetried !== '1') {
+          target.dataset.tgDirectRetried = '1';
+          const baseClean = target.dataset.tgOrigSrc;
+          const sep = baseClean.includes('?') ? '&' : '?';
+          setTimeout(() => {
+            if (!target.isConnected || target.dataset.tgFallbackActive === '1') return;
+            target.src = `${baseClean}${sep}_r=${Date.now()}`;
+            if (typeof target.load === 'function') target.load();
+          }, 800);
+          return;
+        }
         handleBlockedRegionalMedia(target);
       }
     }, true);
-
     // Проверка реальной загрузки YouTube-плеера (показываем заглушку только если сам iframe не загрузился)
 
     function showYouTubeBlockedPlaceholder(ifr) {
