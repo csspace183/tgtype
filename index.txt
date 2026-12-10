@@ -1212,13 +1212,16 @@
       display: block;
       width: 100%;
     }
-        .tg-admin-img-ui {
+            .tg-admin-img-ui {
       display: none;
       position: absolute;
       top: 8px;
       right: 8px;
       z-index: 12;
       pointer-events: auto;
+    }
+    .tg-admin-img-ui:has(.nick-emoji-popover.open) {
+      z-index: 150;
     }
     .tg-cloud-media.is-audio .tg-admin-img-ui {
       top: 10px;
@@ -13804,11 +13807,41 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
-                                const revealLoadedImage = () => {
+        const revealLoadedImage = () => {
           const totalMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
+          const origUrlNow = img.dataset.tgOrigSrc || src;
+          const attrW = parseInt(img.getAttribute('width') || '0', 10);
+          const attrH = parseInt(img.getAttribute('height') || '0', 10);
+          const isImgbbPlaceholder180 = /^https?:\/\/[^/]*ibb\.co\//i.test(origUrlNow) &&
+            img.naturalWidth === 180 && img.naturalHeight === 180 &&
+            !(attrW === 180 && attrH === 180);
+
+          if (isImgbbPlaceholder180) {
+            const warmRetries = Number(img.dataset.tgCold180Retry || 0);
+            if (warmRetries < 2) {
+              img.dataset.tgCold180Retry = String(warmRetries + 1);
+              img._tgDirectRetrySteps = img._tgDirectRetrySteps || [];
+              img._tgDirectRetrySteps.push({
+                channel: warmRetries === 0 ? 'ImgBB (холодный кэш)' : `ImgBB (повтор #${warmRetries})`,
+                ok: false,
+                status: 'Заглушка 180×180 (прогрев CDN)',
+                ms: totalMs
+              });
+              img.addEventListener('load', revealLoadedImage, { once: true });
+              const sep = origUrlNow.includes('?') ? '&' : '?';
+              setTimeout(() => {
+                if (!img.isConnected) return;
+                img._tgLoadStartAt = performance.now();
+                img.src = `${origUrlNow}${sep}_warm=${Date.now()}`;
+              }, 350);
+              return;
+            }
+          }
+
           if (!img.dataset.tgLoadMs && totalMs > 0) {
             img.dataset.tgLoadMs = String(totalMs);
           }
+
           if (img._tgSlowTimer) {
             clearTimeout(img._tgSlowTimer);
             img._tgSlowTimer = null;
