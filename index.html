@@ -6764,6 +6764,12 @@
     function getSiteNickEmojis() {
       return SITE_NICK_EMOJIS;
     }
+        function formatEmojiLogLabel(emStr) {
+      const clean = extractSingleEmoji(emStr);
+      if (clean === BLUE_STAR_TOKEN) return 'Синяя звезда';
+      if (clean === PURPLE_STAR_TOKEN) return 'Фиолетовая звезда';
+      return clean;
+    }
     function renderNickEmojiHtml(emStr) {
       const clean = extractSingleEmoji(emStr);
       if (!clean) return '';
@@ -6775,7 +6781,6 @@
       }
       return escapeHtml(clean);
     }
-
         const pendingNickEmojiSaves = new Map();
     async function flushNickEmojiSync(lowLogin) {
       const task = pendingNickEmojiSaves.get(lowLogin);
@@ -6926,9 +6931,10 @@
                 return;
               }
               const actorName = getLoginName(currentUser) || targetLogin;
+                            const emLogTxt = formatEmojiLogLabel(cleanEm);
               const logMsg = isSelfPremEditing
-                ? (cleanEm ? `${targetLogin}: Установил эмодзи-статус после ника (${cleanEm})` : `${targetLogin}: Сбросил эмодзи-статус после ника`)
-                : (cleanEm ? `${actorName}: Установил эмодзи (${cleanEm}) пользователю ${targetLogin}` : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`);
+                ? (cleanEm ? `${targetLogin}: Установил эмодзи-статус после ника (${emLogTxt})` : `${targetLogin}: Сбросил эмодзи-статус после ника`)
+                : (cleanEm ? `${actorName}: Установил эмодзи (${emLogTxt}) пользователю ${targetLogin}` : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`);
 
               scheduleUserNickEmojiEverywhere(targetLogin, targetUid || currentUser?.uid || '', cleanEm, logMsg);
             document.querySelectorAll(`.author-emoji-info-wrap[data-target-login="${targetLogin}"]`).forEach(w => {
@@ -19076,12 +19082,11 @@
         const logMsg = cleanEmoji
           ? `${login}: Установил эмодзи-статус после ника (${cleanEmoji})`
           : `${login}: Сбросил эмодзи-статус после ника`;
-        scheduleUserNickEmojiEverywhere(login, currentUser.uid, cleanEmoji, logMsg);
+               scheduleUserNickEmojiEverywhere(login, currentUser.uid, cleanEmoji, logMsg);
         syncNickEmojiPickerUI(cleanEmoji);
         nickPopover?.classList.remove('open');
-        showToast(cleanEmoji ? `Эмодзи установлен: ${login}${cleanEmoji}` : 'Эмодзи убран');
+        showToast(cleanEmoji ? 'Эмодзи-статус установлен' : 'Эмодзи убран');
       };
-
       if (nickPickerWrap && nickTriggerBtn && nickPopover && nickGrid) {
         const clearCellBtn = document.createElement('button');
         clearCellBtn.type = 'button';
@@ -20867,12 +20872,11 @@
             }
                        item.innerHTML = `
               <div class="sms-thread-info">
-                <div class="sms-thread-top">
+                                <div class="sms-thread-top">
                   <span class="sms-thread-name-wrap">
-                    <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login + (peerInfo.emoji || ''))}</span>
+                    <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}${renderNickEmojiHtml(peerInfo.emoji || '')}</span>
                     ${isOnline ? '<span class="sms-thread-online-dot" title="В сети"></span>' : ''}
                   </span>
-
                   <span style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
                     ${threadStatusHtml}
                     ${timeLabel ? `<span class="sms-thread-time">${timeLabel}</span>` : ''}
@@ -24961,9 +24965,9 @@
               const untilTs = Number(pu.premiumUntil || 0);
               const timeLeftStr = formatPremiumTimeLeft(untilTs);
                             const pEmoji = pu.emoji || '';
-              const tr = document.createElement('tr');
+                            const tr = document.createElement('tr');
               tr.innerHTML = `
-                <td><a href="/user/${encodeURIComponent(pLoginLow)}" target="_blank" style="color:#58a6ff; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a>${pEmoji ? ` <span title="Эмодзи-статус">${escapeHtml(pEmoji)}</span>` : ''}</td>
+                <td><a href="/user/${encodeURIComponent(pLoginLow)}" target="_blank" style="color:#58a6ff; font-weight:700; text-decoration:none;">${escapeHtml(pLogin)}</a>${pEmoji ? ` <span title="Эмодзи-статус">${renderNickEmojiHtml(pEmoji)}</span>` : ''}</td>
                 <td>${formatRuDate(untilTs)}</td>
                 <td>${timeLeftStr}</td>
                 <td style="width:1%; white-space:nowrap;">
@@ -24990,10 +24994,11 @@
                   const matchedUser = liveState.userDocs.find(d => d.uid && String(d.login || '').toLowerCase() === pLoginLow);
                   await applyUserNickEmojiEverywhere(pLoginLow, pUid || matchedUser?.uid || '', cleanEm);
                   const adminActor = getLoginName(currentUser);
+                  const logEmLabel = formatEmojiLogLabel(cleanEm);
                   writeSiteLog(adminActor
-                    ? `${adminActor}: ${cleanEm ? `Установлен эмодзи (${cleanEm}) пользователю ${pLogin}` : `Убран эмодзи у пользователя ${pLogin}`}`
-                    : (cleanEm ? `Установлен эмодзи (${cleanEm}) пользователю ${pLogin}` : `Убран эмодзи у пользователя ${pLogin}`));
-                  showToast(cleanEm ? `Эмодзи ${cleanEm} установлен для ${pLogin}` : `Эмодзи убран у ${pLogin}`);
+                    ? `${adminActor}: ${cleanEm ? `Установлен эмодзи (${logEmLabel}) пользователю ${pLogin}` : `Убран эмодзи у пользователя ${pLogin}`}`
+                    : (cleanEm ? `Установлен эмодзи (${logEmLabel}) пользователю ${pLogin}` : `Убран эмодзи у пользователя ${pLogin}`));
+                  showToast(cleanEm ? `Эмодзи установлен для ${pLogin}` : `Эмодзи убран у ${pLogin}`);
                   renderLivePanel();
                 } catch (err) {
                   alert('Ошибка сохранения эмодзи: ' + err.message);
