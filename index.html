@@ -13849,7 +13849,13 @@
             renderAdminImageSourceBadges(rootEl);
           }
         };
-        img.addEventListener('load', revealLoadedImage, { once: true });
+                img.addEventListener('load', revealLoadedImage, { once: true });
+        img.addEventListener('error', () => {
+          if (img.dataset.tgFallbackFailed === '1' || img.dataset.tgFallbackDone === '1') return;
+          if (!EXTERNAL_MEDIA_HOST_RE.test(img.dataset.tgOrigSrc || src)) return;
+          img.dataset.tgPrimaryError = '1';
+          handleBlockedRegionalMedia(img, 'Основной сервер вернул ошибку');
+        });
         if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
@@ -14278,7 +14284,9 @@
             settled = true;
             mediaEl._tgStopRace = null;
             spawnTimers.forEach(t => clearTimeout(t));
-            primaryStep.status = 'Таймаут основного сервера (> 15 сек.)';
+            const primaryHadError = mediaEl.dataset.tgPrimaryError === '1';
+            delete mediaEl.dataset.tgPrimaryError;
+            primaryStep.status = primaryHadError ? 'Сервер вернул ошибку (файл не найден / заблокирован)' : 'Таймаут основного сервера (> 15 сек.)';
             primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : 15000;
             activeProbes.forEach(p => {
               if (!p.done) {
@@ -14293,10 +14301,19 @@
             mediaEl.dataset.tgFallbackReason = 'Ни один из каналов не ответил';
             delete mediaEl.dataset.tgFallbackActive;
             try { mediaEl.removeAttribute('src'); } catch (e) {}
+                        const failLooksDeleted = allSteps.slice(1).filter(s => !s.ok && (
+              String(s.status).startsWith('Файл удалён') ||
+              (s.status === 'Ошибка загрузки / недоступен' && s.ms > 0 && s.ms < 1500)
+            )).length >= 2;
+            const failTitle = failLooksDeleted ? 'Изображение недоступно' : 'Не удалось загрузить изображение';
+            const failHint = failLooksDeleted
+              ? 'Похоже, файл удалён с хостинга или ссылка повреждена'
+              : 'Проверьте подключение к интернету (или VPN) и попробуйте ещё раз';
+            mediaEl.dataset.tgFallbackReason = failLooksDeleted ? 'Файл не найден на хостинге (зеркала сразу вернули ошибку)' : 'Ни один из каналов не ответил';
             box.style.borderColor = 'rgba(217, 83, 79, 0.55)';
             box.innerHTML = `
-              <div style="font-size:13.5px; font-weight:600; color:#d9534f;">Ошибка: ваш регион не поддерживается</div>
-              <div style="font-size:12px; color:var(--muted);">Включите или смените регион VPN и попробуйте ещё раз</div>
+              <div style="font-size:13.5px; font-weight:600; color:#d9534f;">${failTitle}</div>
+              <div style="font-size:12px; color:var(--muted);">${failHint}</div>
               <button type="button" class="mini-btn tg-img-retry-btn" style="margin-top:6px;">Попробовать ещё раз</button>
             `;
             box.querySelector('.tg-img-retry-btn')?.addEventListener('click', ev => {
@@ -14321,7 +14338,7 @@
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
           };
 
-          const hardDeadlineTid = setTimeout(finishWithFailure, 12500);
+          const hardDeadlineTid = setTimeout(finishWithFailure, 15000);
 
           mirrors.forEach((mirrorUrl, idx) => {
             const delayMs = idx * 2500;
