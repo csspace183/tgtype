@@ -13743,17 +13743,16 @@
 
     // Автовосстановление недоступных в регионе медиа (ImgBB / Cloudinary) и заглушки загрузки с размерами
     const EXTERNAL_MEDIA_HOST_RE = /^https?:\/\/(?:[^/]*ibb\.co|res\.cloudinary\.com)\//i;
-        function buildMediaMirrorUrls(origUrl) {
+                function buildMediaMirrorUrls(origUrl) {
       const clean = String(origUrl || '').trim();
       const noProto = clean.replace(/^https?:\/\//i, '');
       const encFull = encodeURIComponent(clean);
       return [
         ['https:', '', ['wsrv', 'nl'].join('.'), '?url=' + encodeURIComponent(noProto) + '&n=-1'].join('/'),
-        ['https:', '', ['allorigins', 'win'].join('.'), 'raw?url=' + encFull].join('/'),
-        ['https:', '', ['corsproxy', 'io'].join('.'), '?' + encFull].join('/')
+        ['https:', '', ['api', 'allorigins', 'win'].join('.'), 'raw?url=' + encFull].join('/'),
+        ['https:', '', ['api', 'codetabs', 'com'].join('.'), 'v1', 'proxy?quest=' + encFull].join('/')
       ];
     }
-
     function applyPlaceholderDimensions(boxEl, imgEl) {
       if (!boxEl || !imgEl) return;
       const w = parseInt(imgEl.getAttribute('width') || '0', 10);
@@ -13842,13 +13841,12 @@
           }
         };
         img.addEventListener('load', revealLoadedImage, { once: true });
-
         if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
-              handleBlockedRegionalMedia(img, 'Таймаут основного сервера (> 1.5 сек.)');
+              handleBlockedRegionalMedia(img, 'Таймаут основного сервера (> 3 сек.)');
             }
-          }, 1500);
+          }, 3000);
         }
       });
       if (typeof renderAdminImageSourceBadges === 'function') {
@@ -14245,12 +14243,13 @@
             }
             let mHost = 'прокси';
             try { mHost = new URL(mirrorUrl).hostname; } catch (e) {}
-            const stepStart = performance.now();
+                        const stepStart = performance.now();
             const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), 4500);
+            const tid = setTimeout(() => ctrl.abort(), 8000);
             try {
               const res = await fetch(mirrorUrl, { signal: ctrl.signal });
               clearTimeout(tid);
+
               const stepMs = Math.max(1, Math.round(performance.now() - stepStart));
               if (!res.ok) {
                 attemptSteps.push({ channel: mHost, ok: false, status: `HTTP ${res.status}`, ms: stepMs });
