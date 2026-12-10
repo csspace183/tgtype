@@ -13910,7 +13910,7 @@
                 if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
           const isImgbbHost = /^https?:\/\/[^/]*ibb\.co\//i.test(src);
           const isImgbbSlowInSession = isImgbbHost && sessionStorage.getItem('tgtype_imgbb_blocked_sess') === '1';
-          const initialWaitMs = isImgbbSlowInSession ? 0 : 2000;
+         const initialWaitMs = isImgbbSlowInSession ? 50 : 2000;
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
               handleBlockedRegionalMedia(
@@ -14495,8 +14495,16 @@
                   }
                   return;
                 }
+                let isMirrorFromCache = false;
+                if (typeof performance !== 'undefined' && performance.getEntriesByName) {
+                  const pList = performance.getEntriesByName(mirrorUrl);
+                  const lastEntry = pList && pList.length ? pList[pList.length - 1] : null;
+                  if (lastEntry && lastEntry.transferSize === 0 && lastEntry.duration > 0) {
+                    isMirrorFromCache = true;
+                  }
+                }
                 stepObj.ok = true;
-                stepObj.status = 'Загружено';
+                stepObj.status = isMirrorFromCache ? 'Из кэша браузера' : 'Загружено';
                 stepObj.ms = stepMs;
                 primaryStep.status = `Остановлен (загружено через ${channelLabel})`;
                 primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : primaryStep.ms;
