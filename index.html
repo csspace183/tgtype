@@ -13807,12 +13807,20 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
-                if (/^https?:\/\/[^/]*ibb\.co\//i.test(src) && !img.getAttribute('referrerpolicy')) {
-          img.setAttribute('referrerpolicy', 'origin');
-          img.src = src;
-        }
-
+                        let waitTickTimer = null;
+        const cleanupLoadTimers = () => {
+          if (waitTickTimer) {
+            clearInterval(waitTickTimer);
+            waitTickTimer = null;
+          }
+          if (img._tgSlowTimer) {
+            clearTimeout(img._tgSlowTimer);
+            img._tgSlowTimer = null;
+          }
+        };
         const revealLoadedImage = () => {
+          cleanupLoadTimers();
+          const totalMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
           const totalMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
           const origUrlNow = img.dataset.tgOrigSrc || src;
           const attrW = parseInt(img.getAttribute('width') || '0', 10);
@@ -13917,9 +13925,30 @@
             renderAdminImageSourceBadges(rootEl);
           }
         };
-        img.addEventListener('load', revealLoadedImage, { once: true });
+                img.addEventListener('load', revealLoadedImage, { once: true });
+        if (img.complete && img.naturalWidth > 0) {
+          revealLoadedImage();
+          return;
+        }
+
+        waitTickTimer = setInterval(() => {
+          if (!img.isConnected || (img.complete && img.naturalWidth > 0)) {
+            if (img.complete && img.naturalWidth > 0) revealLoadedImage();
+            else cleanupLoadTimers();
+            return;
+          }
+          const secPassed = Math.floor((performance.now() - (img._tgLoadStartAt || performance.now())) / 1000);
+          const tEl = box.querySelector('.tg-img-load-title');
+          if (tEl && secPassed >= 2) {
+            tEl.textContent = secPassed >= 6
+              ? `Сервер ImgBB долго отвечает (${secPassed} сек.)...`
+              : `Загрузка изображения... (${secPassed} сек.)`;
+          }
+        }, 1000);
 
         img.addEventListener('error', () => {
+          cleanupLoadTimers();
+
           const retryIdx = Number(img.dataset.tgImgRetry || 0);
           const pName = detectImageStorageInfo(img.dataset.tgOrigSrc || src, false).baseName;
           const failMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
