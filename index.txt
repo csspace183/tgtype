@@ -13950,8 +13950,10 @@
           }
           return '';
         };
-        const revealLoadedImage = async () => {
+               const revealLoadedImage = async () => {
+          if (!isViewMode && !isSmsRoute) return;
           const origUrlNow = img.dataset.tgOrigSrc || src;
+
           let stubReason = detectImgbbStubReason(img, origUrlNow);
           if (stubReason === 'CHECK_CORS_STUB') {
             const isBlueStub = await verifyImgbbBlueStubViaCors(origUrlNow);
@@ -14496,10 +14498,10 @@
             const cleanSteps = allSteps.filter(s => s === primaryStep || s.ok || !String(s.status || '').startsWith('Остановлен'));
             mediaEl.dataset.tgAttemptSteps = JSON.stringify(cleanSteps);
           };
-
           const finishWithFailure = () => {
-            if (settled) return;
+            if (settled || (!isViewMode && !isSmsRoute)) return;
             settled = true;
+
             mediaEl._tgStopRace = null;
             spawnTimers.forEach(t => clearTimeout(t));
             const primaryHadError = mediaEl.dataset.tgPrimaryError === '1';
@@ -28935,12 +28937,23 @@
           if (innerImg) w.replaceWith(innerImg);
           else w.remove();
         });
-                storyEl.querySelectorAll('.tg-img-load-box').forEach(b => b.remove());
+                        storyEl.querySelectorAll('.tg-img-load-box').forEach(b => b.remove());
         storyEl.querySelectorAll('img').forEach(im => {
-          if (im.dataset.tgOrigSrc && (!im.getAttribute('src') || im.dataset.tgFallbackFailed === '1')) {
+          if (im._tgSlowTimer) {
+            clearTimeout(im._tgSlowTimer);
+            im._tgSlowTimer = null;
+          }
+          if (typeof im._tgStopRace === 'function') {
+            im._tgStopRace('edit-mode');
+          }
+          im._tgLoadBox = null;
+          delete im.dataset.tgFallbackActive;
+          delete im.dataset.tgFallbackFailed;
+          if (im.dataset.tgOrigSrc && (!im.getAttribute('src') || im.getAttribute('src') === '' || im.dataset.tgFallbackFailed === '1')) {
             im.setAttribute('src', im.dataset.tgOrigSrc);
           }
         });
+
         storyEl.querySelectorAll('img, .tg-img-block').forEach(el => {
           if (el.style.opacity === '0' || el.style.width === '1px') {
             el.style.width = '';
