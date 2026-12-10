@@ -13925,18 +13925,17 @@
           const stepStart = performance.now();
           const probeImg = new Image();
           let probeDone = false;
-
           const finishProbeFail = (statusText) => {
             if (probeDone || loadSettled) return;
             probeDone = true;
-            loadSettled = true;
             try { probeImg.src = ''; } catch (e) {}
-            try { img.src = ''; } catch (e) {}
             const ms = Math.max(1, Math.round(performance.now() - stepStart));
             img._tgDirectRetrySteps.push({ channel: 'wsrv.nl', ok: false, status: statusText, ms });
-            showNativeImageFailedUI('Все каналы недоступны');
+            if (img._tgDirectFailed) {
+              loadSettled = true;
+              showNativeImageFailedUI('Все каналы недоступны');
+            }
           };
-
           const probeTimeout = setTimeout(() => {
             finishProbeFail('Таймаут (> 4 сек.)');
           }, 4000);
@@ -14039,16 +14038,18 @@
             }
           }, 2500);
         }
-
         img.addEventListener('load', revealLoadedImage);
         img.addEventListener('error', () => {
           if (loadSettled) return;
+          img._tgDirectFailed = true;
           const totalMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
           if (!wsrvStarted) {
             runWsrvFastProbe('Ошибка прямого соединения', totalMs);
+          } else if (Array.isArray(img._tgDirectRetrySteps) && img._tgDirectRetrySteps.some(s => s.channel === 'wsrv.nl' && !s.ok)) {
+            loadSettled = true;
+            showNativeImageFailedUI('Все каналы недоступны');
           }
         });
-
         if (img.complete && img.naturalWidth > 0) {
           revealLoadedImage();
           return;
