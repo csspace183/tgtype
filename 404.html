@@ -13804,7 +13804,7 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
-                        const revealLoadedImage = () => {
+                                const revealLoadedImage = () => {
           const totalMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
           if (!img.dataset.tgLoadMs && totalMs > 0) {
             img.dataset.tgLoadMs = String(totalMs);
@@ -13823,9 +13823,48 @@
             delete img.dataset.tgFallbackFailed;
             delete img.dataset.tgFallbackReason;
             delete img.dataset.tgFallbackMirror;
-            img.dataset.tgAttemptSteps = JSON.stringify([
-              { channel: `${pName} (прямой)`, ok: true, status: 'Загружено', ms: totalMs }
-            ]);
+
+            const steps = Array.isArray(img._tgDirectRetrySteps) ? [...img._tgDirectRetrySteps] : [];
+            const retryAttemptNum = Number(img.dataset.tgImgRetry || 0);
+            const finalChannelLabel = retryAttemptNum > 0
+              ? `${pName} (повтор #${retryAttemptNum})`
+              : `${pName} (прямой)`;
+
+            let slowDiagNote = '';
+            try {
+              const entries = performance.getEntriesByName(img.currentSrc || img.src || '');
+              const perf = entries && entries.length ? entries[entries.length - 1] : null;
+              if (perf) {
+                const sz = Number(perf.encodedBodySize || perf.transferSize || 0);
+                if (sz > 0 && !img.dataset.tgBlobBytes) {
+                  img.dataset.tgBlobBytes = String(sz);
+                }
+                if (totalMs > 2500) {
+                  const connectMs = Math.max(0, Math.round((perf.connectEnd || 0) - (perf.startTime || 0)));
+                  const ttfbMs = Math.max(0, Math.round((perf.responseStart || 0) - (perf.requestStart || perf.connectEnd || perf.startTime || 0)));
+                  const downloadMs = Math.max(0, Math.round((perf.responseEnd || 0) - (perf.responseStart || 0)));
+                  const parts = [];
+                  if (connectMs > 1200) parts.push(`соединение/TLS: ${(connectMs / 1000).toFixed(1)} с`);
+                  if (ttfbMs > 1500) parts.push(`ожидание сервера: ${(ttfbMs / 1000).toFixed(1)} с`);
+                  if (downloadMs > 1500) parts.push(`скачивание файла: ${(downloadMs / 1000).toFixed(1)} с`);
+                  if (parts.length > 0) {
+                    slowDiagNote = ` • ${parts.join(', ')}`;
+                  } else if (sz === 0) {
+                    slowDiagNote = ' • троттлинг канала / очередь браузера';
+                  }
+                }
+              } else if (totalMs > 2500) {
+                slowDiagNote = ' • медленный ответ CDN или троттлинг канала';
+              }
+            } catch (e) {}
+
+            steps.push({
+              channel: finalChannelLabel,
+              ok: true,
+              status: totalMs > 2500 ? `Загружено медленно${slowDiagNote}` : 'Загружено',
+              ms: totalMs
+            });
+            img.dataset.tgAttemptSteps = JSON.stringify(steps);
           }
           if (img._tgLoadBox) {
             img._tgLoadBox.remove();
@@ -13842,8 +13881,18 @@
           }
         };
         img.addEventListener('load', revealLoadedImage, { once: true });
+
         img.addEventListener('error', () => {
           const retryIdx = Number(img.dataset.tgImgRetry || 0);
+          const pName = detectImageStorageInfo(img.dataset.tgOrigSrc || src, false).baseName;
+          const failMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
+          img._tgDirectRetrySteps = img._tgDirectRetrySteps || [];
+          img._tgDirectRetrySteps.push({
+            channel: retryIdx === 0 ? `${pName} (прямой)` : `${pName} (повтор #${retryIdx})`,
+            ok: false,
+            status: 'Сбой соединения с сервером',
+            ms: failMs
+          });
           if (retryIdx < 3) {
             img.dataset.tgImgRetry = String(retryIdx + 1);
             const cleanBase = img.dataset.tgOrigSrc || src;
