@@ -13806,18 +13806,62 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
+                const detectImgbbStubReason = (targetImg, origUrlCheck) => {
+          if (!/^https?:\/\/[^/]*ibb\.co\//i.test(origUrlCheck)) return '';
+          const nw = targetImg.naturalWidth || 0;
+          const nh = targetImg.naturalHeight || 0;
+          const aW = parseInt(targetImg.getAttribute('width') || '0', 10);
+          const aH = parseInt(targetImg.getAttribute('height') || '0', 10);
+          if (nw === 180 && nh === 180 && !(aW === 180 && aH === 180)) {
+            return 'Файл удалён с ImgBB (180×180)';
+          }
+          if (nw > 0 && nh > 0 && nw === nh && !(aW > 0 && aW === aH && aW === nw)) {
+            try {
+              const c = document.createElement('canvas');
+              c.width = 4;
+              c.height = 4;
+              const ctx = c.getContext('2d');
+              ctx.drawImage(targetImg, 0, 0, 4, 4);
+              const px = ctx.getImageData(0, 0, 1, 1).data;
+              const isImgbbBlue = px[3] > 200 && Math.abs(px[0] - 31) <= 18 && Math.abs(px[1] - 155) <= 18 && Math.abs(px[2] - 222) <= 18;
+              if (isImgbbBlue) return 'Проблема у хостинга ImgBB (service unavailable)';
+            } catch (e) {}
+          }
+          return '';
+        };
+               const detectImgbbStubReason = (targetImg, origUrlCheck) => {
+          if (!/^https?:\/\/[^/]*ibb\.co\//i.test(origUrlCheck)) return '';
+          const nw = targetImg.naturalWidth || 0;
+          const nh = targetImg.naturalHeight || 0;
+          const aW = parseInt(targetImg.getAttribute('width') || '0', 10);
+          const aH = parseInt(targetImg.getAttribute('height') || '0', 10);
+          if (nw === 180 && nh === 180 && !(aW === 180 && aH === 180)) {
+            return 'Файл удалён с ImgBB (180×180)';
+          }
+          if (nw > 0 && nh > 0 && nw === nh && !(aW > 0 && aW === aH && aW === nw)) {
+            try {
+              const c = document.createElement('canvas');
+              c.width = 4;
+              c.height = 4;
+              const ctx = c.getContext('2d');
+              ctx.drawImage(targetImg, 0, 0, 4, 4);
+              const px = ctx.getImageData(0, 0, 1, 1).data;
+              const isImgbbBlue = px[3] > 200 && Math.abs(px[0] - 31) <= 18 && Math.abs(px[1] - 155) <= 18 && Math.abs(px[2] - 222) <= 18;
+              if (isImgbbBlue) return 'Проблема у хостинга ImgBB (service unavailable)';
+            } catch (e) {}
+          }
+          return '';
+        };
 
         const revealLoadedImage = () => {
           const origUrlNow = img.dataset.tgOrigSrc || src;
-          const attrW = parseInt(img.getAttribute('width') || '0', 10);
-          const attrH = parseInt(img.getAttribute('height') || '0', 10);
-          const isImgbb180 = /^https?:\/\/[^/]*ibb\.co\//i.test(origUrlNow) &&
-            img.naturalWidth === 180 && img.naturalHeight === 180 &&
-            !(attrW === 180 && attrH === 180);
-          if (isImgbb180) {
-            handleBlockedRegionalMedia(img, 'Файл удалён с ImgBB (180×180)');
+          const stubReason = detectImgbbStubReason(img, origUrlNow);
+          if (stubReason) {
+            img.dataset.tgImgbbHostDown = '1';
+            handleBlockedRegionalMedia(img, stubReason);
             return;
           }
+
           if (img.dataset.tgFallbackFailed === '1') {
             return;
           }
@@ -14316,19 +14360,24 @@
             mediaEl.dataset.tgFallbackReason = 'Ни один из каналов не ответил';
             delete mediaEl.dataset.tgFallbackActive;
             try { mediaEl.removeAttribute('src'); } catch (e) {}
-                        const failLooksDeleted = allSteps.slice(1).filter(s => !s.ok && (
-              String(s.status).startsWith('Файл удалён') ||
-              (s.status === 'Ошибка загрузки / недоступен' && s.ms > 0 && s.ms < 1500)
-            )).length >= 2;
-            const failTitle = failLooksDeleted ? 'Изображение недоступно' : 'Не удалось загрузить изображение';
-            const failHint = failLooksDeleted
-              ? 'Похоже, файл удалён с хостинга или ссылка повреждена'
-              : 'Проверьте подключение к интернету (или VPN) и попробуйте ещё раз';
-            mediaEl.dataset.tgFallbackReason = failLooksDeleted ? 'Файл не найден на хостинге (зеркала сразу вернули ошибку)' : 'Ни один из каналов не ответил';
+                                    const isImgbbUrl = /^https?:\/\/[^/]*ibb\.co\//i.test(origSrc);
+            const isHostDown = mediaEl.dataset.tgImgbbHostDown === '1' || allSteps.some(s =>
+              String(s.status).includes('service unavailable') ||
+              String(s.status).startsWith('Файл удалён')
+            ) || (isImgbbUrl && allSteps.slice(1).filter(s => !s.ok && s.status === 'Ошибка загрузки / недоступен' && s.ms > 0 && s.ms < 2500).length >= 2);
+            const failTitle = isHostDown
+              ? 'На сервере хранения ведутся технические работы. Попробуйте позже'
+              : 'Ошибка: ваш регион VPN не поддерживается';
+            const failHint = isHostDown
+              ? ''
+              : 'Включите или смените регион VPN и попробуйте ещё раз';
+            mediaEl.dataset.tgFallbackReason = isHostDown
+              ? 'Проблема у хостинга ImgBB (сервер временно недоступен)'
+              : 'Проблема с регионом VPN / сетью у пользователя';
             box.style.borderColor = 'rgba(217, 83, 79, 0.55)';
             box.innerHTML = `
               <div style="font-size:13.5px; font-weight:600; color:#d9534f;">${failTitle}</div>
-              <div style="font-size:12px; color:var(--muted);">${failHint}</div>
+              ${failHint ? `<div style="font-size:12px; color:var(--muted);">${failHint}</div>` : ''}
               <button type="button" class="mini-btn tg-img-retry-btn" style="margin-top:6px;">Попробовать ещё раз</button>
             `;
             box.querySelector('.tg-img-retry-btn')?.addEventListener('click', ev => {
