@@ -13801,15 +13801,19 @@
         let src = (img.getAttribute('src') || '').trim();
         if (!src || src.startsWith('data:image/')) return;
         img.dataset.tgLoadBound = '1';
-
         const cachedMirror = EXTERNAL_MEDIA_HOST_RE.test(src) ? getSavedMirrorForUrl(src) : '';
         if (cachedMirror) {
           let mHostSaved = 'прокси';
           try { mHostSaved = new URL(cachedMirror).hostname; } catch (e) {}
+          const primaryName = detectImageStorageInfo(src, false).baseName;
           img.dataset.tgOrigSrc = src;
           img.dataset.tgFallbackDone = '1';
           img.dataset.tgFallbackMirror = mHostSaved;
           img.dataset.tgFallbackReason = 'Загружено из кэша резервного канала';
+          img.dataset.tgAttemptSteps = JSON.stringify([
+            { channel: `${primaryName} (прямой)`, ok: false, status: 'Пропущен (есть кэш зеркала)', ms: 0 },
+            { channel: mHostSaved, ok: true, status: 'Из кэша браузера', ms: 0 }
+          ]);
           img.setAttribute('src', cachedMirror);
           src = cachedMirror;
         }
@@ -13905,9 +13909,21 @@
             const primaryStorage = detectImageStorageInfo(origUrlNow, false).baseName;
             img._tgStopRace(`${primaryStorage} (прямой)`);
           }
-          if (!img.dataset.tgLoadMs && img._tgLoadStartAt) {
-            img.dataset.tgLoadMs = String(Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)));
+                    if (!img.dataset.tgLoadMs && img._tgLoadStartAt) {
+            const msVal = Math.max(1, Math.round(performance.now() - img._tgLoadStartAt));
+            img.dataset.tgLoadMs = String(msVal);
+            if (img.dataset.tgAttemptSteps) {
+              try {
+                const stArr = JSON.parse(img.dataset.tgAttemptSteps);
+                const lastSt = stArr[stArr.length - 1];
+                if (lastSt && lastSt.ok && !lastSt.ms) {
+                  lastSt.ms = msVal;
+                  img.dataset.tgAttemptSteps = JSON.stringify(stArr);
+                }
+              } catch (e) {}
+            }
           }
+
           if (img._tgSlowTimer) {
             clearTimeout(img._tgSlowTimer);
             img._tgSlowTimer = null;
