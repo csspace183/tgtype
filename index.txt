@@ -13977,11 +13977,19 @@
       try {
         if (mediaEl.dataset.tgAttemptSteps) stepsArr = JSON.parse(mediaEl.dataset.tgAttemptSteps) || [];
       } catch (e) {}
-      if (!stepsArr.length && !isFb) {
+            if (!stepsArr.length && !isFb) {
+        let isFromBrowserCache = loadMs <= 0;
+        if (!isFromBrowserCache && /^https?:\/\//i.test(origSrc) && typeof performance !== 'undefined' && performance.getEntriesByName) {
+          const perfEntries = performance.getEntriesByName(origSrc);
+          const lastPerf = perfEntries && perfEntries.length ? perfEntries[perfEntries.length - 1] : null;
+          if (lastPerf && lastPerf.transferSize === 0 && lastPerf.duration > 0) {
+            isFromBrowserCache = true;
+          }
+        }
         stepsArr = [{
           channel: `${info.baseName} (прямой)`,
           ok: true,
-          status: loadMs > 0 ? 'Загружено' : 'Из кэша браузера',
+          status: isFromBrowserCache ? 'Из кэша браузера' : 'Загружено',
           ms: loadMs > 0 ? loadMs : 0
         }];
       }
