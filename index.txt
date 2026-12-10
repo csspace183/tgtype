@@ -13776,14 +13776,43 @@
         boxEl.style.marginRight = '0';
       }
     }
+    const MIRROR_URL_CACHE_KEY = 'tgtype_mirror_url_cache_v1';
+    function getSavedMirrorForUrl(origUrl) {
+      try {
+        const map = JSON.parse(localStorage.getItem(MIRROR_URL_CACHE_KEY) || '{}') || {};
+        return map[origUrl] || '';
+      } catch (e) { return ''; }
+    }
+    function saveMirrorForUrl(origUrl, mirrorUrl) {
+      if (!origUrl || !mirrorUrl) return;
+      try {
+        const map = JSON.parse(localStorage.getItem(MIRROR_URL_CACHE_KEY) || '{}') || {};
+        map[origUrl] = mirrorUrl;
+        const keys = Object.keys(map);
+        if (keys.length > 300) keys.slice(0, keys.length - 300).forEach(k => delete map[k]);
+        localStorage.setItem(MIRROR_URL_CACHE_KEY, JSON.stringify(map));
+      } catch (e) {}
+    }
 
     function attachImageLoadPlaceholders(rootEl = storyEl) {
       if (!rootEl) return;
       rootEl.querySelectorAll('img').forEach(img => {
         if (img.dataset.tgLoadBound === '1') return;
-        const src = (img.getAttribute('src') || '').trim();
+        let src = (img.getAttribute('src') || '').trim();
         if (!src || src.startsWith('data:image/')) return;
         img.dataset.tgLoadBound = '1';
+
+        const cachedMirror = EXTERNAL_MEDIA_HOST_RE.test(src) ? getSavedMirrorForUrl(src) : '';
+        if (cachedMirror) {
+          let mHostSaved = 'прокси';
+          try { mHostSaved = new URL(cachedMirror).hostname; } catch (e) {}
+          img.dataset.tgOrigSrc = src;
+          img.dataset.tgFallbackDone = '1';
+          img.dataset.tgFallbackMirror = mHostSaved;
+          img.dataset.tgFallbackReason = 'Загружено из кэша резервного канала';
+          img.setAttribute('src', cachedMirror);
+          src = cachedMirror;
+        }
 
         if (img.complete && img.naturalWidth > 0) return;
 
@@ -14511,9 +14540,10 @@
                 const loadedW = probeImg.naturalWidth || 0;
                 const loadedH = probeImg.naturalHeight || 0;
                 const isHeavy4k = loadedW >= 1800 || loadedH >= 1800;
-                if (/^https?:\/\/[^/]*ibb\.co\//i.test(origSrc) && !isHeavy4k) {
+                                if (/^https?:\/\/[^/]*ibb\.co\//i.test(origSrc) && !isHeavy4k) {
                   sessionStorage.setItem('tgtype_imgbb_blocked_sess', '1');
                 }
+                saveMirrorForUrl(origSrc, mirrorUrl);
                 stopAllOtherChannels(channelLabel);
                 mediaEl.dataset.tgAttemptSteps = JSON.stringify(allSteps);
                 mediaEl.dataset.tgFallbackDone = '1';
