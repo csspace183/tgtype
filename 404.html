@@ -2339,10 +2339,11 @@
     .sms-msg-media {
       margin-bottom: 5px;
     }
-          .sms-msg-bubble.is-media-only {
+                    .sms-msg-bubble.is-media-only {
       padding: 2px;
-      overflow: hidden;
+      overflow: visible;
     }
+
     .sms-msg-bubble.is-media-only .sms-msg-media {
       margin: 0;
     }
@@ -14255,9 +14256,8 @@
         }, 2000);
       } catch (logErr) {}
     }
-
     function renderAdminMediaSourceBadges(rootEl = storyEl) {
-      if (!rootEl || !isViewMode) return;
+      if (!rootEl || (!isViewMode && !isSmsRoute)) return;
       rootEl.querySelectorAll('.tg-cloud-media').forEach(card => {
         const mediaEl = card.querySelector('audio, video');
         if (!mediaEl) return;
@@ -14266,12 +14266,12 @@
         const isFb = mediaEl.dataset.tgFallbackDone === '1' || (mediaEl.src || '').startsWith('blob:');
         const info = detectImageStorageInfo(origSrc, isFb);
         attachAdminDiagBadgeToBox(card, mediaEl, origSrc, info.label, info.tone === 'fallback');
-        });
-        }
+      });
+    }
     function renderAdminImageSourceBadges(rootEl = storyEl) {
-      if (!rootEl || !isViewMode) return;
+      if (!rootEl || (!isViewMode && !isSmsRoute)) return;
       rootEl.querySelectorAll('img').forEach(img => {
-        if (img.closest('.tg-code-block, .tg-img-load-box')) return;
+        if (img.closest('.tg-code-block, .tg-img-load-box, .sms-reply-quote, .sms-banner-thumb')) return;
         const origSrc = img.dataset.tgOrigSrc || img.getAttribute('src') || '';
         if (!img.dataset.tgOrigSrc && origSrc) img.dataset.tgOrigSrc = origSrc;
         const isFb = img.dataset.tgFallbackDone === '1' || (img.src || '').startsWith('blob:');
@@ -14314,11 +14314,19 @@
                 showToast('Ссылка на оригинал скопирована');
               });
               popBox.classList.add('open');
+              const rect = badgeBtn.getBoundingClientRect();
+              const pw = popBox.offsetWidth || 280;
+              const ph = popBox.offsetHeight || 220;
+              const leftPos = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.right - pw));
+              const topPos = (rect.bottom + 6 + ph <= window.innerHeight - 12)
+                ? (rect.bottom + 6)
+                : Math.max(12, rect.top - ph - 6);
+              popBox.style.left = leftPos + 'px';
+              popBox.style.top = topPos + 'px';
             }
           });
           popBox.addEventListener('click', e => e.stopPropagation());
         }
-
         const badge = uiBox.querySelector('.tg-admin-img-src-badge');
         if (badge) {
           badge.textContent = info.label;
@@ -14595,9 +14603,7 @@
                 mediaEl.dataset.tgFallbackMirror = channelLabel;
                 delete mediaEl.dataset.tgFallbackActive;
                 mediaEl.src = mirrorUrl;
-
-                if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
-
+                if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(isSmsRoute ? document.body : storyEl);
                 if (mediaEl._tgLoadBox) {
                   mediaEl._tgLoadBox.remove();
                   mediaEl._tgLoadBox = null;
@@ -20715,9 +20721,11 @@
                 lightboxOverlay.classList.add('open');
               });
             });
-                        messagesBoxEl.appendChild(div);
+                                  messagesBoxEl.appendChild(div);
           });
                     initCustomAudioPlayers(messagesBoxEl);
+                    if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(messagesBoxEl);
+                    if (typeof renderAdminMediaSourceBadges === 'function') renderAdminMediaSourceBadges(messagesBoxEl);
           messagesBoxEl.querySelectorAll('.sms-tg-audio').forEach(wrap => {
             const audio = wrap.querySelector('audio');
             const btn = wrap.querySelector('.sms-tg-audio-btn');
