@@ -13823,9 +13823,70 @@
         localStorage.setItem(MIRROR_URL_CACHE_KEY, JSON.stringify(map));
       } catch (e) {}
     }
-    window.__tgImgDiagCache = window.__tgImgDiagCache || new Map();
+        window.__tgImgDiagCache = window.__tgImgDiagCache || new Map();
+
+    window.verifyImgbbBlueStubCors = (origUrlCheck) => new Promise(resolve => {
+      const noProto = String(origUrlCheck || '').trim().replace(/^https?:\/\//i, '');
+      if (!noProto) { resolve(false); return; }
+      const corsProbe = new Image();
+      corsProbe.crossOrigin = 'anonymous';
+      const tid = setTimeout(() => { corsProbe.src = ''; resolve(false); }, 3500);
+      corsProbe.onload = () => {
+        clearTimeout(tid);
+        try {
+          const c = document.createElement('canvas');
+          c.width = 4;
+          c.height = 4;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(corsProbe, 0, 0, 4, 4);
+          const px = ctx.getImageData(0, 0, 1, 1).data;
+          const isBlue = px[3] > 200 && Math.abs(px[0] - 31) <= 22 && Math.abs(px[1] - 155) <= 22 && Math.abs(px[2] - 222) <= 22;
+          resolve(isBlue);
+        } catch (e) {
+          resolve(false);
+        }
+      };
+      corsProbe.onerror = () => { clearTimeout(tid); resolve(false); };
+      corsProbe.src = ['https:', '', ['wsrv', 'nl'].join('.'), '?url=' + encodeURI(noProto) + '&w=16&h=16'].join('/');
+    });
+
+    window.detectImgbbStubSync = (targetImg, origUrlCheck) => {
+      if (!/^https?:\/\/[^/]*ibb\.co\//i.test(origUrlCheck)) return '';
+      const nw = targetImg.naturalWidth || 0;
+      const nh = targetImg.naturalHeight || 0;
+      const aW = parseInt(targetImg.getAttribute('width') || '0', 10);
+      const aH = parseInt(targetImg.getAttribute('height') || '0', 10);
+      if (nw === 180 && nh === 180 && !(aW === 180 && aH === 180)) {
+        return 'Файл удалён с ImgBB (180×180)';
+      }
+      if (nw > 0 && nh > 0 && nw === nh && !(aW > 0 && aW === aH && aW === nw)) {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 4;
+          c.height = 4;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(targetImg, 0, 0, 4, 4);
+          const px = ctx.getImageData(0, 0, 1, 1).data;
+          const isImgbbBlue = px[3] > 200 && Math.abs(px[0] - 31) <= 22 && Math.abs(px[1] - 155) <= 22 && Math.abs(px[2] - 222) <= 22;
+          if (isImgbbBlue) return 'Проблема у хостинга ImgBB (service unavailable)';
+        } catch (e) {
+          return 'CHECK_CORS_STUB';
+        }
+      }
+      return '';
+    };
+
+    window.checkImgbbStubFull = async (targetImg, origUrlCheck) => {
+      const syncRes = window.detectImgbbStubSync(targetImg, origUrlCheck);
+      if (syncRes === 'CHECK_CORS_STUB') {
+        const isBlue = await window.verifyImgbbBlueStubCors(origUrlCheck);
+        return isBlue ? 'Проблема у хостинга ImgBB (service unavailable)' : '';
+      }
+      return syncRes;
+    };
 
     function attachImageLoadPlaceholders(rootEl = storyEl) {
+
       if (!rootEl) return;
       rootEl.querySelectorAll('img').forEach(img => {
         if (img.dataset.tgLoadBound === '1') return;
@@ -29089,49 +29150,73 @@
           el.style.pointerEvents = '';
           el.style.display = '';
         });
-        wrapStandaloneImagesInEditor();
+                wrapStandaloneImagesInEditor();
         storyEl.querySelectorAll('img').forEach(im => {
-          if (!im.complete || im.naturalWidth === 0) {
+          const imOrigUrl = im.dataset.tgOrigSrc || im.getAttribute('src') || '';
+          const showEditStubOverlay = (titleTxt, dimTxt, isErr = false) => {
+            const wrapBlock = im.closest('.tg-img-block');
+            if (!wrapBlock) return;
+            wrapBlock.querySelectorAll('.tg-img-edit-placeholder').forEach(el => el.remove());
             const wAttr = parseInt(im.getAttribute('width') || '0', 10);
             const hAttr = parseInt(im.getAttribute('height') || '0', 10);
-            const wrapBlock = im.closest('.tg-img-block');
-            if (wrapBlock) {
-              if (wAttr > 0 && hAttr > 0) {
-                wrapBlock.style.width = Math.min(wAttr, storyEl.clientWidth || 730) + 'px';
-                wrapBlock.style.aspectRatio = `${wAttr} / ${hAttr}`;
-              } else {
-                wrapBlock.style.width = '100%';
-                wrapBlock.style.minHeight = '150px';
-              }
-              wrapBlock.style.borderRadius = '8px';
-              wrapBlock.style.background = 'var(--surface)';
-              wrapBlock.style.border = '1px dashed var(--border)';
+            if (wAttr > 0 && hAttr > 0 && !isErr) {
+              wrapBlock.style.width = Math.min(wAttr, storyEl.clientWidth || 730) + 'px';
+              wrapBlock.style.aspectRatio = `${wAttr} / ${hAttr}`;
+            } else {
+              wrapBlock.style.width = '100%';
+              wrapBlock.style.aspectRatio = '';
+              wrapBlock.style.minHeight = '150px';
+            }
+            wrapBlock.style.borderRadius = '8px';
+            wrapBlock.style.background = 'var(--surface)';
+            wrapBlock.style.border = isErr ? '1px dashed rgba(217, 83, 79, 0.6)' : '1px dashed var(--border)';
+            if (isErr) im.style.opacity = '0.02';
 
-              const editOverlay = document.createElement('div');
-              editOverlay.className = 'tg-img-edit-placeholder';
-              editOverlay.style.cssText = 'position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; pointer-events:none; text-align:center; padding:16px; z-index:4;';
-              const dimLabel = (wAttr > 0 && hAttr > 0) ? `Размер: ${wAttr} × ${hAttr} px` : 'Размер определяется...';
-              editOverlay.innerHTML = `
-                <div class="tg-img-load-title">Загрузка изображения...</div>
-                <div class="tg-img-load-dim">${dimLabel}</div>
-                <div class="tg-img-load-bar"><div class="tg-img-load-fill"></div></div>
-              `;
-              wrapBlock.appendChild(editOverlay);
+            const editOverlay = document.createElement('div');
+            editOverlay.className = 'tg-img-edit-placeholder';
+            editOverlay.style.cssText = 'position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; pointer-events:none; text-align:center; padding:16px; z-index:4;';
+            editOverlay.innerHTML = isErr
+              ? `<div class="tg-img-load-title" style="color:#d9534f;">${escapeHtml(titleTxt)}</div><div class="tg-img-load-dim">${escapeHtml(dimTxt)}</div>`
+              : `<div class="tg-img-load-title">${escapeHtml(titleTxt)}</div><div class="tg-img-load-dim">${escapeHtml(dimTxt)}</div><div class="tg-img-load-bar"><div class="tg-img-load-fill"></div></div>`;
+            wrapBlock.appendChild(editOverlay);
+          };
 
-              const clearEditStub = () => {
+          const inspectLoadedInEditor = async () => {
+            if (isViewMode || !im.isConnected) return;
+            const stubMsg = await window.checkImgbbStubFull(im, imOrigUrl);
+            if (stubMsg && !isViewMode && im.isConnected) {
+              im.dataset.tgImgbbHostDown = '1';
+              showEditStubOverlay(stubMsg, 'Сервер ImgBB временно недоступен — не удаляйте блок, фото восстановится само', true);
+            }
+          };
+
+          if (im.complete && im.naturalWidth > 0) {
+            inspectLoadedInEditor();
+          } else {
+            const wAttr = parseInt(im.getAttribute('width') || '0', 10);
+            const hAttr = parseInt(im.getAttribute('height') || '0', 10);
+            const dimLabel = (wAttr > 0 && hAttr > 0) ? `Размер: ${wAttr} × ${hAttr} px` : 'Размер определяется...';
+            showEditStubOverlay('Загрузка изображения...', dimLabel, false);
+
+            const onEditImgDone = async () => {
+              const wrapBlock = im.closest('.tg-img-block');
+              if (wrapBlock) {
                 wrapBlock.style.width = '';
                 wrapBlock.style.aspectRatio = '';
                 wrapBlock.style.minHeight = '';
                 wrapBlock.style.borderRadius = '';
                 wrapBlock.style.background = '';
                 wrapBlock.style.border = '';
-                editOverlay.remove();
-              };
-              im.addEventListener('load', clearEditStub, { once: true });
-              im.addEventListener('error', clearEditStub, { once: true });
-            }
+                wrapBlock.querySelectorAll('.tg-img-edit-placeholder').forEach(el => el.remove());
+              }
+              im.style.opacity = '';
+              await inspectLoadedInEditor();
+            };
+            im.addEventListener('load', onEditImgDone, { once: true });
+            im.addEventListener('error', onEditImgDone, { once: true });
           }
         });
+
         ensureLeadingParagraphBeforeMedia();
       } else {
                 unwrapImageBlocksToPlainImg();
