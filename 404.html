@@ -14293,50 +14293,30 @@
             mediaEl.dataset.tgFallbackReason = 'Ни один из каналов не ответил';
             delete mediaEl.dataset.tgFallbackActive;
             try { mediaEl.removeAttribute('src'); } catch (e) {}
-
-            const barEl = box.querySelector('.tg-img-load-bar');
-            if (barEl) barEl.style.display = 'none';
-            const dimElBox = box.querySelector('.tg-img-load-dim');
-            if (dimElBox) {
-              dimElBox.style.display = '';
-              dimElBox.textContent = 'Включите или смените регион VPN и попробуйте ещё раз';
-            }
             box.style.borderColor = 'rgba(217, 83, 79, 0.55)';
-            const liveTitleEl = box.querySelector('.tg-img-load-title');
-            if (liveTitleEl) {
-              liveTitleEl.style.setProperty('color', '#d9534f', 'important');
-              liveTitleEl.textContent = 'Ошибка: ваш регион не поддерживается';
-            }
-
-            if (!box.querySelector('.tg-img-retry-btn')) {
-              const retryBtn = document.createElement('button');
-              retryBtn.type = 'button';
-              retryBtn.className = 'mini-btn tg-img-retry-btn';
-              retryBtn.style.marginTop = '6px';
-              retryBtn.textContent = 'Попробовать ещё раз';
-              retryBtn.addEventListener('click', ev => {
-                ev.preventDefault();
-                ev.stopPropagation();
-                delete mediaEl.dataset.tgFallbackFailed;
-                delete mediaEl.dataset.tgFallbackActive;
-                delete mediaEl.dataset.tgFallbackDone;
-                delete mediaEl.dataset.tgFallbackReason;
-                if (barEl) barEl.style.display = '';
-                if (dimElBox) dimElBox.style.display = '';
-                box.style.borderColor = '';
-                if (titleElBox) {
-                  titleElBox.style.color = '';
-                  titleElBox.textContent = 'Загрузка изображения...';
-                }
-                retryBtn.remove();
-                box.querySelector('.tg-admin-img-ui')?.remove();
-                mediaEl._tgLoadStartAt = performance.now();
-                mediaEl.src = origSrc;
-                handleBlockedRegionalMedia(mediaEl, 'Повторная попытка загрузки');
-              });
-              box.appendChild(retryBtn);
-            }
-
+            box.innerHTML = `
+              <div style="font-size:13.5px; font-weight:600; color:#d9534f;">Ошибка: ваш регион не поддерживается</div>
+              <div style="font-size:12px; color:var(--muted);">Включите или смените регион VPN и попробуйте ещё раз</div>
+              <button type="button" class="mini-btn tg-img-retry-btn" style="margin-top:6px;">Попробовать ещё раз</button>
+            `;
+            box.querySelector('.tg-img-retry-btn')?.addEventListener('click', ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              delete mediaEl.dataset.tgFallbackFailed;
+              delete mediaEl.dataset.tgFallbackActive;
+              delete mediaEl.dataset.tgFallbackDone;
+              delete mediaEl.dataset.tgFallbackReason;
+              box.style.borderColor = '';
+              box.innerHTML = `
+                <div class="tg-img-load-title">Загрузка изображения...</div>
+                <div class="tg-img-load-dim"></div>
+                <div class="tg-img-load-bar"><div class="tg-img-load-fill"></div></div>
+              `;
+              applyPlaceholderDimensions(box, mediaEl);
+              mediaEl._tgLoadStartAt = performance.now();
+              mediaEl.src = origSrc;
+              handleBlockedRegionalMedia(mediaEl, 'Повторная попытка загрузки');
+            });
             attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
           };
