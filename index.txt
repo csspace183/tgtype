@@ -14352,7 +14352,10 @@
             attachAdminDiagBadgeToBox(box, mediaEl, origSrc, `${primaryStorageName} (ошибка)`, true);
             reportMediaLoadErrorBatch('image', primaryStorageName, origSrc, allSteps);
           };
-            // Не перезаписываем src случайным ?_cb=, чтобы сохранить кэш браузера
+          const sep = origSrc.includes('?') ? '&' : '?';
+          const cleanCacheUrl = `${origSrc}${sep}_cb=${Date.now()}`;
+          const candidateUrls = [cleanCacheUrl, ...mirrors];
+
           const handleDeadlineOrAutoRetry = () => {
             if (settled) return;
             if (mediaEl.dataset.tgAutoRetried !== '1') {
@@ -14371,7 +14374,6 @@
                 }
               });
               delete mediaEl.dataset.tgFallbackActive;
-              const sep = origSrc.includes('?') ? '&' : '?';
               mediaEl._tgLoadStartAt = performance.now();
               mediaEl.src = `${origSrc}${sep}_r=${Date.now()}`;
               handleBlockedRegionalMedia(mediaEl, 'Ожидание ответа после прогрева кэша');
@@ -14379,11 +14381,13 @@
             }
             finishWithFailure();
           };
-          const hardDeadlineTid = setTimeout(handleDeadlineOrAutoRetry, 10000);
 
-          mirrors.forEach((mirrorUrl, idx) => {
+          const hardDeadlineTid = setTimeout(handleDeadlineOrAutoRetry, 12500);
 
-            const delayMs = idx * 2500;
+          candidateUrls.forEach((mirrorUrl, idx) => {
+            const isCleanBypass = idx === 0;
+            const delayMs = idx * 2000;
+
             const tid = setTimeout(() => {
               if (settled) return;
               if (mediaEl.complete && mediaEl.naturalWidth > 0 && !(mediaEl.naturalWidth === 180 && mediaEl.naturalHeight === 180)) {
@@ -14392,10 +14396,10 @@
               }
               let mHost = 'прокси';
               try { mHost = new URL(mirrorUrl).hostname; } catch (e) {}
-              const stepObj = { channel: mHost, ok: false, status: 'Ожидание ответа...', ms: 0 };
+              const channelLabel = isCleanBypass ? `${primaryStorageName} (сброс кэша)` : mHost;
+              const stepObj = { channel: channelLabel, ok: false, status: 'Ожидание ответа...', ms: 0 };
               allSteps.push(stepObj);
               const probeImg = new Image();
-              probeImg.referrerPolicy = 'no-referrer';
               const probeRec = { probeImg, step: stepObj, startAt: performance.now(), done: false };
               activeProbes.push(probeRec);
 
@@ -14409,7 +14413,7 @@
                   stepObj.ok = false;
                   stepObj.status = is180Stub ? 'Файл удалён (180×180)' : 'Пустое изображение';
                   stepObj.ms = stepMs;
-                  if (activeProbes.length === mirrors.length && activeProbes.every(p => p.done)) {
+                  if (activeProbes.length === candidateUrls.length && activeProbes.every(p => p.done)) {
                     finishWithFailure();
                   }
                   return;
@@ -14417,13 +14421,13 @@
                 stepObj.ok = true;
                 stepObj.status = 'Загружено';
                 stepObj.ms = stepMs;
-                primaryStep.status = `Остановлен (загружено через ${mHost})`;
+                primaryStep.status = `Остановлен (загружено через ${channelLabel})`;
                 primaryStep.ms = mediaEl._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)) : primaryStep.ms;
 
-                stopAllOtherChannels(mHost);
+                stopAllOtherChannels(channelLabel);
                 mediaEl.dataset.tgAttemptSteps = JSON.stringify(allSteps);
                 mediaEl.dataset.tgFallbackDone = '1';
-                mediaEl.dataset.tgFallbackMirror = mHost;
+                mediaEl.dataset.tgFallbackMirror = channelLabel;
                 delete mediaEl.dataset.tgFallbackActive;
                 mediaEl.src = mirrorUrl;
                 if (typeof renderAdminImageSourceBadges === 'function') renderAdminImageSourceBadges(storyEl);
@@ -14446,11 +14450,10 @@
                 stepObj.ok = false;
                 stepObj.status = 'Ошибка загрузки / недоступен';
                 stepObj.ms = Math.max(1, Math.round(performance.now() - probeRec.startAt));
-                if (activeProbes.length === mirrors.length && activeProbes.every(p => p.done)) {
+                if (activeProbes.length === candidateUrls.length && activeProbes.every(p => p.done)) {
                   finishWithFailure();
                 }
               };
-
               probeImg.src = mirrorUrl;
             }, delayMs);
             spawnTimers.push(tid);
