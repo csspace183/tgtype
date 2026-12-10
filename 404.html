@@ -6231,11 +6231,23 @@
       }
       return false;
     }
-    window.addEventListener('unhandledrejection', e => {
+        window.addEventListener('unhandledrejection', e => {
       if (triggerQuotaExceededBanner(e?.reason)) {
         e.preventDefault();
       }
     });
+    (function hookConsoleQuotaDetection() {
+      const origErr = console.error;
+      console.error = function (...args) {
+        try {
+          const joined = args.map(a => (a && a.message) ? a.message : String(a || '')).join(' ');
+          if (/quota exceeded|resource-exhausted/i.test(joined)) {
+            triggerQuotaExceededBanner(joined);
+          }
+        } catch (e) {}
+        return origErr.apply(this, args);
+      };
+    })();
     const FS_QUOTA_STORAGE_KEY = 'tgtype_fs_ops_period_v1';
     function getCurrentFirestoreQuotaDayKey() {
       const shifted = new Date(Date.now() - 8 * 3600 * 1000);
