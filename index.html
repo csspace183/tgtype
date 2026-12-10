@@ -13807,6 +13807,11 @@
         hostNode.style.pointerEvents = 'none';
         hostNode.before(box);
         img._tgLoadBox = box;
+                if (/^https?:\/\/[^/]*ibb\.co\//i.test(src) && !img.getAttribute('referrerpolicy')) {
+          img.setAttribute('referrerpolicy', 'origin');
+          img.src = src;
+        }
+
         const revealLoadedImage = () => {
           const totalMs = img._tgLoadStartAt ? Math.max(1, Math.round(performance.now() - img._tgLoadStartAt)) : 0;
           const origUrlNow = img.dataset.tgOrigSrc || src;
@@ -13818,11 +13823,11 @@
 
           if (isImgbbPlaceholder180) {
             const warmRetries = Number(img.dataset.tgCold180Retry || 0);
-            if (warmRetries < 2) {
-              img.dataset.tgCold180Retry = String(warmRetries + 1);
+            if (warmRetries < 1) {
+              img.dataset.tgCold180Retry = '1';
               img._tgDirectRetrySteps = img._tgDirectRetrySteps || [];
               img._tgDirectRetrySteps.push({
-                channel: warmRetries === 0 ? 'ImgBB (холодный кэш)' : `ImgBB (повтор #${warmRetries})`,
+                channel: 'ImgBB (холодный кэш)',
                 ok: false,
                 status: 'Заглушка 180×180 (прогрев CDN)',
                 ms: totalMs
@@ -13833,7 +13838,7 @@
                 if (!img.isConnected) return;
                 img._tgLoadStartAt = performance.now();
                 img.src = `${origUrlNow}${sep}_warm=${Date.now()}`;
-              }, 350);
+              }, 800);
               return;
             }
           }
@@ -13841,7 +13846,6 @@
           if (!img.dataset.tgLoadMs && totalMs > 0) {
             img.dataset.tgLoadMs = String(totalMs);
           }
-
           if (img._tgSlowTimer) {
             clearTimeout(img._tgSlowTimer);
             img._tgSlowTimer = null;
