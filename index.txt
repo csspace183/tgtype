@@ -6791,7 +6791,7 @@
       const clean = extractSingleEmoji(emStr);
       return CUSTOM_COLORED_EMOJIS[clean]?.label || clean;
     }
-    function renderNickEmojiHtml(emStr) {
+        function renderNickEmojiHtml(emStr) {
       const clean = extractSingleEmoji(emStr);
       if (!clean) return '';
       const cfg = CUSTOM_COLORED_EMOJIS[clean];
@@ -6800,7 +6800,15 @@
       }
       return escapeHtml(clean);
     }
-
+    function detectColoredEmojiTokenFromEl(rootEl) {
+      if (!rootEl) return '';
+      const badge = rootEl.querySelector('.tg-custom-emoji');
+      if (!badge) return '';
+      for (const [token, cfg] of Object.entries(CUSTOM_COLORED_EMOJIS)) {
+        if (cfg.cls && badge.classList.contains(cfg.cls)) return token;
+      }
+      return '';
+    }
         const pendingNickEmojiSaves = new Map();
     async function flushNickEmojiSync(lowLogin) {
       const task = pendingNickEmojiSaves.get(lowLogin);
@@ -7682,14 +7690,17 @@
         }
 
         if (hadReadError && !rawEm) return;
-               const isAdm = low === ADMIN_LOGIN;
+                      const isAdm = low === ADMIN_LOGIN;
         const isPrem = !isAdm && premUntilVal > Date.now();
         const isDocHidden = Boolean(uDoc?.nickEmojiHidden);
         const finalColor = '';
+        const cachedLoginEm = extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_login_' + low) || '');
+        const resolvedBaseEm = (rawEm && !CUSTOM_COLORED_EMOJIS[cachedLoginEm]?.char?.startsWith(rawEm))
+          ? rawEm
+          : (cachedLoginEm || currentAuthorNickEmoji || rawEm);
         const finalEmoji = isAdm
-          ? (rawEm || currentAuthorNickEmoji || '')
-          : (isPrem ? (rawEm || currentAuthorNickEmoji || (!isDocHidden ? DEFAULT_NICK_EMOJI : '')) : '');
-
+          ? (resolvedBaseEm || '')
+          : (isPrem ? (resolvedBaseEm || (!isDocHidden ? DEFAULT_NICK_EMOJI : '')) : '');
 
         currentAuthorRoleColor = finalColor;
         currentAuthorNickEmoji = finalEmoji;
@@ -29765,13 +29776,16 @@ const titleText = titleEl.innerText.trim();
           }
         }
         const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
-        const cachedOwnerEmoji = extractSingleEmoji(
+        const cachedOwnerEmoji = detectColoredEmojiTokenFromEl(metaInfoEl) || extractSingleEmoji(
+          getUserNickEmoji(activeOwnerLoginLow) ||
           localStorage.getItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow) ||
           localStorage.getItem('tgtype_nick_emoji_' + (payload.ownerUid || currentArticleOwner || currentUser.uid)) ||
           ''
         );
         payload.ownerEmoji = cachedOwnerEmoji;
-
+        if (cachedOwnerEmoji && activeOwnerLoginLow) {
+          localStorage.setItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow, cachedOwnerEmoji);
+        }
                const isBrandNewPost = !currentSlug;
         const approxBytes = new TextEncoder().encode(String(payload.title || '') + String(payload.story || '')).length + 256;
         const imgMatchesCount = (String(payload.story || '').match(/<img\b/gi) || []).length;
