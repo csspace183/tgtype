@@ -11950,16 +11950,18 @@
         return;
       }
       const clickedArchiveDl = e.target.closest('a.tg-archive-dl');
-      if (clickedArchiveDl && storyEl.contains(clickedArchiveDl) && isViewMode) {
-        const href = clickedArchiveDl.getAttribute('href') || '';
+      if (clickedArchiveDl && storyEl.contains(clickedArchiveDl)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!isViewMode) return;
+        const rawHref = clickedArchiveDl.getAttribute('href') || '';
+        const cleanHref = rawHref.replace(/\/raw\/upload\/fl_attachment:[^/]+\//i, '/raw/upload/');
         const desiredName = (clickedArchiveDl.getAttribute('download') || clickedArchiveDl.closest('.tg-archive-card')?.querySelector('.tg-archive-name')?.textContent || 'archive.zip').trim();
-        if (href && desiredName) {
-          e.preventDefault();
-          e.stopPropagation();
+        if (cleanHref && desiredName) {
           const prevLabel = clickedArchiveDl.textContent;
           clickedArchiveDl.textContent = 'Скачивание...';
           clickedArchiveDl.style.pointerEvents = 'none';
-          fetch(href)
+          fetch(cleanHref)
             .then(r => {
               if (!r.ok) throw new Error(`HTTP ${r.status}`);
               return r.blob();
@@ -11975,7 +11977,7 @@
               setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
             })
             .catch(() => {
-              window.open(href, '_blank', 'noopener,noreferrer');
+              window.open(cleanHref, '_blank', 'noopener,noreferrer');
             })
             .finally(() => {
               clickedArchiveDl.textContent = prevLabel;
@@ -15489,12 +15491,8 @@ if (text) {
         throw new Error(errMsg);
       }
       const json = await res.json();
-      let secureUrl = String(json?.secure_url || '').trim();
+      const secureUrl = String(json?.secure_url || '').trim();
       if (!/^https:\/\//i.test(secureUrl)) throw new Error('Не получена ссылка');
-      const safeAttachName = cleanName.replace(/[\\/:*?"<>|]/g, '_');
-      if (secureUrl.includes('/raw/upload/')) {
-        secureUrl = secureUrl.replace('/raw/upload/', `/raw/upload/fl_attachment:${encodeURIComponent(safeAttachName)}/`);
-      }
       const uploadedBytes = Number(json?.bytes || file.size || 0);
       if (archiveHash) {
         saveCachedMediaByHash(archiveHash, { url: secureUrl, bytes: uploadedBytes, title: cleanName, kind: 'archive' });
