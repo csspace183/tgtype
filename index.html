@@ -10132,9 +10132,10 @@
       if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
         storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
       }
-                  const inCode = e.target.closest('.tg-code-block');
+                        const inCode = e.target.closest('.tg-code-block');
       const codeInnerField = inCode && e.target.closest('code, .tg-code-lang, .tg-code-tag');
       if (codeInnerField) {
+        const lockedScrollY = window.scrollY;
         const clampSelectionToField = () => {
           const sel = window.getSelection();
           if (!sel || !sel.rangeCount || sel.isCollapsed) return;
@@ -10154,18 +10155,33 @@
             }
             sel.removeAllRanges();
             sel.addRange(clamped);
+            if (Math.abs(window.scrollY - lockedScrollY) > 1) {
+              window.scrollTo(window.scrollX, lockedScrollY);
+            }
           }
         };
-        const onCodeMouseMove = () => clampSelectionToField();
+        const onCodeMouseMove = ev => {
+          const rect = codeInnerField.getBoundingClientRect();
+          if (ev.clientY < rect.top - 4 || ev.clientY > rect.bottom + 4) {
+            ev.preventDefault();
+          }
+          clampSelectionToField();
+        };
         const onCodeMouseUp = () => {
           window.removeEventListener('mousemove', onCodeMouseMove, true);
           window.removeEventListener('mouseup', onCodeMouseUp, true);
           clampSelectionToField();
+          requestAnimationFrame(() => {
+            if (Math.abs(window.scrollY - lockedScrollY) > 1) {
+              window.scrollTo(window.scrollX, lockedScrollY);
+            }
+          });
         };
         window.addEventListener('mousemove', onCodeMouseMove, true);
         window.addEventListener('mouseup', onCodeMouseUp, true);
         return;
       }
+
 
       isDraggingStorySelection = true;
 
