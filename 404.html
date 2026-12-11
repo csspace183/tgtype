@@ -8135,10 +8135,10 @@
             <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${renderNickEmojiHtml(rowEm)}${tagHtml}${isSel ? ' ✓' : ''}</span>
             ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
           `;
-
-                    row.addEventListener('click', async e => {
+          row.addEventListener('click', async e => {
             if (e.target.closest('.imp-del-btn')) return;
             if (!currentSlug) setSelectedImpersonateAuthor(loginText);
+            metaInfoEl.dataset.chosenAuthor = loginText;
             pickMenu.classList.remove('open');
             const lowName = loginText.toLowerCase();
             let em = getUserNickEmoji(lowName);
@@ -8146,18 +8146,8 @@
             metaInfoEl.innerHTML = `${escapeHtml(loginText)}${renderNickEmojiHtml(em)}${escapeHtml(tailPart)}`;
             updatePublishState();
             showToast(`Автор публикации: ${loginText}`);
-            if (!em && lowName !== ADMIN_LOGIN && db) {
-              const uSnap = await db.collection('users').where('login', '==', lowName).limit(1).get().catch(() => null);
-              if (uSnap && !uSnap.empty) {
-                const dbEm = extractSingleEmoji(uSnap.docs[0].data()?.nickEmoji || '');
-                if (dbEm && getSelectedImpersonateAuthor().toLowerCase() === lowName) {
-                  localStorage.setItem('tgtype_nick_emoji_login_' + lowName, dbEm);
-                  metaInfoEl.innerHTML = `${escapeHtml(loginText)}${renderNickEmojiHtml(dbEm)}${escapeHtml(tailPart)}`;
-                  updatePublishState();
-                }
-              }
-            }
           });
+
           row.querySelector('.imp-del-btn')?.addEventListener('click', e => {
             e.stopPropagation();
             const nextList = readImpersonateLogins().filter(x => x.toLowerCase() !== loginText.toLowerCase());
@@ -8263,13 +8253,15 @@
                   writeImpersonateLogins(list);
                 }
               }
-              setSelectedImpersonateAuthor(resolvedName);
+            if (!currentSlug) setSelectedImpersonateAuthor(resolvedName);
+              metaInfoEl.dataset.chosenAuthor = resolvedName;
               pickMenu.classList.remove('open');
-              const em = dbEmoji || extractSingleEmoji(getUserNickEmoji(lowRes) || localStorage.getItem('tgtype_nick_emoji_login_' + lowRes) || '');
-              if (em) localStorage.setItem('tgtype_nick_emoji_login_' + lowRes, em);
-              metaInfoEl.innerHTML = `${escapeHtml(resolvedName)}${renderNickEmojiHtml(em)}`;
+              const em = getUserNickEmoji(lowRes);
+              const tailPart = (currentSlug && currentArticleUpdatedAt) ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
+              metaInfoEl.innerHTML = `${escapeHtml(resolvedName)}${renderNickEmojiHtml(em)}${escapeHtml(tailPart)}`;
               updatePublishState();
               showToast(`Автор публикации: ${resolvedName}`);
+
             } finally {
               okBtn.disabled = false;
             }
@@ -29781,11 +29773,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
       setEditable(true, inMiddle);
       setActionBtnText('ОПУБЛИКОВАТЬ');
+      delete metaInfoEl.dataset.chosenAuthor;
       storyUndoStack.length = 0;
       storyRedoStack.length = 0;
       lastRecordedStoryHtml = storyEl.innerHTML;
       captureInitialSnapshot();
-
       if (inMiddle) {
         const storyTopAfter = storyEl.getBoundingClientRect().top;
         const diff = storyTopAfter - storyTopBefore;
@@ -30067,14 +30059,13 @@ const titleText = titleEl.innerText.trim();
         } else {
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
-                        let authorChangedLogDetail = null;
+                                let authorChangedLogDetail = null;
+        const explicitMetaAuthor = String(metaInfoEl.dataset.chosenAuthor || '').trim();
         if (!currentArticleOwner) {
           let chosenUid = currentUser.uid;
           let chosenLogin = getLoginName(currentUser);
           if (isAdmin(currentUser)) {
-            const beforeDot = metaInfoEl.innerText.split(' • ')[0] || '';
-            const rawMetaAuthor = beforeDot.replace(/[^\x20-\x7E]/g, '').trim();
-            const chosenName = rawMetaAuthor || getSelectedImpersonateAuthor();
+            const chosenName = explicitMetaAuthor || getSelectedImpersonateAuthor();
             const chosenLow = chosenName.toLowerCase();
             if (chosenLow && chosenLow !== ADMIN_LOGIN) {
               chosenLogin = chosenName;
@@ -30091,21 +30082,19 @@ const titleText = titleEl.innerText.trim();
           currentArticleOwner = chosenUid;
           currentArticleOwnerLogin = chosenLogin;
         } else if (isAdmin(currentUser) && !isSystemSitePage) {
-          const beforeDot = metaInfoEl.innerText.split(' • ')[0] || '';
-          const rawMetaAuthor = beforeDot.replace(/[^\x20-\x7E]/g, '').trim();
           const prevOwnerDisplay = String(currentArticleOwnerLogin || '').trim();
           const prevOwnerLow = prevOwnerDisplay.toLowerCase();
-          if (rawMetaAuthor && rawMetaAuthor.toLowerCase() !== prevOwnerLow) {
+          if (explicitMetaAuthor && explicitMetaAuthor.toLowerCase() !== prevOwnerLow) {
             let nextUid = currentArticleOwner;
-            let nextLogin = rawMetaAuthor;
-            if (rawMetaAuthor.toLowerCase() === ADMIN_LOGIN) {
+            let nextLogin = explicitMetaAuthor;
+            if (explicitMetaAuthor.toLowerCase() === ADMIN_LOGIN) {
               nextUid = currentUser.uid;
               nextLogin = ADMIN_LOGIN;
             } else {
-              const uMatch = await db.collection('users').where('login', '==', rawMetaAuthor.toLowerCase()).limit(1).get().catch(() => null);
+              const uMatch = await db.collection('users').where('login', '==', explicitMetaAuthor.toLowerCase()).limit(1).get().catch(() => null);
               if (uMatch && !uMatch.empty) {
                 nextUid = uMatch.docs[0].id;
-                nextLogin = uMatch.docs[0].data()?.login || rawMetaAuthor;
+                nextLogin = uMatch.docs[0].data()?.login || explicitMetaAuthor;
               }
             }
             payload.ownerUid = nextUid;
@@ -30117,6 +30106,8 @@ const titleText = titleEl.innerText.trim();
             }
           }
         }
+        delete metaInfoEl.dataset.chosenAuthor;
+
                const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
         const canOwnerHaveEmoji = activeOwnerLoginLow === ADMIN_LOGIN || isLoginPremiumNow(activeOwnerLoginLow);
         const cachedOwnerEmoji = canOwnerHaveEmoji
