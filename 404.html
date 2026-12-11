@@ -7788,42 +7788,30 @@
       }
       pendingAuthorMetaSync = null;
 
-      const resolvedTargetUid = ownerUid || currentArticleOwner || '';
-      let hadReadError = false;
-      const docPromise = resolvedTargetUid
-        ? db.collection('users').doc(resolvedTargetUid).get().then(s => (s.exists ? s.data() : null)).catch(() => { hadReadError = true; return null; })
+            const resolvedTargetUid = ownerUid || currentArticleOwner || '';
+      const isAdm = low === ADMIN_LOGIN;
+      const isPrem = !isAdm && isLoginPremiumNow(low);
+      const docPromise = (resolvedTargetUid && (isAdm || isPrem))
+        ? db.collection('users').doc(resolvedTargetUid).get().then(s => (s.exists ? s.data() : null)).catch(() => null)
         : Promise.resolve(null);
 
-           docPromise.then(async uDoc => {
-        let premUntilVal = Number(uDoc?.premiumUntil || 0);
-        let rawEm = extractSingleEmoji(uDoc?.nickEmoji || '');
-                if (!premUntilVal || !rawEm) {
-          const qSnap = await db.collection('users').where('login', '==', low).get().catch(() => { hadReadError = true; return null; });
-          if (qSnap && !qSnap.empty) {
-            qSnap.forEach(dItem => {
-              const qData = dItem.data() || {};
-              premUntilVal = Math.max(premUntilVal, Number(qData.premiumUntil || 0));
-              if (!rawEm) rawEm = extractSingleEmoji(qData.nickEmoji || '');
-              if (uDoc && qData.nickEmojiHidden) uDoc.nickEmojiHidden = true;
-            });
-          }
-        }
-        if (hadReadError && !rawEm) return;
-        const isAdm = low === ADMIN_LOGIN;
-        const globalUntil = getUserPremiumUntil(low);
-        const effectivePremUntil = Math.max(premUntilVal, globalUntil);
-        const isPrem = !isAdm && effectivePremUntil > Date.now();
+      docPromise.then(async uDoc => {
+        const rawEm = extractSingleEmoji(uDoc?.nickEmoji || '');
         const isDocHidden = Boolean(uDoc?.nickEmojiHidden);
         const finalColor = '';
-        const cachedLoginEm = extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_login_' + low) || '');
-        const resolvedBaseEm = (rawEm && !CUSTOM_COLORED_EMOJIS[cachedLoginEm]?.char?.startsWith(rawEm))
-          ? rawEm
-          : (cachedLoginEm || currentAuthorNickEmoji || rawEm);
-        const finalEmoji = isAdm
-          ? (resolvedBaseEm || '')
-          : (isPrem ? (resolvedBaseEm || (!isDocHidden ? DEFAULT_NICK_EMOJI : '')) : '');
-        if (!isAdm && !isPrem && rawEm && db && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
-          if (resolvedTargetUid) db.collection('users').doc(resolvedTargetUid).set({ nickEmoji: '', premiumUntil: 0 }, { merge: true }).catch(() => {});
+        const finalEmoji = getUserNickEmoji(low, rawEm, isDocHidden);
+        currentAuthorRoleColor = finalColor;
+        currentAuthorNickEmoji = finalEmoji;
+        if (finalEmoji) {
+          localStorage.setItem('tgtype_nick_emoji_login_' + low, finalEmoji);
+          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
+            db.collection('articles').doc(currentSlug).update({ ownerEmoji: finalEmoji }).catch(() => {});
+          }
+        } else {
+          localStorage.removeItem('tgtype_nick_emoji_login_' + low);
+          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
+            db.collection('articles').doc(currentSlug).update({ ownerEmoji: '' }).catch(() => {});
+          }
         }
         currentAuthorRoleColor = finalColor;
         currentAuthorNickEmoji = finalEmoji;
@@ -8135,11 +8123,11 @@
           : getSelectedImpersonateAuthor();
         const customList = readImpersonateLogins();
         pickMenu.innerHTML = '';
-
         const addRow = (loginText, removable = false, hintTag = '') => {
           const isSel = selected.toLowerCase() === loginText.toLowerCase();
           const lowKey = loginText.toLowerCase();
-          const rowEm = extractSingleEmoji(getUserNickEmoji(lowKey) || localStorage.getItem('tgtype_nick_emoji_login_' + lowKey) || '');
+          const rowEm = getUserNickEmoji(lowKey);
+
           const tagHtml = hintTag ? ` <span style="font-size:11px; color:var(--muted); font-weight:400;">(${escapeHtml(hintTag)})</span>` : '';
                     const row = document.createElement('div');
           row.className = 'imp-opt-row' + (isSel ? ' is-selected' : '');
@@ -20550,15 +20538,16 @@
           peerRoleCache.set(uid, { ...(cached || {}), loading: true });
           db.collection('users').doc(uid).get().then(snap => {
             const uData = snap.exists ? (snap.data() || {}) : {};
-                        const uLow = String(uData.login || low).trim().toLowerCase();
+            const uLow = String(uData.login || low).trim().toLowerCase();
             const isAdm = uLow === ADMIN_LOGIN;
-            const isPrm = !isAdm && isLoginPremiumNow(uLow, Number(uData.premiumUntil || 0));
+            const isPrm = !isAdm && isLoginPremiumNow(uLow);
             const rawSmsEm = extractSingleEmoji(uData.nickEmoji || '');
 
             peerRoleCache.set(uid, {
               isAdmin: isAdm,
               isPrem: isPrm,
-              emoji: isAdm ? rawSmsEm : (isPrm ? (rawSmsEm || (!uData.nickEmojiHidden ? DEFAULT_NICK_EMOJI : '')) : ''),
+              emoji: getUserNickEmoji(uLow, rawSmsEm, Boolean(uData.nickEmojiHidden)),
+
               showActivity: uData.showLastActivity !== false,
               login: uData.login || login,
               lastLoginAt: Number(uData.lastLoginAt || 0),
