@@ -3029,7 +3029,6 @@
     #story[contenteditable="false"] .tg-code-unwrap {
       display: none !important;
     }
-
     .tg-code-head-toggle {
       background: none;
       color: var(--muted);
@@ -3041,13 +3040,35 @@
       cursor: pointer;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 4px;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: color 0.15s ease, border-color 0.15s ease;
     }
     .tg-code-head-toggle:hover {
       color: var(--text);
       border-color: var(--text);
     }
+    .tg-code-head-toggle .tg-toggle-arrow {
+      display: none;
+    }
+    .tg-code-block.is-compact-toggle .tg-code-head-toggle {
+      padding: 3px 8px;
+    }
+    .tg-code-block.is-compact-toggle .tg-code-head-toggle .tg-toggle-text {
+      display: none;
+    }
+    .tg-code-block.is-compact-toggle .tg-code-head-toggle .tg-toggle-arrow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.16s ease;
+    }
+    .tg-code-block.is-compact-toggle:not(.is-collapsed) .tg-code-head-toggle .tg-toggle-arrow {
+      transform: rotate(180deg);
+    }
+
         .tg-code-head-copy,
     .tg-code-head-download {
       background: none;
@@ -8927,14 +8948,15 @@
       }
     }
     window.addEventListener('scroll', updateFixedHeader, { passive: true });
-
     window.addEventListener('resize', () => {
       if (editorHeader.classList.contains('is-fixed')) {
         editorHeader.classList.remove('is-fixed');
         headerSpacer.style.height = editorHeader.offsetHeight + 'px';
         editorHeader.classList.add('is-fixed');
       }
+      storyEl.querySelectorAll('.tg-code-block').forEach(b => syncHeadToggleCompactMode(b));
     });
+
 
     function updateTitleSideLabel() {
       const hasText = titleEl.innerText.trim().length > 0;
@@ -9349,16 +9371,29 @@
       sel.removeAllRanges();
       sel.addRange(range);
     }
+        const TOGGLE_ARROW_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+
+    function syncHeadToggleCompactMode(block) {
+      if (!block) return;
+      const head = block.querySelector('.tg-code-head');
+      const headToggleBtn = block.querySelector('.tg-code-head-toggle');
+      if (!head || !headToggleBtn || headToggleBtn.style.display === 'none') return;
+      block.classList.remove('is-compact-toggle');
+      if (head.scrollWidth > head.clientWidth + 2 || head.offsetWidth > block.clientWidth + 2) {
+        block.classList.add('is-compact-toggle');
+      }
+    }
+
     function updateCodeToggleUI(block) {
       if (!block) return;
       const toggleBtn = block.querySelector('.tg-code-toggle');
       const headToggleBtn = block.querySelector('.tg-code-head-toggle');
       const preEl = block.querySelector('pre');
       if (!preEl) return;
-           const isShort = preEl.scrollHeight <= 48;
+      const isShort = preEl.scrollHeight <= 48;
       block.classList.toggle('is-short', isShort);
       if (isShort) {
-        block.classList.remove('is-collapsed');
+        block.classList.remove('is-collapsed', 'is-compact-toggle');
         if (headToggleBtn) headToggleBtn.style.display = 'none';
         if (toggleBtn) toggleBtn.style.visibility = 'hidden';
         return;
@@ -9366,9 +9401,15 @@
       if (toggleBtn) toggleBtn.style.visibility = '';
       if (headToggleBtn) headToggleBtn.style.display = 'inline-flex';
       const collapsed = block.classList.contains('is-collapsed');
-      if (toggleBtn) toggleBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
-      if (headToggleBtn) headToggleBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
+      const labelTxt = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
+      if (toggleBtn) toggleBtn.textContent = labelTxt;
+      if (headToggleBtn) {
+        headToggleBtn.title = collapsed ? 'Развернуть' : 'Свернуть';
+        headToggleBtn.innerHTML = `<span class="tg-toggle-text">${labelTxt}</span><span class="tg-toggle-arrow">${TOGGLE_ARROW_SVG}</span>`;
+      }
+      syncHeadToggleCompactMode(block);
     }
+
         function ensureCodeBlockUid(block) {
       if (!block) return '';
       if (!block.dataset.codeId) {
@@ -12654,13 +12695,15 @@
         saveDraftToLocal();
         return;
       }
-            const langEdit = e.target.closest('.tg-code-lang');
+                  const langEdit = e.target.closest('.tg-code-lang');
       if (langEdit && storyEl.contains(langEdit)) {
         langEdit.dataset.customTitle = '1';
+        syncHeadToggleCompactMode(langEdit.closest('.tg-code-block'));
         updatePublishState();
         saveDraftToLocal();
         return;
       }
+
       const audioTitleEdit = e.target.closest('.tg-cloud-audio-title');
       if (audioTitleEdit && storyEl.contains(audioTitleEdit)) {
         const cleanTitle = (audioTitleEdit.textContent || '').replace(/\r?\n/g, ' ');
