@@ -25334,23 +25334,23 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           ? liveState.cfg.premiumUsers
           : globalPremiumUsers;
         const premEntriesMap = new Map();
-
         Object.entries(premMap || {}).forEach(([rawKey, val]) => {
           const lk = String(rawKey || '').trim().toLowerCase();
           if (!lk || lk === ADMIN_LOGIN) return;
           const untilTs = Number(typeof val === 'object' ? (val?.until || 0) : (val || 0));
           if (untilTs <= now) return;
           const uDoc = liveState.userDocs.find(u => String(u.login || '').trim().toLowerCase() === lk);
-                    const curEm = extractSingleEmoji((typeof val === 'object' ? val?.emoji : '') || uDoc?.nickEmoji || '');
+          const hasUserField = Boolean(uDoc && ('nickEmoji' in uDoc || 'nickEmojiHidden' in uDoc));
+          const curEm = hasUserField
+            ? (uDoc.nickEmojiHidden ? '' : extractSingleEmoji(uDoc.nickEmoji || ''))
+            : extractSingleEmoji((typeof val === 'object' ? val?.emoji : '') || '');
           premEntriesMap.set(lk, {
             login: uDoc?.login || lk,
             uid: uDoc?.uid || (typeof val === 'object' ? (val?.uid || '') : ''),
             premiumUntil: untilTs,
             emoji: curEm
           });
-
         });
-
         const activePremUsers = Array.from(premEntriesMap.values())
           .sort((a, b) => b.premiumUntil - a.premiumUntil);
 
