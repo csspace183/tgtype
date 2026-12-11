@@ -8193,13 +8193,16 @@
 
       actionBtn.disabled = !hasUnsavedChanges();
     }
-    function syncNewPostAuthorPickerUI() {
+        function syncNewPostAuthorPickerUI() {
       const pickWrap = document.getElementById('newPostAuthorPickWrap');
       if (!pickWrap) return;
-      const isSpecialRoute = pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || pathSlug === 'changelog' || isSmsRoute || isUserProfileRoute || lockedPrivateArticle;
-      const canShow = Boolean(!isViewMode && !isSpecialRoute && currentUser && isAdmin(currentUser));
+      const cleanRoute = normalizeCleanRoutePath(window.location.pathname);
+      const isSpecialRoute = isSystemSectionPath(cleanRoute) && cleanRoute !== '/';
+      const isServiceArticle = pathSlug === 'changelog' || pathSlug === 'start' || pathSlug === 'security' || pathSlug === 'rules' || pathSlug === 'premium';
+      const canShow = Boolean(!isViewMode && !isSpecialRoute && !isServiceArticle && !lockedPrivateArticle && currentUser && isAdmin(currentUser));
       pickWrap.style.display = canShow ? 'inline-flex' : 'none';
     }
+
     (function initNewPostAuthorPicker() {
       const pickWrap = document.getElementById('newPostAuthorPickWrap');
       const pickBtn = document.getElementById('newPostAuthorPickBtn');
@@ -8433,10 +8436,10 @@
       if (isAdmin(currentUser)) return true;
       return isLoginPremiumNow(getLoginName(currentUser));
     }
-
     function renderArticleTagsBar() {
       if (!articleTagsBar) return;
-      const isSpecialRoute = pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || pathSlug === 'changelog' || isSmsRoute || isUserProfileRoute || lockedPrivateArticle;
+      const cleanRoute = normalizeCleanRoutePath(window.location.pathname);
+      const isSpecialRoute = (isSystemSectionPath(cleanRoute) && cleanRoute !== '/') || pathSlug === 'changelog' || pathSlug === 'start' || pathSlug === 'security' || pathSlug === 'rules' || pathSlug === 'premium' || lockedPrivateArticle;
       if (isSpecialRoute) {
         articleTagsBar.classList.remove('is-visible');
         articleTagsBar.innerHTML = '';
@@ -12837,12 +12840,12 @@
           }
           return null;
         }
-        // Сохраняем встроенные аудио/видео плееры Cloudinary
+               // Сохраняем встроенные аудио/видео плееры Cloudinary
         if (node.classList && node.classList.contains('tg-cloud-media')) {
           const mediaEl = node.querySelector('audio, video');
           const src = (mediaEl?.getAttribute('src') || '').trim();
           if (/^https:\/\/res\.cloudinary\.com\//i.test(src)) {
-                        const isAudio = mediaEl.tagName.toUpperCase() === 'AUDIO';
+            const isAudio = mediaEl.tagName.toUpperCase() === 'AUDIO';
             const fallbackUrlName = decodeURIComponent((src.split('/').pop() || 'Аудиозапись').split('?')[0]);
             const rawName = (
               node.querySelector('.tg-cloud-audio-title')?.textContent ||
@@ -12850,28 +12853,29 @@
               mediaEl.getAttribute('title') ||
               fallbackUrlName
             ).trim().slice(0, 140);
-                        const wrap = document.createElement('div');
+            const wrap = document.createElement('div');
             wrap.className = 'tg-cloud-media ' + (isAudio ? 'is-audio' : 'is-video');
             wrap.dataset.title = rawName;
             const rawBytes = Number(node.dataset?.bytes || 0);
             if (rawBytes > 0) wrap.dataset.bytes = String(rawBytes);
             wrap.setAttribute('contenteditable', 'false');
-        if (isAudio) {
-          const titleDiv = document.createElement('div');
-          titleDiv.className = 'tg-cloud-audio-title';
-          titleDiv.textContent = finalTitle;
-          const au = document.createElement('audio');
-          au.controls = true;
-          au.preload = 'none';
-          au.src = secureUrl;
-          wrap.append(titleDiv, au);
-        } else {
-          const vd = document.createElement('video');
-          vd.playsInline = true;
-          vd.preload = 'none';
-          vd.src = secureUrl;
-          wrap.appendChild(vd);
-        }
+
+            if (isAudio) {
+              const titleDiv = document.createElement('div');
+              titleDiv.className = 'tg-cloud-audio-title';
+              titleDiv.textContent = rawName;
+              const au = document.createElement('audio');
+              au.controls = true;
+              au.preload = 'none';
+              au.src = src;
+              wrap.append(titleDiv, au);
+            } else {
+              const vd = document.createElement('video');
+              vd.playsInline = true;
+              vd.preload = 'none';
+              vd.src = src;
+              wrap.appendChild(vd);
+            }
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'tg-ymusic-del';
@@ -29184,14 +29188,15 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           currentArticleOwner = data.ownerUid || null;
           currentArticleOwnerLogin = String(Array.isArray(data.ownerLogin) ? data.ownerLogin[0] : (data.ownerLogin || '')).trim();
           currentArticleIsPrivate = Boolean(data.isPrivate);
-
           if (currentArticleIsPrivate) {
             const hasAccess = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
-                        if (!hasAccess) {
+            if (!hasAccess) {
               lockedPrivateArticle = true;
               isViewMode = true;
+              syncNewPostAuthorPickerUI();
               currentArticleTags = [];
               renderArticleTagsBar();
+
               titleEl.innerHTML = '';
               storyEl.innerHTML = '';
               metaInfoEl.style.display = 'none';
@@ -29280,8 +29285,12 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           document.title = 'Страница не найдена — tgtype';
           setStatus('Этой страницы не существует.', 'error');
         }
-
       } catch (e) {
+        lockedPrivateArticle = true;
+        isViewMode = true;
+        syncNewPostAuthorPickerUI();
+        currentArticleTags = [];
+        renderArticleTagsBar();
         metaInfoEl.style.display = 'none';
         toolbarRow.style.display = 'none';
         storyEl.style.display = 'none';
@@ -29292,20 +29301,16 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         updateFixedHeader();
         updateTitleSideLabel();
         if (e && (e.code === 'permission-denied' || /permissions|403/i.test(String(e.message)))) {
-          lockedPrivateArticle = true;
-          isViewMode = true;
-          currentArticleTags = [];
-          renderArticleTagsBar();
           titleEl.textContent = 'Доступ ограничен';
           document.title = 'Доступ ограничен — tgtype';
           setStatus('Автор закрыл доступ к этой публикации.', 'error');
-        }
-            else {
+        } else {
           titleEl.textContent = 'Ошибка загрузки';
           document.title = 'Ошибка загрузки — tgtype';
           setStatus('Ошибка загрузки: ' + e.message, 'error');
         }
       } finally {
+
         hideLoader();
       }
 
