@@ -20086,14 +20086,18 @@ if (text) {
         }
       }
     }
-    let isLoadingSmsPage = false;
+        let isLoadingSmsPage = false;
     window.__needReloadSmsPage = false;
     let smsLiveUnsubs = [];
+    let smsPeerPresenceUnsub = null;
     function cleanupSmsListeners() {
       smsLiveUnsubs.forEach(fn => { try { fn(); } catch (e) {} });
       smsLiveUnsubs = [];
+      if (smsPeerPresenceUnsub) {
+        try { smsPeerPresenceUnsub(); } catch (e) {}
+        smsPeerPresenceUnsub = null;
+      }
     }
-
     async function loadSmsPage() {
       if (isLoadingSmsPage) {
         window.__needReloadSmsPage = true;
@@ -21625,16 +21629,15 @@ if (text) {
         }
 
       }
-
       let incomingCache = [];
       let outgoingCache = [];
       let watchedPeerUid = '';
-      let peerPresenceUnsub = null;
       const syncPeerPresenceWatch = (uid) => {
-        if (uid === watchedPeerUid) return;
+        if (uid === watchedPeerUid && smsPeerPresenceUnsub) return;
         watchedPeerUid = uid;
-        if (peerPresenceUnsub) { try { peerPresenceUnsub(); } catch (e) {} peerPresenceUnsub = null; }
+        if (smsPeerPresenceUnsub) { try { smsPeerPresenceUnsub(); } catch (e) {} smsPeerPresenceUnsub = null; }
         if (!uid || !db) return;
+
                 let latestHideFlag = false;
         let latestMaxSeen = 0;
         let latestUserDocShow = true;
@@ -21669,16 +21672,17 @@ if (text) {
           latestUserDocSeen = Number(uData.lastLoginAt || 0);
           applyLivePeerState();
         }, () => {});
-        const statusTickId = setInterval(() => {
+               const statusTickId = setInterval(() => {
           if (activePeerUid === uid) renderChatAndThreads();
         }, 15000);
-        peerPresenceUnsub = () => {
+        smsPeerPresenceUnsub = () => {
           try { unsubPres(); } catch (e) {}
           try { unsubUserDoc(); } catch (e) {}
           clearInterval(statusTickId);
         };
 
       };
+
             const mergeAndRender = () => {
         const map = new Map();
         [...incomingCache, ...outgoingCache].forEach(m => map.set(m.docId, m));
@@ -30504,23 +30508,28 @@ const titleText = titleEl.innerText.trim();
         if (payload.ownerLogin) metaPayload.ownerLogin = payload.ownerLogin;
         if (payload.createdAt) metaPayload.createdAt = payload.createdAt;
         if (isBrandNewPost) metaPayload.views = 0;
-                const savedStoryHtmlSnapshot = fullStoryStr;
+                        const savedStoryHtmlSnapshot = fullStoryStr;
         recordFirestoreOps(1, 2 + (isChunked ? storyChunks.length : 0));
         const articleRef = db.collection('articles').doc(targetSlug);
-        await articleRef.set(payload, { merge: true });
-
-        currentArticleUpdatedAt = now;
+        const metaRef = db.collection('articles_meta').doc(targetSlug);
 
         const existingChunksSnap = await articleRef.collection('chunks').get().catch(() => null);
+        const saveBatch = db.batch();
+        saveBatch.set(articleRef, payload, { merge: true });
+        saveBatch.set(metaRef, metaPayload, { merge: true });
+
         if (existingChunksSnap && !existingChunksSnap.empty) {
-          await Promise.all(existingChunksSnap.docs.map(d => d.ref.delete().catch(() => {})));
+          existingChunksSnap.docs.forEach(d => saveBatch.delete(d.ref));
         }
         if (isChunked) {
           for (let i = 0; i < storyChunks.length; i++) {
-            await articleRef.collection('chunks').doc(String(i)).set({ idx: i, part: storyChunks[i] });
+            saveBatch.set(articleRef.collection('chunks').doc(String(i)), { idx: i, part: storyChunks[i] });
           }
         }
-        db.collection('articles_meta').doc(targetSlug).set(metaPayload, { merge: true }).catch(() => {});
+        await saveBatch.commit();
+
+        currentArticleUpdatedAt = now;
+
         if (!storyEl.innerHTML.trim() && savedStoryHtmlSnapshot.trim()) {
           storyEl.innerHTML = savedStoryHtmlSnapshot;
           refreshAllCodeBlocks(true);
