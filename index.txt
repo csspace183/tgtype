@@ -11059,10 +11059,28 @@
 
       if (!sel || !sel.rangeCount) return;
 
-      document.execCommand('removeFormat', false, null);
+           document.execCommand('removeFormat', false, null);
       document.execCommand('unlink', false, null);
+      const cleanNodeEl = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+      const codeTarget = cleanNodeEl?.closest('.tg-code-block code');
+      if (codeTarget && storyEl.contains(codeTarget)) {
+        const plainClean = codeTarget.textContent || '';
+        codeTarget.textContent = plainClean;
+        applyCodeHighlight(codeTarget, false);
+      } else {
+        const commonEl = sel.getRangeAt(0).commonAncestorContainer;
+        const scopeEl = commonEl.nodeType === 3 ? commonEl.parentElement : commonEl;
+        if (scopeEl && storyEl.contains(scopeEl)) {
+          scopeEl.querySelectorAll('span[style*="color"], font[color]').forEach(sp => {
+            if (sel.getRangeAt(0).intersectsNode(sp)) {
+              sp.replaceWith(...sp.childNodes);
+            }
+          });
+        }
+      }
 // Если выделение или курсор находится внутри списка — отключаем сп
       colorBar.style.backgroundColor = 'transparent';
+
       colorBar.style.backgroundImage = DEFAULT_RAINBOW;
       updateActiveFormatButtons();
       updatePublishState();
