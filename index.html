@@ -7808,10 +7808,11 @@
             });
           }
         }
-
         if (hadReadError && !rawEm) return;
         const isAdm = low === ADMIN_LOGIN;
-        const isPrem = !isAdm && (premUntilVal > Date.now() || isLoginPremiumNow(low));
+        const globalUntil = getUserPremiumUntil(low);
+        const effectivePremUntil = Math.max(premUntilVal, globalUntil);
+        const isPrem = !isAdm && effectivePremUntil > Date.now();
         const isDocHidden = Boolean(uDoc?.nickEmojiHidden);
         const finalColor = '';
         const cachedLoginEm = extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_login_' + low) || '');
@@ -7821,7 +7822,9 @@
         const finalEmoji = isAdm
           ? (resolvedBaseEm || '')
           : (isPrem ? (resolvedBaseEm || (!isDocHidden ? DEFAULT_NICK_EMOJI : '')) : '');
-
+        if (!isAdm && !isPrem && rawEm && db && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
+          if (resolvedTargetUid) db.collection('users').doc(resolvedTargetUid).set({ nickEmoji: '', premiumUntil: 0 }, { merge: true }).catch(() => {});
+        }
         currentAuthorRoleColor = finalColor;
         currentAuthorNickEmoji = finalEmoji;
         if (finalEmoji) {
