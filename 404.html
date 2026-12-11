@@ -19528,9 +19528,10 @@
             await Promise.all(mySnap.docs.map(async doc => {
               const rawData = doc.data() || {};
               const fullStory = await hydrateChunkedStory(doc.id, rawData);
-              myArticlesBackup[doc.id] = {
+                myArticlesBackup[doc.id] = {
                 title: rawData.title || doc.id,
                 story: fullStory,
+                tags: Array.isArray(rawData.tags) ? rawData.tags : [],
                 isPrivate: Boolean(rawData.isPrivate),
                 createdAt: Number(rawData.createdAt || rawData.updatedAt || Date.now()),
                 updatedAt: Number(rawData.updatedAt || Date.now())
@@ -19617,15 +19618,16 @@
             userBackupMsg.style.display = 'block';
             userBackupMsg.style.color = 'var(--muted)';
             userBackupMsg.textContent = 'Восстановление публикаций...';
-                        const netInfo = await getClientNetworkInfo();
+            const netInfo = await getClientNetworkInfo();
             const enc = new TextEncoder();
             let restoredCount = 0;
+            let updatedCount = 0;
             let skippedCount = 0;
             let restoredTotalBytes = 0;
             let processedCount = 0;
 
             const myExistingSnap = await db.collection('articles_meta').where('ownerUid', '==', currentUser.uid).get().catch(() => null);
-            const myExistingSlugs = new Set(myExistingSnap ? myExistingSnap.docs.map(d => d.id) : []);
+            const myExistingMap = new Map(myExistingSnap ? myExistingSnap.docs.map(d => [d.id, d.data() || {}]) : []);
             const reservedSystemSlugs = new Set(['changelog', 'start', 'security', 'rules', 'premium']);
 
             const checkSlugStatus = async (slugToTest) => {
@@ -19650,42 +19652,50 @@
                 const tmpDiv = document.createElement('div');
                 tmpDiv.innerHTML = art.title || rawSlug || 'Без названия';
                 const cleanTitle = tmpDiv.innerText.trim() || 'Без названия';
+                const cleanSanitizedTitle = sanitizePastedHtml(String(art.title || cleanTitle));
                 const fullStoryStr = sanitizePastedHtml(String(art.story || ''));
+                const backupTags = Array.isArray(art.tags) ? art.tags.map(normalizeSingleTag).filter(Boolean).slice(0, 5) : [];
                 const backupLimitCfg = getActiveArticleLimitConfig();
                 if (backupLimitCfg.enabled) {
-                  const sz = enc.encode(String(art.title || '') + fullStoryStr).length;
+                  const sz = enc.encode(cleanSanitizedTitle + fullStoryStr).length;
                   if (sz > backupLimitCfg.maxKb * 1024) {
                     skippedCount++;
                     processedCount++;
-                    userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
+                    userBackupMsg.textContent = `Проверка и загрузка: ${processedCount} из ${validEntries.length}...`;
                     continue;
                   }
                 }
 
+                const approxBytes = enc.encode(cleanSanitizedTitle + fullStoryStr).length + 256;
                 let targetSlug = slugify(rawSlug || cleanTitle);
-                if (myExistingSlugs.has(targetSlug)) {
-                  skippedCount++;
-                  processedCount++;
-                  userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
-                  continue;
-                }
+                let isExistingMine = myExistingMap.has(targetSlug);
 
-                const status = await checkSlugStatus(targetSlug);
-                if (status === 'mine') {
-                  myExistingSlugs.add(targetSlug);
-                  skippedCount++;
-                  processedCount++;
-                  userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
-                  continue;
-                }
-                if (status === 'taken') {
-                  let suffix = 1;
-                  const baseS = targetSlug;
-                  while ((await checkSlugStatus(targetSlug)) !== 'free') {
-                    targetSlug = `${baseS}-${suffix++}`;
+                if (isExistingMine) {
+                  const curMeta = myExistingMap.get(targetSlug) || {};
+                  const sameUpdatedAt = Number(curMeta.updatedAt || 0) === Number(art.updatedAt || 0);
+                  const sameTitle = String(curMeta.title || '') === cleanSanitizedTitle;
+                  const samePrivacy = Boolean(curMeta.isPrivate) === Boolean(art.isPrivate);
+                  const sameSize = Number(curMeta.bytesSize || 0) === approxBytes;
+                  const sameTags = JSON.stringify(curMeta.tags || []) === JSON.stringify(backupTags);
+                  if (sameUpdatedAt && sameTitle && samePrivacy && sameSize && sameTags) {
+                    skippedCount++;
+                    processedCount++;
+                    userBackupMsg.textContent = `Проверка и загрузка: ${processedCount} из ${validEntries.length}...`;
+                    continue;
+                  }
+                } else {
+                  const status = await checkSlugStatus(targetSlug);
+                  if (status === 'mine') {
+                    isExistingMine = true;
+                  } else if (status === 'taken') {
+                    let suffix = 1;
+                    const baseS = targetSlug;
+                    while ((await checkSlugStatus(targetSlug)) !== 'free') {
+                      targetSlug = `${baseS}-${suffix++}`;
+                    }
                   }
                 }
-                myExistingSlugs.add(targetSlug);
+                myExistingMap.set(targetSlug, { updatedAt: Number(art.updatedAt || Date.now()), title: cleanSanitizedTitle, isPrivate: Boolean(art.isPrivate), bytesSize: approxBytes, tags: backupTags });
 
                 const nowTs = Date.now();
                 const createdTs = Number(art.createdAt || nowTs);
@@ -19694,64 +19704,73 @@
                 const isChunked = storyChunks.length > 1;
 
                 const articleDoc = {
-                  title: sanitizePastedHtml(String(art.title || cleanTitle)),
+                  title: cleanSanitizedTitle,
                   story: isChunked ? '' : fullStoryStr,
                   chunksCount: isChunked ? storyChunks.length : 0,
+                  tags: backupTags,
                   ownerUid: currentUser.uid,
                   ownerLogin: login,
                   isPrivate: Boolean(art.isPrivate),
                   createdAt: createdTs,
                   updatedAt: updatedTs,
-                  views: 0,
                   ip: netInfo.ip || '',
                   countryCode: netInfo.countryCode || '',
                   userAgent: navigator.userAgent || ''
                 };
+                if (!isExistingMine) articleDoc.views = 0;
 
                 const artRef = db.collection('articles').doc(targetSlug);
-                await artRef.set(articleDoc);
+                await artRef.set(articleDoc, { merge: true });
+                if (isExistingMine || isChunked) {
+                  const oldChunks = await artRef.collection('chunks').get().catch(() => null);
+                  if (oldChunks && !oldChunks.empty) {
+                    await Promise.all(oldChunks.docs.map(d => d.ref.delete().catch(() => {})));
+                  }
+                }
                 if (isChunked) {
                   await Promise.all(storyChunks.map((part, c) =>
                     artRef.collection('chunks').doc(String(c)).set({ idx: c, part })
                   ));
                 }
 
-                const approxBytes = enc.encode(articleDoc.title + fullStoryStr).length + 256;
                 const imgCnt = (fullStoryStr.match(/<img\b/gi) || []).length;
-                await db.collection('articles_meta').doc(targetSlug).set({
+                const metaPatch = {
                   title: articleDoc.title,
+                  tags: backupTags,
                   ownerUid: currentUser.uid,
                   ownerLogin: login,
                   createdAt: createdTs,
                   updatedAt: updatedTs,
                   isPrivate: Boolean(art.isPrivate),
-                  views: 0,
                   ip: netInfo.ip || '',
                   countryCode: netInfo.countryCode || '',
                   userAgent: navigator.userAgent || '',
                   bytesSize: approxBytes,
                   imgCount: imgCnt
-                }, { merge: true }).catch(() => {});
+                };
+                if (!isExistingMine) metaPatch.views = 0;
+                await db.collection('articles_meta').doc(targetSlug).set(metaPatch, { merge: true }).catch(() => {});
 
                 restoredTotalBytes += approxBytes;
-                restoredCount++;
+                if (isExistingMine) updatedCount++;
+                else restoredCount++;
                 processedCount++;
-                userBackupMsg.textContent = `Загрузка статей: ${processedCount} из ${validEntries.length}...`;
+                userBackupMsg.textContent = `Проверка и загрузка: ${processedCount} из ${validEntries.length}...`;
               }
             });
             await Promise.all(workers);
 
-
+            const totalApplied = restoredCount + updatedCount;
             const restoredSizeLabel = restoredTotalBytes >= 1024 * 1024
               ? `${(restoredTotalBytes / (1024 * 1024)).toFixed(1)}МБ`
               : `${Math.max(1, Math.round(restoredTotalBytes / 1024))}КБ`;
-            writeSiteLog(`${login}: Загрузил бэкап статей (${restoredSizeLabel}) (добавлено: ${restoredCount}, пропущено: ${skippedCount})`);
+            writeSiteLog(`${login}: Загрузил бэкап статей (${restoredSizeLabel}) (добавлено: ${restoredCount}, обновлено: ${updatedCount}, пропущено: ${skippedCount})`);
 
             userBackupMsg.style.color = '#28a745';
-            userBackupMsg.textContent = skippedCount > 0
-              ? `Готово! Добавлено статей: ${restoredCount} (пропущено уже существующих: ${skippedCount}).`
-              : `Готово! Загружено статей: ${restoredCount}.`;
-            showToast(restoredCount > 0 ? `Загружено статей: ${restoredCount}` : 'Новых статей не добавлено');
+            userBackupMsg.textContent = totalApplied > 0
+              ? `Готово! Восстановлено статей: ${restoredCount}, обновлено: ${updatedCount} (без изменений пропущено: ${skippedCount}).`
+              : `Готово! Все ваши статьи уже актуальны (пропущено без изменений: ${skippedCount}).`;
+            showToast(totalApplied > 0 ? `Добавлено: ${restoredCount}, обновлено: ${updatedCount}` : 'Все статьи уже актуальны');
           } catch (err) {
             userBackupMsg.style.color = '#d9534f';
             userBackupMsg.textContent = 'Ошибка загрузки бэкапа: ' + err.message;
@@ -23825,7 +23844,7 @@
         backupStatusMsg.style.flexWrap = 'wrap';
         backupStatusMsg.style.gap = '6px';
         backupStatusMsg.style.color = '#28a745';
-        backupStatusMsg.innerHTML = `<span>Готово! Добавлено новых записей — ${escapeHtml(summaryDetails)}.</span><button type="button" id="openRestoreDiffBtn" class="panel-online-btn">Посмотреть изменения</button><button type="button" id="dismissRestoreDiffBtn" class="panel-online-btn" title="Закрыть уведомление" style="padding:2px 7px; color:var(--muted);">✕</button>`;
+        backupStatusMsg.innerHTML = `<span>Готово! Применено изменений — ${escapeHtml(summaryDetails)}.</span><button type="button" id="openRestoreDiffBtn" class="panel-online-btn">Посмотреть изменения</button><button type="button" id="dismissRestoreDiffBtn" class="panel-online-btn" title="Закрыть уведомление" style="padding:2px 7px; color:var(--muted);">✕</button>`;
 
         const openDiffBtn = backupStatusMsg.querySelector('#openRestoreDiffBtn');
         const dismissDiffBtn = backupStatusMsg.querySelector('#dismissRestoreDiffBtn');
@@ -24349,16 +24368,33 @@
             importSiteBackupBtn.disabled = true;
             backupStatusMsg.style.display = 'block';
             backupStatusMsg.style.color = 'var(--muted)';
-            backupStatusMsg.textContent = 'Проверка существующих записей в базе...';
-            const existingArtsSet = new Set(liveState.articleDocs.map(a => a.id));
-            const existingUsersSet = new Set(liveState.userDocs.map(u => u.uid).filter(Boolean));
-            const existingRepsSet = new Set(liveState.reports.map(r => r.docId));
+            backupStatusMsg.textContent = 'Сравнение бэкапа с текущей базой...';
+
+            const existingArtsMap = new Map(liveState.articleDocs.map(a => [a.id, a]));
+            const existingUsersMap = new Map(liveState.userDocs.filter(u => u && u.uid).map(u => [u.uid, u]));
+            const existingPrivMap = new Map(Object.entries(liveState.userPrivateMap || {}));
+            const existingRepsMap = new Map(liveState.reports.map(r => [r.docId, r]));
+            const existingPresMap = new Map(liveState.presenceDocs.map(p => [p.id, p]));
             const existingLogsSet = new Set(liveState.logs.map(l => l.docId));
-            const existingBansSet = new Set([
-              ...liveState.bannedUsers.map(b => 'u:' + b.docId),
-              ...liveState.bannedIps.map(b => 'i:' + b.docId),
-              ...liveState.bannedUas.map(b => 'a:' + b.docId)
-            ]);
+            const existingBanUsersMap = new Map(liveState.bannedUsers.map(b => [b.docId, b]));
+            const existingBanIpsMap = new Map(liveState.bannedIps.map(b => [b.docId, b]));
+            const existingBanUasMap = new Map(liveState.bannedUas.map(b => [b.docId, b]));
+
+            const hasSubsetDiff = (curObj, targetObj, ignoreKeys = []) => {
+              if (!curObj) return true;
+              const skip = new Set(['docId', 'id', 'type', ...ignoreKeys]);
+              for (const [k, v] of Object.entries(targetObj || {})) {
+                if (skip.has(k) || v === undefined) continue;
+                const cv = curObj[k];
+                if (typeof v === 'object' && v !== null) {
+                  if (JSON.stringify(cv ?? null) !== JSON.stringify(v)) return true;
+                } else if ((cv ?? '') !== v) {
+                  return true;
+                }
+              }
+              return false;
+            };
+
             const addedItems = {
               articles: [],
               users: [],
@@ -24366,6 +24402,8 @@
               reports: [],
               logs: []
             };
+            let updatedArticlesCount = 0;
+            let skippedUnchangedCount = 0;
 
             const totalTasks =
               usrEntries.length + privEntries.length + repEntries.length +
@@ -24374,7 +24412,7 @@
             let doneTasks = 0;
             const updateRestoreProgress = () => {
               const pct = Math.min(100, Math.round((doneTasks / Math.max(1, totalTasks)) * 100));
-              backupStatusMsg.textContent = `Восстановление базы: ${pct}% (${doneTasks} / ${totalTasks})...`;
+              backupStatusMsg.textContent = `Умное восстановление: ${pct}% (${doneTasks} / ${totalTasks})...`;
             };
             updateRestoreProgress();
 
@@ -24392,33 +24430,41 @@
             };
 
             if (parsed.settings && parsed.settings.global && Object.keys(parsed.settings.global).length > 0) {
-              await db.collection('settings').doc('global').set(parsed.settings.global, { merge: true }).catch(() => {});
+              if (hasSubsetDiff(liveState.cfg, parsed.settings.global, ['forcePingAt'])) {
+                recordFirestoreOps(0, 1);
+                await db.collection('settings').doc('global').set(parsed.settings.global, { merge: true }).catch(() => {});
+              } else {
+                skippedUnchangedCount++;
+              }
             }
             doneTasks++;
             if (parsed.settings && parsed.settings.secrets && Object.keys(parsed.settings.secrets).length > 0) {
+              recordFirestoreOps(0, 1);
               await db.collection('settings').doc('secrets').set(parsed.settings.secrets, { merge: true }).catch(() => {});
             }
             doneTasks++;
             updateRestoreProgress();
 
-            const restoreMapFast = (colName, entries, onItem = null) => runInPool(entries, async ([docId, docData]) => {
-              if (docId && docData) {
-                if (onItem) onItem(docId, docData);
-                await db.collection(colName).doc(docId).set(docData, { merge: true }).catch(() => {});
+            const restoreDiffMap = (colName, entries, existingMap, onDiffItem = null) => runInPool(entries, async ([docId, docData]) => {
+              if (!docId || !docData) return;
+              const curDoc = existingMap.get(docId);
+              if (!hasSubsetDiff(curDoc, docData)) {
+                skippedUnchangedCount++;
+                return;
               }
+              if (onDiffItem) onDiffItem(docId, docData, !curDoc);
+              recordFirestoreOps(0, 1);
+              await db.collection(colName).doc(docId).set(docData, { merge: true }).catch(() => {});
             });
 
-            await restoreMapFast('users', usrEntries, (id, d) => {
-              if (!existingUsersSet.has(id)) {
-                addedItems.users.push({
-                  login: d.login || id,
-                  createdAt: d.createdAt || 0
-                });
+            await restoreDiffMap('users', usrEntries, existingUsersMap, (id, d, isNew) => {
+              if (isNew) {
+                addedItems.users.push({ login: d.login || id, createdAt: d.createdAt || 0 });
               }
             });
-            await restoreMapFast('user_private', privEntries);
-            await restoreMapFast('reports', repEntries, (id, d) => {
-              if (!existingRepsSet.has(id)) {
+            await restoreDiffMap('user_private', privEntries, existingPrivMap);
+            await restoreDiffMap('reports', repEntries, existingRepsMap, (id, d, isNew) => {
+              if (isNew) {
                 addedItems.reports.push({
                   sender: d.sender || 'Гость',
                   slug: d.slug || '',
@@ -24427,39 +24473,68 @@
                 });
               }
             });
-            await restoreMapFast('banned_users', banUsersEntries, (id, d) => {
-              if (!existingBansSet.has('u:' + id)) {
-                addedItems.bans.push({ kind: 'Аккаунт', target: d.login || id, reason: d.reason || '' });
-              }
+            await restoreDiffMap('banned_users', banUsersEntries, existingBanUsersMap, (id, d, isNew) => {
+              if (isNew) addedItems.bans.push({ kind: 'Аккаунт', target: d.login || id, reason: d.reason || '' });
             });
-            await restoreMapFast('banned_ips', banIpsEntries, (id, d) => {
-              if (!existingBansSet.has('i:' + id)) {
-                addedItems.bans.push({ kind: 'IP', target: d.ip || id, reason: d.reason || '' });
-              }
+            await restoreDiffMap('banned_ips', banIpsEntries, existingBanIpsMap, (id, d, isNew) => {
+              if (isNew) addedItems.bans.push({ kind: 'IP', target: d.ip || id, reason: d.reason || '' });
             });
-            await restoreMapFast('banned_uas', banUasEntries, (id, d) => {
-              if (!existingBansSet.has('a:' + id)) {
-                addedItems.bans.push({ kind: 'User-Agent', target: formatShortUserAgent(d.userAgent || id), reason: d.reason || '' });
-              }
+            await restoreDiffMap('banned_uas', banUasEntries, existingBanUasMap, (id, d, isNew) => {
+              if (isNew) addedItems.bans.push({ kind: 'User-Agent', target: formatShortUserAgent(d.userAgent || id), reason: d.reason || '' });
             });
-            await restoreMapFast('presence', presEntries);
-            await restoreMapFast('logs', logEntries, (id, d) => {
-              if (!existingLogsSet.has(id)) {
-                addedItems.logs.push({ text: d.text || '—', at: d.at || 0 });
+            await restoreDiffMap('presence', presEntries, existingPresMap);
+
+            await runInPool(logEntries, async ([docId, docData]) => {
+              if (!docId || !docData) return;
+              if (existingLogsSet.has(docId)) {
+                skippedUnchangedCount++;
+                return;
               }
+              const atTs = Number(docData.at || 0);
+              const isDuplicateByContent = liveState.logs.some(l => Number(l.at || 0) === atTs && String(l.text || '') === String(docData.text || ''));
+              if (isDuplicateByContent) {
+                skippedUnchangedCount++;
+                return;
+              }
+              addedItems.logs.push({ text: docData.text || '—', at: atTs });
+              recordFirestoreOps(0, 1);
+              await db.collection('logs').doc(docId).set(docData, { merge: true }).catch(() => {});
             });
 
             const enc = new TextEncoder();
             await runInPool(artEntries, async ([slug, artData]) => {
               if (!slug || !artData) return;
-              if (!existingArtsSet.has(slug)) {
-                const tmpT = document.createElement('div');
-                tmpT.innerHTML = artData.title || slug;
-                const cleanTitle = tmpT.innerText.trim() || slug;
-                const ownerStr = Array.isArray(artData.ownerLogin) ? artData.ownerLogin[0] : (artData.ownerLogin || 'неизвестен');
-                addedItems.articles.push({ slug, title: cleanTitle, owner: ownerStr });
-              }
               const fullStoryStr = String(artData.story || '');
+              const approxBytes = enc.encode(String(artData.title || '') + fullStoryStr).length + 256;
+              const imgCnt = (fullStoryStr.match(/<img\b/gi) || []).length;
+              const curMeta = existingArtsMap.get(slug);
+
+              if (curMeta) {
+                const sameUpdatedAt = Number(curMeta.updatedAt || 0) === Number(artData.updatedAt || 0);
+                const sameTitle = String(curMeta.title || '') === String(artData.title || slug);
+                const sameOwner = String(curMeta.ownerUid || '') === String(artData.ownerUid || '') &&
+                  String(curMeta.ownerLogin || '') === String(artData.ownerLogin || '');
+                const samePrivacy = Boolean(curMeta.isPrivate) === Boolean(artData.isPrivate);
+                const sameSize = Number(curMeta.bytesSize || 0) === approxBytes;
+                const sameTags = JSON.stringify(curMeta.tags || []) === JSON.stringify(artData.tags || []);
+                if (sameUpdatedAt && sameTitle && sameOwner && samePrivacy && sameSize && sameTags) {
+                  skippedUnchangedCount++;
+                  return;
+                }
+              }
+
+              const tmpT = document.createElement('div');
+              tmpT.innerHTML = artData.title || slug;
+              const cleanTitle = tmpT.innerText.trim() || slug;
+              const ownerStr = Array.isArray(artData.ownerLogin) ? artData.ownerLogin[0] : (artData.ownerLogin || 'неизвестен');
+
+              if (!curMeta) {
+                addedItems.articles.push({ slug, title: cleanTitle, owner: ownerStr });
+              } else {
+                updatedArticlesCount++;
+                addedItems.articles.push({ slug, title: `${cleanTitle} (обновлена)`, owner: ownerStr });
+              }
+
               const chunks = splitStringByUtf8Bytes(fullStoryStr, 720000);
               const isChunked = chunks.length > 1;
               const docPayload = {
@@ -24469,73 +24544,72 @@
               };
 
               const artRef = db.collection('articles').doc(slug);
+              recordFirestoreOps(0, 2 + (isChunked ? chunks.length : 0));
               await artRef.set(docPayload, { merge: true }).catch(() => {});
 
-              const oldChunks = await artRef.collection('chunks').get().catch(() => null);
-              if (oldChunks && !oldChunks.empty) {
-                await Promise.all(oldChunks.docs.map(d => d.ref.delete().catch(() => {})));
+              if (curMeta || isChunked) {
+                const oldChunks = await artRef.collection('chunks').get().catch(() => null);
+                if (oldChunks && !oldChunks.empty) {
+                  await Promise.all(oldChunks.docs.map(d => d.ref.delete().catch(() => {})));
+                }
               }
               if (isChunked) {
                 for (let i = 0; i < chunks.length; i++) {
-                  await artRef.collection('chunks').doc(String(i)).set({ idx: i, part: chunks[i] }).catch(() => {});
-                }
-              }
-
-              const approxBytes = enc.encode(String(artData.title || '') + fullStoryStr).length + 256;
-              const imgCnt = (fullStoryStr.match(/<img\b/gi) || []).length;
-              await db.collection('articles_meta').doc(slug).set({
-                title: artData.title || slug,
-                ownerUid: artData.ownerUid || '',
-                ownerLogin: artData.ownerLogin || '',
-                createdAt: artData.createdAt || artData.updatedAt || Date.now(),
-                updatedAt: artData.updatedAt || Date.now(),
-                isPrivate: Boolean(artData.isPrivate),
-                views: Number(artData.views) || 0,
-                ip: artData.ip || '',
-                countryCode: artData.countryCode || '',
-                userAgent: artData.userAgent || '',
-                bytesSize: approxBytes,
-                imgCount: imgCnt
-              }, { merge: true }).catch(() => {});
-            }, 10);
-
-            const addedArts = addedItems.articles.length;
-            const addedUsers = addedItems.users.length;
-            const addedReps = addedItems.reports.length;
-            const addedBans = addedItems.bans.length;
-            const addedLogs = addedItems.logs.length;
-            const totalAddedAny = addedArts + addedUsers + addedReps + addedBans + addedLogs;
-            const summaryParts = [];
-            if (addedArts > 0) summaryParts.push(`статей: ${addedArts}`);
-            if (addedUsers > 0) summaryParts.push(`польз.: ${addedUsers}`);
-            if (addedReps > 0) summaryParts.push(`жалоб: ${addedReps}`);
-            if (addedBans > 0) summaryParts.push(`банов: ${addedBans}`);
-            if (addedLogs > 0) summaryParts.push(`логов: ${addedLogs}`);
-            const summaryDetails = summaryParts.join(', ');
-
-            const adminActor = getLoginName(currentUser);
-            const restoreLog = totalAddedAny > 0
-              ? `Восстановлен бэкап (добавлено — ${summaryDetails})`
-              : `Восстановлен бэкап (новых записей не добавлено, все данные актуальны)`;
-            writeSiteLog(adminActor ? `${adminActor}: ${restoreLog}` : restoreLog);
-            backupStatusMsg.style.color = '#28a745';
-            if (totalAddedAny > 0) {
-              const savedReportObj = {
-                exportedDate: parsed.exportedDate || formatRuDate(Date.now()),
-                summaryDetails,
-                totalAddedAny,
-                addedItems
-              };
-              try { localStorage.setItem('tgtype_last_restore_diff', JSON.stringify(savedReportObj)); } catch (e) {}
-              if (typeof renderSavedRestoreDiffBanner === 'function') {
-                renderSavedRestoreDiffBanner(savedReportObj);
-              }
-            } else {
-              localStorage.removeItem('tgtype_last_restore_diff');
-              backupStatusMsg.textContent = `Готово! Новых записей не добавлено (все ${artEntries.length} статей и ${usrEntries.length} польз. уже были в базе).`;
-            }
-
-            showToast(totalAddedAny > 0 ? `Добавлено новых: ${totalAddedAny}` : 'Новых записей не найдено');
+await artRef.collection('chunks').doc(String(i)).set({ idx: i, part: chunks[i] }).catch(() => {});
+}
+}
+await db.collection('articles_meta').doc(slug).set({
+title: artData.title || slug,
+tags: Array.isArray(artData.tags) ? artData.tags : [],
+ownerUid: artData.ownerUid || '',
+ownerLogin: artData.ownerLogin || '',
+createdAt: artData.createdAt || artData.updatedAt || Date.now(),
+updatedAt: artData.updatedAt || Date.now(),
+isPrivate: Boolean(artData.isPrivate),
+views: Number(artData.views) || 0,
+ip: artData.ip || '',
+countryCode: artData.countryCode || '',
+userAgent: artData.userAgent || '',
+bytesSize: approxBytes,
+imgCount: imgCnt
+}, { merge: true }).catch(() => {});
+}, 10);
+const restoredNewArts = addedItems.articles.length - updatedArticlesCount;
+const addedUsers = addedItems.users.length;
+const addedReps = addedItems.reports.length;
+const addedBans = addedItems.bans.length;
+const addedLogs = addedItems.logs.length;
+const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + addedBans + addedLogs;
+const summaryParts = [];
+if (restoredNewArts > 0) summaryParts.push(восстановлено статей: ${restoredNewArts});
+if (updatedArticlesCount > 0) summaryParts.push(обновлено статей: ${updatedArticlesCount});
+if (addedUsers > 0) summaryParts.push(польз.: ${addedUsers});
+if (addedReps > 0) summaryParts.push(жалоб: ${addedReps});
+if (addedBans > 0) summaryParts.push(банов: ${addedBans});
+if (addedLogs > 0) summaryParts.push(логов: ${addedLogs});
+const summaryDetails = summaryParts.join(', ');
+const adminActor = getLoginName(currentUser);
+const restoreLog = totalChangedAny > 0
+? Восстановлен бэкап (${summaryDetails}; пропущено без изменений: ${skippedUnchangedCount})
+: Восстановлен бэкап (изменений не найдено, пропущено: ${skippedUnchangedCount});
+writeSiteLog(adminActor ? ${adminActor}: ${restoreLog} : restoreLog);
+backupStatusMsg.style.color = '#28a745';
+if (totalChangedAny > 0) {
+const savedReportObj = {
+exportedDate: parsed.exportedDate || formatRuDate(Date.now()),
+summaryDetails,
+totalAddedAny: totalChangedAny,
+addedItems
+};
+try { localStorage.setItem('tgtype_last_restore_diff', JSON.stringify(savedReportObj)); } catch (e) {}
+if (typeof renderSavedRestoreDiffBanner === 'function') {
+renderSavedRestoreDiffBanner(savedReportObj);
+}
+} else {
+localStorage.removeItem('tgtype_last_restore_diff');
+backupStatusMsg.textContent = Готово! Все записи в базе уже совпадают с бэкапом (пропущено без траты квот: ${skippedUnchangedCount}).;
+}
+showToast(totalChangedAny > 0 ? Восстановлено/обновлено: ${totalChangedAny} : 'Все записи уже актуальны');
 
           } catch (err) {
             backupStatusMsg.style.color = '#d9534f';
