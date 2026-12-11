@@ -16823,9 +16823,10 @@ if (text) {
             countryCode: net.countryCode,
             userAgent: navigator.userAgent || ''
           };
-                    recordFirestoreOps(0, uUid ? 3 : 1);
+                              const syncUserDocsNow = Boolean(uUid && forcePing);
+          recordFirestoreOps(0, syncUserDocsNow ? 3 : 1);
           db.collection('presence').doc(visitorId).set(presencePatch, { merge: true }).catch(err => triggerQuotaExceededBanner(err));
-          if (uUid) {
+          if (syncUserDocsNow) {
             db.collection('users').doc(uUid).set({
               lastLoginAt: Date.now()
             }, { merge: true }).catch(err => triggerQuotaExceededBanner(err));
@@ -16834,6 +16835,7 @@ if (text) {
               lastSeenAt: Date.now()
             }, { merge: true }).catch(err => triggerQuotaExceededBanner(err));
           }
+
         };
                 let presenceIntervalId = null;
         window.restartPresencePingTimer = () => {
@@ -21431,8 +21433,8 @@ if (text) {
             if (att && att.url) {
               if (att.kind === 'image') {
                 mediaHtml = `<div class="sms-msg-media"><img src="${escapeHtml(att.url)}" alt="Фото"></div>`;
-                            } else if (att.kind === 'video') {
-                mediaHtml = `<div class="sms-msg-media"><div class="tg-cloud-media is-video"><video playsinline preload="metadata" src="${escapeHtml(att.url)}"></video></div></div>`;
+                } else if (att.kind === 'video') {
+                mediaHtml = `<div class="sms-msg-media"><div class="tg-cloud-media is-video"><video playsinline preload="none" src="${escapeHtml(att.url)}"></video></div></div>`;
                             } else if (att.kind === 'audio') {
                 const trackTitle = escapeHtml(att.name || 'Аудиозапись');
                 mediaHtml = `
@@ -21448,7 +21450,7 @@ if (text) {
                           <div class="sms-tg-audio-bar" title="Перемотка"><div class="sms-tg-audio-fill"></div></div>
                         </div>
                       </div>
-                      <audio preload="metadata" src="${escapeHtml(att.url)}"></audio>
+                      <audio preload="none" src="${escapeHtml(att.url)}"></audio>
                     </div>
                   </div>`;
               } else if (att.kind === 'embed') {
@@ -21939,7 +21941,6 @@ if (text) {
       titleEl.textContent = 'Панель управления';
       document.title = 'Панель управления';
       setStatus('Подключение к Live-статистике...');
-      setTimeout(() => warmUpLegacyMediaHashesOnce(), 2500);
       const DEFAULT_PANEL_LOG_ROWS = 5;
       const EXPANDED_PANEL_LOG_ROWS = Math.max(25, DEFAULT_PANEL_LOG_ROWS * 5);
       const startOfDay = new Date();
@@ -30522,13 +30523,12 @@ const titleText = titleEl.innerText.trim();
           }
         };
 
-        Promise.all([
+               Promise.all([
           Promise.all(imgbbImgEls.map(async im => {
             const cached = Number(im.dataset?.imgbbBytes) || 0;
             if (cached > 0) return cached;
             const srcUrl = im.getAttribute('src') || '';
-            const headLen = await fetchUrlBytesWithTimeout(srcUrl, false);
-            return headLen > 0 ? headLen : fetchUrlBytesWithTimeout(srcUrl, true);
+            return fetchUrlBytesWithTimeout(srcUrl, false);
           })),
           Promise.all(cloudMediaEls.map(async el => {
             const cached = Number(el.dataset?.bytes) || 0;
@@ -30536,7 +30536,9 @@ const titleText = titleEl.innerText.trim();
             const mediaUrl = el.querySelector('audio[src], video[src]')?.getAttribute('src') || '';
             return fetchUrlBytesWithTimeout(mediaUrl, false);
           }))
-        ]).then(([imgbbSizes, cloudSizes]) => {
+        ])
+
+            .then(([imgbbSizes, cloudSizes]) => {
           const imgbbImgsBytes = imgbbSizes.reduce((acc, b) => acc + b, 0);
           const cloudMediaBytes = cloudSizes.reduce((acc, b) => acc + b, 0);
           db.collection('articles_meta').doc(targetSlug).set({
