@@ -24428,11 +24428,43 @@
               });
               await Promise.all(workers);
             };
-
             if (parsed.settings && parsed.settings.global && Object.keys(parsed.settings.global).length > 0) {
-              if (hasSubsetDiff(liveState.cfg, parsed.settings.global, ['forcePingAt'])) {
+              const mergedGlobalPatch = { ...parsed.settings.global };
+              const curPremMap = (liveState.cfg?.premiumUsers && typeof liveState.cfg.premiumUsers === 'object')
+                ? liveState.cfg.premiumUsers
+                : (globalPremiumUsers || {});
+              const backupPremMap = (mergedGlobalPatch.premiumUsers && typeof mergedGlobalPatch.premiumUsers === 'object')
+                ? mergedGlobalPatch.premiumUsers
+                : {};
+              const allPremKeys = new Set([...Object.keys(curPremMap), ...Object.keys(backupPremMap)]);
+              if (allPremKeys.size > 0) {
+                const safeMergedPrem = {};
+                allPremKeys.forEach(rawK => {
+                  const lk = String(rawK || '').trim().toLowerCase();
+                  if (!lk || lk === ADMIN_LOGIN) return;
+                  const curVal = curPremMap[rawK] ?? curPremMap[lk];
+                  const bakVal = backupPremMap[rawK] ?? backupPremMap[lk];
+                  const curUntil = Number(typeof curVal === 'object' ? (curVal?.until || 0) : (curVal || 0));
+                  const bakUntil = Number(typeof bakVal === 'object' ? (bakVal?.until || 0) : (bakVal || 0));
+                  const bestUntil = Math.max(curUntil, bakUntil);
+                  if (bestUntil > 0) {
+                    const curObj = (curVal && typeof curVal === 'object') ? curVal : {};
+                    const bakObj = (bakVal && typeof bakVal === 'object') ? bakVal : {};
+                    safeMergedPrem[lk] = {
+                      ...bakObj,
+                      ...curObj,
+                      until: bestUntil,
+                      uid: curObj.uid || bakObj.uid || '',
+                      emoji: curObj.emoji || bakObj.emoji || ''
+                    };
+                  }
+                });
+                mergedGlobalPatch.premiumUsers = safeMergedPrem;
+              }
+
+              if (hasSubsetDiff(liveState.cfg, mergedGlobalPatch, ['forcePingAt'])) {
                 recordFirestoreOps(0, 1);
-                await db.collection('settings').doc('global').set(parsed.settings.global, { merge: true }).catch(() => {});
+                await db.collection('settings').doc('global').set(mergedGlobalPatch, { merge: true }).catch(() => {});
               } else {
                 skippedUnchangedCount++;
               }
@@ -24444,6 +24476,22 @@
             }
             doneTasks++;
             updateRestoreProgress();
+
+            const safeUsrEntries = usrEntries.map(([uidKey, uBakData]) => {
+              if (!uidKey || !uBakData) return [uidKey, uBakData];
+              const curUser = existingUsersMap.get(uidKey);
+              if (!curUser) return [uidKey, uBakData];
+              const curPremTs = Number(curUser.premiumUntil || 0);
+              const bakPremTs = Number(uBakData.premiumUntil || 0);
+              if (curPremTs > bakPremTs) {
+                return [uidKey, {
+                  ...uBakData,
+                  premiumUntil: curPremTs,
+                  ...(curUser.nickEmoji ? { nickEmoji: curUser.nickEmoji, nickEmojiHidden: Boolean(curUser.nickEmojiHidden) } : {})
+                }];
+              }
+              return [uidKey, uBakData];
+            });
 
             const restoreDiffMap = (colName, entries, existingMap, onDiffItem = null) => runInPool(entries, async ([docId, docData]) => {
               if (!docId || !docData) return;
@@ -24457,11 +24505,12 @@
               await db.collection(colName).doc(docId).set(docData, { merge: true }).catch(() => {});
             });
 
-            await restoreDiffMap('users', usrEntries, existingUsersMap, (id, d, isNew) => {
+            await restoreDiffMap('users', safeUsrEntries, existingUsersMap, (id, d, isNew) => {
               if (isNew) {
                 addedItems.users.push({ login: d.login || id, createdAt: d.createdAt || 0 });
               }
             });
+
             await restoreDiffMap('user_private', privEntries, existingPrivMap);
             await restoreDiffMap('reports', repEntries, existingRepsMap, (id, d, isNew) => {
               if (isNew) {
