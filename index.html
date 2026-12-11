@@ -25153,10 +25153,34 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const saveMaxPostsHourBtn = wrap.querySelector('#saveMaxPostsHourBtn');
       const loginLockMinsInput = wrap.querySelector('#loginLockMinsInput');
       const saveLoginLockMinsBtn = wrap.querySelector('#saveLoginLockMinsBtn');
-
-            const toggleImagesAllowed = wrap.querySelector('#toggleImagesAllowed');
+      const toggleImagesAllowed = wrap.querySelector('#toggleImagesAllowed');
       const toggleImagesSmsOnly = wrap.querySelector('#toggleImagesSmsOnly');
       const toggleCloudSmsOnly = wrap.querySelector('#toggleCloudSmsOnly');
+      const toggleArchivesUpload = wrap.querySelector('#toggleArchivesUpload');
+      if (toggleArchivesUpload) {
+        toggleArchivesUpload.checked = Boolean(archivesUploadEnabled);
+        toggleArchivesUpload.addEventListener('change', async () => {
+          const nextVal = toggleArchivesUpload.checked;
+          toggleArchivesUpload.disabled = true;
+          try {
+            await db.collection('settings').doc('global').set({
+              archivesUploadEnabled: nextVal
+            }, { merge: true });
+            archivesUploadEnabled = nextVal;
+            localStorage.setItem('tgtype_archives_enabled', nextVal ? '1' : '0');
+            const adminActor = getLoginName(currentUser);
+            const msg = nextVal ? 'Включена загрузка архивов (.zip, .rar, .7z)' : 'Отключена загрузка архивов (.zip, .rar, .7z)';
+            writeSiteLog(adminActor ? `${adminActor}: ${msg}` : msg);
+            showToast(nextVal ? 'Загрузка архивов включена' : 'Загрузка архивов выключена');
+          } catch (err) {
+            toggleArchivesUpload.checked = !nextVal;
+            showToast('Ошибка сохранения: ' + err.message, true);
+          } finally {
+            toggleArchivesUpload.disabled = false;
+          }
+        });
+      }
+
       const imgAllowStatusBadge = wrap.querySelector('#imgAllowStatusBadge');
       const imgStorageSubControls = wrap.querySelector('#imgStorageSubControls');
       const toggleImgbbStorageBtn = wrap.querySelector('#toggleImgbbStorageBtn');
@@ -26422,9 +26446,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           const wVal = Number(liveState.cfg.imgCompressMaxWidth);
           imgMaxWidthInput.value = (!isNaN(wVal) && wVal >= 200 && wVal <= 4000) ? String(Math.round(wVal)) : '850';
         }
-        if (disableDmToggle && !disableDmToggle.disabled) {
+               if (disableDmToggle && !disableDmToggle.disabled) {
           disableDmToggle.checked = Boolean(liveState.cfg.disableDirectMessages);
         }
+        if (toggleArchivesUpload && !toggleArchivesUpload.disabled) {
+          toggleArchivesUpload.checked = liveState.cfg.archivesUploadEnabled !== false;
+        }
+
                 if (typeof syncLogVisitsPillBtn === 'function' && !toggleLogSiteVisitsBtn?.disabled) {
           syncLogVisitsPillBtn(Boolean(liveState.cfg.logSiteVisitsEnabled));
         }
