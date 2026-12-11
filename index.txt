@@ -7550,12 +7550,12 @@
       resizeSnow();
       window.addEventListener('resize', resizeSnow);
       snowCanvas._resizeHandler = resizeSnow;
-
-      // 3 слоя глубины как на форуме (дальний, средний, передний)
+        
+      // 3 слоя глубины (скорость в пикселях в секунду, не зависит от 60/120/144 Гц)
       const layers = [
-        { ratio: 0.45, rMin: 1.0, rMax: 1.8, vyMin: 0.65, vyMax: 1.05, vxBase: 0.35, aMin: 0.25, aMax: 0.45 },
-        { ratio: 0.35, rMin: 1.9, rMax: 2.8, vyMin: 1.15, vyMax: 1.65, vxBase: 0.55, aMin: 0.45, aMax: 0.70 },
-        { ratio: 0.20, rMin: 2.9, rMax: 4.0, vyMin: 1.70, vyMax: 2.30, vxBase: 0.80, aMin: 0.65, aMax: 0.90 }
+        { ratio: 0.45, rMin: 1.0, rMax: 1.7, vyMin: 18, vyMax: 30, vxBase: 8, aMin: 0.25, aMax: 0.45 },
+        { ratio: 0.35, rMin: 1.8, rMax: 2.6, vyMin: 32, vyMax: 48, vxBase: 14, aMin: 0.45, aMax: 0.70 },
+        { ratio: 0.20, rMin: 2.7, rMax: 3.6, vyMin: 50, vyMax: 72, vxBase: 20, aMin: 0.65, aMax: 0.90 }
       ];
 
       const totalCount = Math.min(180, Math.max(95, Math.floor((window.innerWidth * window.innerHeight) / 11000)));
@@ -7616,15 +7616,20 @@
         c.closePath();
         c.fill();
       }
+        
+      let lastSnowFrameAt = performance.now();
+      function drawSnow(now = performance.now()) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastSnowFrameAt) / 1000));
+        lastSnowFrameAt = now;
 
-      function drawSnow() {
         ctx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
         const isDark = document.documentElement.classList.contains('dark');
         ctx.globalCompositeOperation = 'source-over';
 
         for (const f of snowFlakes) {
-          f.y += f.vy;
-          f.x += f.vx + Math.sin(f.y * 0.012 + f.phase) * 0.2;
+          f.y += f.vy * dt;
+          f.x += (f.vx + Math.sin(f.y * 0.012 + f.phase) * 8) * dt;
+
 
           if (f.y > snowCanvas.height + 6) {
             f.y = -6;
