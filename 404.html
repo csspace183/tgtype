@@ -22038,6 +22038,8 @@ if (text) {
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
       const todayKey = `${startOfDay.getFullYear()}-${String(startOfDay.getMonth() + 1).padStart(2, '0')}-${String(startOfDay.getDate()).padStart(2, '0')}`;
+      const yesterdayDate = new Date(startOfDay.getTime() - 86400000);
+      const yesterdayKey = `${yesterdayDate.getFullYear()}-${String(yesterdayDate.getMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getDate()).padStart(2, '0')}`;
       const loadedFlags = {
         settings: false,
         presence: false,
@@ -23121,23 +23123,30 @@ if (text) {
       const todayVisitorsBoxTitle = wrap.querySelector('#todayVisitorsBoxTitle');
       const todayVisitorsBody = wrap.querySelector('#todayVisitorsBody');
       const collapseTodayVisitorsBtn = wrap.querySelector('#collapseTodayVisitorsBtn');
-
+      let onlyNewTodayVisitors = false;
+      const openTodayVisitorsWithFilter = (newOnlyMode = false) => {
+        onlyNewTodayVisitors = Boolean(newOnlyMode);
+        if (quotaHeavyExpandedBox && quotaHeavyExpandedBox.style.display !== 'none') {
+          quotaHeavyExpandedBox.style.display = 'none';
+          if (toggleHeavyListBtn) toggleHeavyListBtn.textContent = 'Развернуть ▾';
+        }
+        todayVisitorsBox.style.display = 'block';
+        todayVisitorsBox.classList.remove('is-collapsed');
+        if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.textContent = 'Свернуть ▴';
+        renderLivePanel();
+      };
       const toggleTodayVisitorsVisibility = () => {
         const isCurrentlyOpen = todayVisitorsBox.style.display !== 'none' && !todayVisitorsBox.classList.contains('is-collapsed');
         if (isCurrentlyOpen) {
+          onlyNewTodayVisitors = false;
           todayVisitorsBox.classList.add('is-collapsed');
           todayVisitorsBox.style.display = 'none';
           if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.textContent = 'Развернуть ▾';
         } else {
-          if (quotaHeavyExpandedBox && quotaHeavyExpandedBox.style.display !== 'none') {
-            quotaHeavyExpandedBox.style.display = 'none';
-            if (toggleHeavyListBtn) toggleHeavyListBtn.textContent = 'Развернуть ▾';
-          }
-          todayVisitorsBox.style.display = 'block';
-          todayVisitorsBox.classList.remove('is-collapsed');
-          if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.textContent = 'Свернуть ▴';
+          openTodayVisitorsWithFilter(false);
         }
       };
+
       if (todayVisitorsHead) {
         todayVisitorsHead.addEventListener('click', e => {
           if (e.target.closest('#toggleTodayVisitorsBtn')) return;
@@ -25888,24 +25897,25 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             });
           }
         }
-
-                // 3. Онлайн сейчас и уникальные за сегодня (дедупликация по логину для авторизованных и по IP/ID для гостей)
+        // 3. Онлайн сейчас и уникальные за сегодня (дедупликация по логину для авторизованных и по IP/ID для гостей)
         const onlineUsersList = [];
         const uniqueVisitorsSet = new Set();
-        const addUniqueVisitor = (rec, fallbackIdx = 0) => {
-          if (!rec) return;
+        const yesterdayVisitorsSet = new Set();
+        const getVisitorDedupKey = (rec, fallbackIdx = 0) => {
           const login = String(rec.user || '').trim().toLowerCase();
-          if (login && login !== 'гость') {
-            uniqueVisitorsSet.add('u:' + login);
-          } else if (rec.ip && rec.ip !== 'не определён' && rec.ip !== '—') {
-            uniqueVisitorsSet.add('ip:' + rec.ip);
-          } else {
-            uniqueVisitorsSet.add('vid:' + (rec.id || fallbackIdx));
-          }
+          if (login && login !== 'гость') return 'u:' + login;
+          if (rec.ip && rec.ip !== 'не определён' && rec.ip !== '—') return 'ip:' + rec.ip;
+          return 'vid:' + (rec.id || fallbackIdx);
         };
-                const onlineThreshMs = getOnlineThresholdMs();
-        liveState.presenceDocs.forEach((d, idx) => {
-          addUniqueVisitor(d, idx);
+        const todayPresenceDocs = liveState.presenceDocs.filter(d => d && (d.day === todayKey || (!d.day && Number(d.lastSeen || 0) >= dayStartTs)));
+        const yesterdayPresenceDocs = liveState.presenceDocs.filter(d => d && d.day === yesterdayKey);
+        yesterdayPresenceDocs.forEach((d, idx) => {
+          yesterdayVisitorsSet.add(getVisitorDedupKey(d, idx));
+        });
+
+        const onlineThreshMs = getOnlineThresholdMs();
+        todayPresenceDocs.forEach((d, idx) => {
+          uniqueVisitorsSet.add(getVisitorDedupKey(d, idx));
           if (d && !d.isOffline && d.lastSeen && (now - d.lastSeen) <= onlineThreshMs) {
             onlineUsersList.push(d);
           }
@@ -25914,6 +25924,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         if (onlineUsersList.length === 0) {
           const fallbackSelf = {
             id: 'self',
+            day: todayKey,
             user: getLoginName(currentUser) || 'lordman',
             path: '/panel',
             ip: cachedClientIp || '—',
@@ -25922,13 +25933,33 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             lastSeen: now
           };
           onlineUsersList.push(fallbackSelf);
-          addUniqueVisitor(fallbackSelf, 0);
+          uniqueVisitorsSet.add(getVisitorDedupKey(fallbackSelf, 0));
         }
         onlineUsersList.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
         const onlineCount = onlineUsersList.length;
         const uniqueTodayTotal = Math.max(uniqueVisitorsSet.size, 1);
-        statUniqueTodayVal.textContent = String(uniqueTodayTotal);
-        if (todayVisitorsBoxTitle) todayVisitorsBoxTitle.textContent = `Посетители за сегодня (${uniqueTodayTotal})`;
+        let newTodayVisitorsCount = 0;
+        uniqueVisitorsSet.forEach(k => {
+          if (!yesterdayVisitorsSet.has(k)) newTodayVisitorsCount++;
+        });
+        statUniqueTodayVal.innerHTML = newTodayVisitorsCount > 0
+          ? `${uniqueTodayTotal} <a href="#new-visitors" id="openNewTodayVisitorsLink" style="color:#28a745; font-size:18px; text-decoration:none; cursor:pointer;" title="Показать новых уникальных посетителей за сегодня (не заходили вчера)">(+${newTodayVisitorsCount})</a>`
+          : `${uniqueTodayTotal}`;
+        statUniqueTodayVal.querySelector('#openNewTodayVisitorsLink')?.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          openTodayVisitorsWithFilter(true);
+        });
+        if (todayVisitorsBoxTitle) {
+          todayVisitorsBoxTitle.innerHTML = onlyNewTodayVisitors
+            ? `Новые посетители за сегодня (${newTodayVisitorsCount}) <button type="button" id="resetNewVisitorsFilterBtn" class="panel-online-btn" style="margin-left:8px; padding:2px 8px; font-size:11px;">Показать всех (${uniqueTodayTotal})</button>`
+            : `Посетители за сегодня (${uniqueTodayTotal})`;
+          todayVisitorsBoxTitle.querySelector('#resetNewVisitorsFilterBtn')?.addEventListener('click', e => {
+            e.stopPropagation();
+            openTodayVisitorsWithFilter(false);
+          });
+        }
+
                if (todayVisitorsSummary) {
           const usersByReg = [...liveState.userDocs]
             .filter(u => u && u.login)
@@ -25943,15 +25974,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             : `<b>—</b>`;
           todayVisitorsSummary.innerHTML = `<div>Регистрации за сегодня: ${regCountHtml}</div><div>Последний: ${latestUserHtml}</div>`;
         }
-        if (todayVisitorsBody) {
+                if (todayVisitorsBody) {
           const uniqueMap = new Map();
-          const allTodaySource = liveState.presenceDocs.length > 0 ? liveState.presenceDocs : onlineUsersList;
+          const allTodaySource = todayPresenceDocs.length > 0 ? todayPresenceDocs : onlineUsersList;
           allTodaySource.forEach((rec, idx) => {
             if (!rec) return;
-            const lKey = String(rec.user || '').trim().toLowerCase();
-            const dedupKey = (lKey && lKey !== 'гость')
-              ? ('u:' + lKey)
-              : ((rec.ip && rec.ip !== 'не определён' && rec.ip !== '—') ? ('ip:' + rec.ip) : ('vid:' + (rec.id || idx)));
+            const dedupKey = getVisitorDedupKey(rec, idx);
+            if (onlyNewTodayVisitors && yesterdayVisitorsSet.has(dedupKey)) return;
             const existing = uniqueMap.get(dedupKey);
             if (!existing || (Number(rec.lastSeen) || 0) > (Number(existing.lastSeen) || 0)) {
               uniqueMap.set(dedupKey, rec);
@@ -27372,13 +27401,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           updatePanelSyncLabel();
           setStatus('Ошибка Live-синхронизации настроек: ' + err.message, 'error');
         }),
-                db.collection('presence').where('day', '==', todayKey).onSnapshot(snap => {
+         db.collection('presence').where('day', 'in', [todayKey, yesterdayKey]).onSnapshot(snap => {
           hasFirestoreError = false;
           trackSnapReads(snap);
           liveState.presenceDocs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           loadedFlags.presence = true;
           renderLivePanel();
         }, () => { loadedFlags.presence = true; onSnapErr(); renderLivePanel(); }),
+
                 db.collection('users').onSnapshot(snap => {
           trackSnapReads(snap);
 
