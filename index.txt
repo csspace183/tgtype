@@ -6860,22 +6860,54 @@
         }, 280);
       }
     });
-                        const scrollTopBtn = document.getElementById('scrollTopBtn');
+                            const scrollTopBtn = document.getElementById('scrollTopBtn');
     let lastScrollTopForBtn = window.scrollY || 0;
     let scrollBtnGoDown = true;
+    let scrollBtnHideTimer = null;
+    let isScrollBtnHovered = false;
+
+    function scheduleScrollBtnAutoHide() {
+      if (scrollBtnHideTimer) clearTimeout(scrollBtnHideTimer);
+      scrollBtnHideTimer = setTimeout(() => {
+        scrollBtnHideTimer = null;
+        if (!isScrollBtnHovered && scrollTopBtn) {
+          scrollTopBtn.classList.remove('visible');
+        }
+      }, 2500);
+    }
+
+    if (scrollTopBtn) {
+      scrollTopBtn.addEventListener('mouseenter', () => {
+        isScrollBtnHovered = true;
+        if (scrollBtnHideTimer) {
+          clearTimeout(scrollBtnHideTimer);
+          scrollBtnHideTimer = null;
+        }
+      });
+      scrollTopBtn.addEventListener('mouseleave', () => {
+        isScrollBtnHovered = false;
+        if (scrollTopBtn.classList.contains('visible')) {
+          scheduleScrollBtnAutoHide();
+        }
+      });
+    }
 
     function updateSmartScrollButton() {
       if (!scrollTopBtn) return;
       const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
       const maxScroll = Math.max(0, docHeight - window.innerHeight);
       if (maxScroll < 300) {
+        if (scrollBtnHideTimer) {
+          clearTimeout(scrollBtnHideTimer);
+          scrollBtnHideTimer = null;
+        }
         scrollTopBtn.classList.remove('visible', 'is-down');
         lastScrollTopForBtn = window.scrollY || 0;
         return;
       }
       const curY = Math.max(0, window.scrollY || 0);
       const deltaY = curY - lastScrollTopForBtn;
-      if (curY <= 260) {
+      if (curY <= 450) {
         scrollBtnGoDown = true;
         lastScrollTopForBtn = curY;
       } else if (curY >= maxScroll - 40) {
@@ -6888,6 +6920,7 @@
       scrollTopBtn.classList.add('visible');
       scrollTopBtn.classList.toggle('is-down', scrollBtnGoDown);
       scrollTopBtn.title = scrollBtnGoDown ? 'В самый низ' : 'Наверх';
+      scheduleScrollBtnAutoHide();
     }
 
     scrollTopBtn.addEventListener('click', () => {
