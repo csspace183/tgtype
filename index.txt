@@ -21651,11 +21651,12 @@
       document.title = 'Панель управления';
       setStatus('Подключение к Live-статистике...');
       setTimeout(() => warmUpLegacyMediaHashesOnce(), 2500);
-
+      const DEFAULT_PANEL_LOG_ROWS = 5;
+      const EXPANDED_PANEL_LOG_ROWS = Math.max(25, DEFAULT_PANEL_LOG_ROWS * 5);
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
       const todayKey = `${startOfDay.getFullYear()}-${String(startOfDay.getMonth() + 1).padStart(2, '0')}-${String(startOfDay.getDate()).padStart(2, '0')}`;
-                const loadedFlags = {
+      const loadedFlags = {
         settings: false,
         presence: false,
         users: false,
@@ -21671,28 +21672,80 @@
 
       const liveState = {
         cfg: {},
-                presenceDocs: [],
+        presenceDocs: [],
         userDocs: [],
         userPrivateMap: {},
         articleDocs: [],
-
         bannedUsers: [],
         bannedIps: [],
         bannedUas: [],
-                         logs: [],
+        logs: [],
         reports: [],
-                logsVisibleCount: 5,
+        logsVisibleCount: DEFAULT_PANEL_LOG_ROWS,
+        logsFetchLimit: DEFAULT_PANEL_LOG_ROWS,
+        logsTotalServerCount: null,
         logsFilter: 'all',
         logsSearchQuery: '',
         logsFullHeight: false,
-        activityVisibleCount: 5,
+        activityVisibleCount: DEFAULT_PANEL_LOG_ROWS,
         activityFilter: 'all',
         activitySearchQuery: '',
         activityTargetUid: '',
         activityTargetVid: '',
         activityTargetLogin: '',
         userCollapsedOverride: null
+      };
 
+      let logsSnapUnsub = null;
+      const fetchTotalLogsCount = async () => {
+        try {
+          const restHost = 'https://firestore.' + 'googleapis.com';
+          const aggUrl = `${restHost}/v1/projects/tgtype-a41aa/databases/(default)/documents:runAggregationQuery`;
+          const idToken = currentUser ? await currentUser.getIdToken().catch(() => '') : '';
+          const headers = { 'Content-Type': 'application/json' };
+          if (idToken) headers['Authorization'] = 'Bearer ' + idToken;
+          const res = await fetch(aggUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              structuredAggregationQuery: {
+                structuredQuery: { from: [{ collectionId: 'logs' }] },
+                aggregations: [{ alias: 'total', count: {} }]
+              }
+            })
+          });
+          if (!res.ok) return;
+          const rows = await res.json();
+          recordFirestoreOps(1, 0);
+          const rawCnt = rows?.[0]?.result?.aggregateFields?.total?.integerValue;
+          if (rawCnt !== undefined) {
+            liveState.logsTotalServerCount = Number(rawCnt);
+            renderLivePanel();
+          }
+        } catch (e) {}
+      };
+
+      const setLogsFetchLimit = (nextLimit) => {
+        const targetLim = nextLimit === Infinity ? 10000 : Math.max(DEFAULT_PANEL_LOG_ROWS, Number(nextLimit) || DEFAULT_PANEL_LOG_ROWS);
+        if (logsSnapUnsub && liveState.logsFetchLimit === targetLim) return;
+        liveState.logsFetchLimit = targetLim;
+        if (logsSnapUnsub) {
+          try { logsSnapUnsub(); } catch (e) {}
+          logsSnapUnsub = null;
+        }
+        let q = db.collection('logs').orderBy('at', 'desc');
+        if (targetLim < 10000) q = q.limit(targetLim);
+        logsSnapUnsub = q.onSnapshot(snap => {
+          trackSnapReads(snap);
+          liveState.logs = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+          if (targetLim >= 10000 || snap.docs.length < targetLim) {
+            liveState.logsTotalServerCount = snap.docs.length;
+          } else if (liveState.logsTotalServerCount !== null && liveState.logsTotalServerCount < snap.docs.length) {
+            liveState.logsTotalServerCount = snap.docs.length;
+          }
+          loadedFlags.logs = true;
+          renderLivePanel();
+        }, () => { loadedFlags.logs = true; renderLivePanel(); });
       };
 
       const wrap = document.createElement('div');
@@ -23580,18 +23633,21 @@
       const logsFilterBar = wrap.querySelector('#logsFilterBar');
       const logsSearchInput = wrap.querySelector('#logsSearchInput');
       const logsFilterPills = wrap.querySelectorAll('[data-log-filter]');
-
       if (logsSearchInput) {
         logsSearchInput.addEventListener('input', () => {
           liveState.logsSearchQuery = logsSearchInput.value.trim().toLowerCase();
-          liveState.logsVisibleCount = 25;
+          const nextLim = liveState.logsSearchQuery ? EXPANDED_PANEL_LOG_ROWS : DEFAULT_PANEL_LOG_ROWS;
+          liveState.logsVisibleCount = nextLim;
+          setLogsFetchLimit(nextLim);
           renderLivePanel();
         });
       }
-           logsFilterPills.forEach(btn => {
+      logsFilterPills.forEach(btn => {
         btn.addEventListener('click', () => {
           liveState.logsFilter = btn.dataset.logFilter || 'all';
-          liveState.logsVisibleCount = liveState.logsFilter === 'all' ? 5 : 25;
+          const nextLim = liveState.logsFilter === 'all' ? DEFAULT_PANEL_LOG_ROWS : EXPANDED_PANEL_LOG_ROWS;
+          liveState.logsVisibleCount = nextLim;
+          setLogsFetchLimit(nextLim);
           logsFilterPills.forEach(b => {
             b.style.borderColor = (b === btn) ? 'var(--text)' : 'var(--border)';
           });
@@ -23635,7 +23691,6 @@
           showToast('Активность скачана');
         });
       }
-
       if (clearActivityBtn) {
         clearActivityBtn.addEventListener('click', async () => {
           clearActivityBtn.disabled = true;
@@ -23650,15 +23705,14 @@
               ...presAll.docs.map(d => d.ref.set({ pageHistory: [] }, { merge: true }).catch(() => {})),
               ...privAll.docs.map(d => d.ref.set({ pageHistory: [] }, { merge: true }).catch(() => {}))
             ]);
-                        const clearedActAt = Date.now();
+            const clearedActAt = Date.now();
             await db.collection('settings').doc('global').set({ activityLastClearedAt: clearedActAt }, { merge: true }).catch(() => {});
             liveState.cfg.activityLastClearedAt = clearedActAt;
             liveState.presenceDocs.forEach(p => { p.pageHistory = []; });
             Object.values(liveState.userPrivateMap || {}).forEach(obj => { obj.pageHistory = []; });
-            liveState.activityVisibleCount = 5;
+            liveState.activityVisibleCount = DEFAULT_PANEL_LOG_ROWS;
             renderLivePanel();
             showToast('Журнал посещений очищен');
-
           } catch (err) {
             alert('Ошибка очистки активности: ' + err.message);
           } finally {
@@ -23668,11 +23722,11 @@
       }
 
       const initPanelParams = new URLSearchParams(window.location.search);
-            if (initPanelParams.get('act_user') || initPanelParams.get('act_uid') || initPanelParams.get('act_vid')) {
+      if (initPanelParams.get('act_user') || initPanelParams.get('act_uid') || initPanelParams.get('act_vid')) {
         liveState.activityTargetLogin = initPanelParams.get('act_user') || '';
         liveState.activityTargetUid = initPanelParams.get('act_uid') || '';
         liveState.activityTargetVid = initPanelParams.get('act_vid') || '';
-        liveState.activityVisibleCount = 25;
+        liveState.activityVisibleCount = EXPANDED_PANEL_LOG_ROWS;
         window.__scrollToActivityOnce = true;
       }
 
@@ -23680,7 +23734,7 @@
         liveState.activityTargetLogin = String(opts.login || '').trim();
         liveState.activityTargetUid = String(opts.uid || '').trim();
         liveState.activityTargetVid = String(opts.presenceId || '').trim();
-        liveState.activityVisibleCount = 25;
+        liveState.activityVisibleCount = EXPANDED_PANEL_LOG_ROWS;
         if (activitySearchInput) activitySearchInput.value = '';
         liveState.activitySearchQuery = '';
         renderLivePanel();
@@ -23694,7 +23748,7 @@
           liveState.activityTargetLogin = '';
           liveState.activityTargetUid = '';
           liveState.activityTargetVid = '';
-          liveState.activityVisibleCount = 5;
+          liveState.activityVisibleCount = DEFAULT_PANEL_LOG_ROWS;
           if (window.location.search.includes('act_')) {
             window.history.replaceState({}, '', '/panel');
           }
@@ -23705,7 +23759,7 @@
       if (activitySearchInput) {
         activitySearchInput.addEventListener('input', () => {
           liveState.activitySearchQuery = activitySearchInput.value.trim().toLowerCase();
-          liveState.activityVisibleCount = 25;
+          liveState.activityVisibleCount = liveState.activitySearchQuery ? EXPANDED_PANEL_LOG_ROWS : DEFAULT_PANEL_LOG_ROWS;
           renderLivePanel();
         });
       }
@@ -23713,7 +23767,7 @@
       activityFilterPills.forEach(btn => {
         btn.addEventListener('click', () => {
           liveState.activityFilter = btn.dataset.actFilter || 'all';
-          liveState.activityVisibleCount = liveState.activityFilter === 'all' ? 5 : 25;
+          liveState.activityVisibleCount = liveState.activityFilter === 'all' ? DEFAULT_PANEL_LOG_ROWS : EXPANDED_PANEL_LOG_ROWS;
           activityFilterPills.forEach(b => {
             b.style.borderColor = (b === btn) ? 'var(--text)' : 'var(--border)';
           });
@@ -23721,21 +23775,32 @@
         });
       });
 
-      downloadLogsBtn.addEventListener('click', () => {
+      downloadLogsBtn.addEventListener('click', async () => {
         if (!liveState.logs.length) return;
-        const sortedForExport = [...liveState.logs].sort((a, b) => (b.at || 0) - (a.at || 0));
-        const lines = sortedForExport.map(item => `[${formatRuDate(item.at)}] ${item.text || ''}`);
-        const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        const dateTag = new Date().toISOString().slice(0, 10);
-        a.href = url;
-        a.download = `tgtype-logs-${dateTag}.txt`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        showToast('Лог скачан');
+        downloadLogsBtn.disabled = true;
+        try {
+          let logsForExport = liveState.logs;
+          if (liveState.logsTotalServerCount === null || liveState.logs.length < liveState.logsTotalServerCount) {
+            const allSnap = await db.collection('logs').orderBy('at', 'desc').get();
+            trackSnapReads(allSnap);
+            logsForExport = allSnap.docs.map(d => ({ docId: d.id, ...d.data() }));
+          }
+          const sortedForExport = [...logsForExport].sort((a, b) => (b.at || 0) - (a.at || 0));
+          const lines = sortedForExport.map(item => `[${formatRuDate(item.at)}] ${item.text || ''}`);
+          const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const dateTag = new Date().toISOString().slice(0, 10);
+          a.href = url;
+          a.download = `tgtype-logs-${dateTag}.txt`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast('Лог скачан');
+        } finally {
+          downloadLogsBtn.disabled = false;
+        }
       });
       const bansContainer = wrap.querySelector('#bansContainer');
       const bansSectionTitle = wrap.querySelector('#bansSectionTitle');
@@ -24839,13 +24904,16 @@
             docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
             await batch.commit();
           }
-                   const clearedAt = Date.now();
+        const clearedAt = Date.now();
           await db.collection('settings').doc('global').set({ logsLastClearedAt: clearedAt }, { merge: true }).catch(() => {});
           liveState.cfg.logsLastClearedAt = clearedAt;
           liveState.logs = [];
-          liveState.logsVisibleCount = 5;
+          liveState.logsTotalServerCount = 0;
+          liveState.logsVisibleCount = DEFAULT_PANEL_LOG_ROWS;
           liveState.logsFullHeight = false;
+          setLogsFetchLimit(DEFAULT_PANEL_LOG_ROWS);
           renderLivePanel();
+
 
           showToast('Журнал событий очищен');
 
@@ -26005,7 +26073,8 @@
           }
           return true;
         });
-        const totalLogsNum = allSortedLogs.length;
+        const totalLogsNum = Math.max(allSortedLogs.length, Number(liveState.logsTotalServerCount) || 0);
+        const isFilteredLogs = liveState.logsFilter !== 'all' || Boolean(liveState.logsSearchQuery);
         const logCountColor = totalLogsNum >= 2500 ? '#d9534f' : (totalLogsNum >= 1000 ? '#f5b014' : '');
         const logCountTitle = totalLogsNum >= 1000 ? ' title="Накопилось много записей — рекомендуется скачать и очистить"' : '';
         const formatLogNumHtml = num => logCountColor
@@ -26013,7 +26082,7 @@
           : String(num);
 
         if (totalLogsNum > 0) {
-          logsSectionTitle.innerHTML = sortedLogs.length !== totalLogsNum
+          logsSectionTitle.innerHTML = isFilteredLogs
             ? `Журнал событий (${sortedLogs.length} из ${formatLogNumHtml(totalLogsNum)})`
             : `Журнал событий (${formatLogNumHtml(totalLogsNum)})`;
         } else {
@@ -26257,23 +26326,27 @@
             ulLogs.appendChild(li);
 
           });
-
           logsContainer.innerHTML = '';
           logsContainer.appendChild(ulLogs);
-                    if (sortedLogs.length > 5) {
+          const knownTotalForButtons = isFilteredLogs
+            ? sortedLogs.length
+            : Math.max(sortedLogs.length, Number(liveState.logsTotalServerCount) || 0);
+
+          if (knownTotalForButtons > DEFAULT_PANEL_LOG_ROWS) {
             const actionsDiv = document.createElement('div');
             actionsDiv.className = 'logs-actions';
             actionsDiv.style.justifyContent = 'flex-start';
             actionsDiv.style.flexWrap = 'wrap';
 
-            if (effectiveCount <= 5) {
-              const previewLimit = Math.min(25, sortedLogs.length);
+            if (effectiveCount <= DEFAULT_PANEL_LOG_ROWS) {
+              const previewLimit = Math.min(EXPANDED_PANEL_LOG_ROWS, knownTotalForButtons);
               const show25Btn = document.createElement('button');
               show25Btn.type = 'button';
               show25Btn.className = 'panel-online-btn';
               show25Btn.textContent = `Показать (${previewLimit}) ▾`;
               show25Btn.addEventListener('click', () => {
                 liveState.logsVisibleCount = previewLimit;
+                setLogsFetchLimit(previewLimit);
                 renderLivePanel();
               });
               actionsDiv.appendChild(show25Btn);
@@ -26283,27 +26356,27 @@
               collapseBtn.className = 'panel-online-btn';
               collapseBtn.textContent = 'Свернуть ▴';
               collapseBtn.addEventListener('click', () => {
-                liveState.logsVisibleCount = 5;
+                liveState.logsVisibleCount = DEFAULT_PANEL_LOG_ROWS;
+                setLogsFetchLimit(DEFAULT_PANEL_LOG_ROWS);
                 renderLivePanel();
               });
               actionsDiv.appendChild(collapseBtn);
             }
 
-            if (effectiveCount < sortedLogs.length) {
+            if (effectiveCount < knownTotalForButtons) {
               const showAllBtn = document.createElement('button');
               showAllBtn.type = 'button';
               showAllBtn.className = 'panel-online-btn';
-              showAllBtn.textContent = `Показать все (${sortedLogs.length}) ▾`;
+              showAllBtn.textContent = `Показать все (${knownTotalForButtons}) ▾`;
               showAllBtn.addEventListener('click', () => {
-                liveState.logsVisibleCount = sortedLogs.length;
+                liveState.logsVisibleCount = Infinity;
+                setLogsFetchLimit(Infinity);
                 renderLivePanel();
               });
               actionsDiv.appendChild(showAllBtn);
             }
             logsContainer.appendChild(actionsDiv);
           }
-
-
 
         }
 
@@ -26482,15 +26555,14 @@
 
             activityContainer.innerHTML = '';
             activityContainer.appendChild(ulAct);
-
-            if (filteredVisits.length > 5) {
+            if (filteredVisits.length > DEFAULT_PANEL_LOG_ROWS) {
               const actActionsDiv = document.createElement('div');
               actActionsDiv.className = 'logs-actions';
               actActionsDiv.style.justifyContent = 'flex-start';
               actActionsDiv.style.flexWrap = 'wrap';
 
-              if (effActCount <= 5) {
-                const pLimit = Math.min(25, filteredVisits.length);
+              if (effActCount <= DEFAULT_PANEL_LOG_ROWS) {
+                const pLimit = Math.min(EXPANDED_PANEL_LOG_ROWS, filteredVisits.length);
                 const show25Btn = document.createElement('button');
                 show25Btn.type = 'button';
                 show25Btn.className = 'panel-online-btn';
@@ -26506,7 +26578,7 @@
                 collapseBtn.className = 'panel-online-btn';
                 collapseBtn.textContent = 'Свернуть ▴';
                 collapseBtn.addEventListener('click', () => {
-                  liveState.activityVisibleCount = 5;
+                  liveState.activityVisibleCount = DEFAULT_PANEL_LOG_ROWS;
                   renderLivePanel();
                 });
                 actActionsDiv.appendChild(collapseBtn);
@@ -26526,6 +26598,7 @@
 
               activityContainer.appendChild(actActionsDiv);
             }
+
           }
         }
 
@@ -26830,20 +26903,16 @@
           renderLivePanel();
         }, () => { loadedFlags.bannedUas = true; renderLivePanel(); }),
 
-                                                     db.collection('logs').orderBy('at', 'desc').limit(500).onSnapshot(snap => {
-          trackSnapReads(snap);
-          liveState.logs = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
-          loadedFlags.logs = true;
-          renderLivePanel();
-        }, () => { loadedFlags.logs = true; renderLivePanel(); }),
-
-        db.collection('reports').orderBy('at', 'desc').limit(50).onSnapshot(snap => {
-          trackSnapReads(snap);
-          liveState.reports = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
-          loadedFlags.reports = true;
-          renderLivePanel();
-        }, () => { loadedFlags.reports = true; renderLivePanel(); })
-
+       (() => {
+          setLogsFetchLimit(DEFAULT_PANEL_LOG_ROWS);
+          fetchTotalLogsCount();
+          return () => {
+            if (logsSnapUnsub) {
+              try { logsSnapUnsub(); } catch (e) {}
+              logsSnapUnsub = null;
+            }
+          };
+        })(),
       );
             // Проверка онлайна синхронно с 45-секундным циклом пинга
       window.refreshPanelOnlineNow = () => {
