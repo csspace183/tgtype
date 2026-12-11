@@ -7551,16 +7551,31 @@
       window.addEventListener('resize', resizeSnow);
       snowCanvas._resizeHandler = resizeSnow;
 
-      const count = Math.min(70, Math.floor(window.innerWidth / 22));
-      snowFlakes = Array.from({ length: count }, () => ({
-        x: Math.random() * snowCanvas.width,
-        y: Math.random() * snowCanvas.height,
-        r: Math.random() * 2.4 + 1.2,
-        vy: Math.random() * 0.9 + 0.45,
-        vx: (Math.random() - 0.5) * 0.5,
-        alpha: Math.random() * 0.5 + 0.35
-      }));
-        
+      // 3 слоя глубины как на форуме (дальний, средний, передний)
+      const layers = [
+        { ratio: 0.45, rMin: 1.0, rMax: 1.8, vyMin: 0.65, vyMax: 1.05, vxBase: 0.35, aMin: 0.25, aMax: 0.45 },
+        { ratio: 0.35, rMin: 1.9, rMax: 2.8, vyMin: 1.15, vyMax: 1.65, vxBase: 0.55, aMin: 0.45, aMax: 0.70 },
+        { ratio: 0.20, rMin: 2.9, rMax: 4.0, vyMin: 1.70, vyMax: 2.30, vxBase: 0.80, aMin: 0.65, aMax: 0.90 }
+      ];
+
+      const totalCount = Math.min(180, Math.max(95, Math.floor((window.innerWidth * window.innerHeight) / 11000)));
+      snowFlakes = [];
+
+      layers.forEach(layer => {
+        const layerCount = Math.round(totalCount * layer.ratio);
+        for (let i = 0; i < layerCount; i++) {
+          snowFlakes.push({
+            x: Math.random() * snowCanvas.width,
+            y: Math.random() * snowCanvas.height,
+            r: layer.rMin + Math.random() * (layer.rMax - layer.rMin),
+            vy: layer.vyMin + Math.random() * (layer.vyMax - layer.vyMin),
+            vx: layer.vxBase + (Math.random() - 0.35) * 0.35,
+            alpha: layer.aMin + Math.random() * (layer.aMax - layer.aMin),
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      });
+
       const SNOW_OBSTACLE_SELECTOR = [
         '.editor-header',
         '#story',
@@ -7606,21 +7621,23 @@
         ctx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
         const isDark = document.documentElement.classList.contains('dark');
         ctx.globalCompositeOperation = 'source-over';
+
         for (const f of snowFlakes) {
           f.y += f.vy;
-          f.x += f.vx + Math.sin(f.y * 0.015) * 0.25;
-          if (f.y > snowCanvas.height + 5) {
-            f.y = -5;
+          f.x += f.vx + Math.sin(f.y * 0.012 + f.phase) * 0.2;
+
+          if (f.y > snowCanvas.height + 6) {
+            f.y = -6;
             f.x = Math.random() * snowCanvas.width;
           }
-          if (f.x > snowCanvas.width + 5) f.x = -5;
-          if (f.x < -5) f.x = snowCanvas.width + 5;
+          if (f.x > snowCanvas.width + 6) f.x = -6;
+          if (f.x < -6) f.x = snowCanvas.width + 6;
 
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
           ctx.fillStyle = isDark
             ? `rgba(255, 255, 255, ${f.alpha})`
-            : `rgba(130, 175, 225, ${f.alpha + 0.15})`;
+            : `rgba(120, 170, 225, ${Math.min(0.95, f.alpha + 0.12)})`;
           ctx.fill();
         }
 
@@ -7650,6 +7667,7 @@
 
       drawSnow();
     }
+
 
     function stopSnowfall() {
       if (snowAnimId) {
