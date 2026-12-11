@@ -22144,11 +22144,18 @@ if (text) {
               <span id="panelLastSyncText">Обновлено: —</span>
             </div>
           </div>
-                    <div class="panel-stats-grid">
+                                        <div class="panel-stats-grid">
             <div class="panel-stat-card">
               <div class="panel-stat-val" id="statUniqueTodayVal">0</div>
-              <div class="panel-stat-lbl" style="margin-top:6px;"><button type="button" id="toggleTodayVisitorsBtn" class="panel-online-btn" style="padding:4px 12px; font-size:12px;">Уникальных посетителей за сегодня</button></div>
+              <div class="panel-stat-lbl">Уникальных посетителей за сегодня</div>
+              <div id="todayVisitorsSummaryBox" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border-light);">
+                <div class="quota-heavy-head" id="todayVisitorsHead" style="cursor:pointer; user-select:none;">
+                  <span class="quota-heavy-summary" id="todayVisitorsSummary">Сейчас онлайн: 0</span>
+                  <button type="button" id="toggleTodayVisitorsBtn" class="panel-online-btn" style="white-space:nowrap; flex-shrink:0;">Развернуть ▾</button>
+                </div>
+              </div>
             </div>
+
                                                <div class="panel-stat-card">
               <div class="panel-stat-val" id="statArticlesTotalVal">0</div>
               <div class="panel-stat-lbl">Всего статей (за сегодня)</div>
@@ -22997,13 +23004,16 @@ if (text) {
       const quotaHeavyExpandedBox = wrap.querySelector('#quotaHeavyExpandedBox');
       const quotaHeavyList = wrap.querySelector('#quotaHeavyList');
       const toggleHeavyListBtn = wrap.querySelector('#toggleHeavyListBtn');
-
       const toggleHeavyListState = () => {
         const willOpen = quotaHeavyExpandedBox.style.display === 'none';
+        if (willOpen && todayVisitorsBox && todayVisitorsBox.style.display !== 'none') {
+          todayVisitorsBox.classList.add('is-collapsed');
+          todayVisitorsBox.style.display = 'none';
+          if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.textContent = 'Развернуть ▾';
+        }
         quotaHeavyExpandedBox.style.display = willOpen ? 'block' : 'none';
         toggleHeavyListBtn.textContent = willOpen ? 'Свернуть ▴' : 'Развернуть ▾';
       };
-
 
       if (quotaHeavyHead) {
         quotaHeavyHead.addEventListener('click', e => {
@@ -23093,7 +23103,8 @@ if (text) {
 
       manualPingNowBtn?.addEventListener('click', triggerGlobalManualPing);
       settingPingNowBtn?.addEventListener('click', triggerGlobalManualPing);
-
+      const todayVisitorsHead = wrap.querySelector('#todayVisitorsHead');
+      const todayVisitorsSummary = wrap.querySelector('#todayVisitorsSummary');
       const toggleTodayVisitorsBtn = wrap.querySelector('#toggleTodayVisitorsBtn');
       const todayVisitorsBox = wrap.querySelector('#todayVisitorsBox');
       const todayVisitorsBoxTitle = wrap.querySelector('#todayVisitorsBoxTitle');
@@ -23105,13 +23116,26 @@ if (text) {
         if (isCurrentlyOpen) {
           todayVisitorsBox.classList.add('is-collapsed');
           todayVisitorsBox.style.display = 'none';
+          if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.textContent = 'Развернуть ▾';
         } else {
+          if (quotaHeavyExpandedBox && quotaHeavyExpandedBox.style.display !== 'none') {
+            quotaHeavyExpandedBox.style.display = 'none';
+            if (toggleHeavyListBtn) toggleHeavyListBtn.textContent = 'Развернуть ▾';
+          }
           todayVisitorsBox.style.display = 'block';
           todayVisitorsBox.classList.remove('is-collapsed');
+          if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.textContent = 'Свернуть ▴';
         }
       };
-           if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.addEventListener('click', toggleTodayVisitorsVisibility);
+      if (todayVisitorsHead) {
+        todayVisitorsHead.addEventListener('click', e => {
+          if (e.target.closest('#toggleTodayVisitorsBtn')) return;
+          toggleTodayVisitorsVisibility();
+        });
+      }
+      if (toggleTodayVisitorsBtn) toggleTodayVisitorsBtn.addEventListener('click', toggleTodayVisitorsVisibility);
       if (collapseTodayVisitorsBtn) collapseTodayVisitorsBtn.addEventListener('click', toggleTodayVisitorsVisibility);
+
       const todayVisitorsHead = todayVisitorsBox?.querySelector('.online-box-head');
       if (todayVisitorsHead) {
         todayVisitorsHead.style.cursor = 'pointer';
@@ -25895,6 +25919,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         const uniqueTodayTotal = Math.max(uniqueVisitorsSet.size, 1);
         statUniqueTodayVal.textContent = String(uniqueTodayTotal);
         if (todayVisitorsBoxTitle) todayVisitorsBoxTitle.textContent = `Посетители за сегодня (${uniqueTodayTotal})`;
+        if (todayVisitorsSummary) {
+          const allRecsSorted = [...(liveState.presenceDocs.length > 0 ? liveState.presenceDocs : onlineUsersList)]
+            .sort((a, b) => (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0));
+          const latestRec = allRecsSorted[0];
+          const latestName = latestRec ? (latestRec.user || 'Гость') : '—';
+          todayVisitorsSummary.innerHTML = `Онлайн: <b style="color:#28a745;">${onlineCount}</b> • Последний: <b>${escapeHtml(latestName)}</b>`;
+        }
 
         if (todayVisitorsBody) {
           const uniqueMap = new Map();
