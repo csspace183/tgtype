@@ -30644,18 +30644,28 @@ const titleText = titleEl.innerText.trim();
       }
 
     });
-
-    // Бесшумная автосинхронизация между всеми открытыми вкладками одной статьи
-
+    // Бесшумная автосинхронизация статьи при возврате на вкладку (сверка по лёгкому articles_meta)
+    let lastSilentArticleSyncAt = Date.now();
     async function syncLatestArticleSilently() {
-                                   if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || isSmsRoute || isUserProfileRoute || lockedPrivateArticle) return;
-
+      if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || isSmsRoute || isUserProfileRoute || lockedPrivateArticle) return;
+      if (document.hidden || window.__tgQuotaExceeded) return;
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
+      if (Date.now() - lastSilentArticleSyncAt < 30000) return;
+      lastSilentArticleSyncAt = Date.now();
+
       try {
+        const metaSnap = await db.collection('articles_meta').doc(currentSlug).get();
+        recordFirestoreOps(1, 0);
+        if (metaSnap.exists) {
+          const metaTs = Number(metaSnap.data()?.updatedAt) || 0;
+          if (metaTs <= currentArticleUpdatedAt) return;
+        }
+
         const snap = await db.collection('articles').doc(currentSlug).get();
         if (!snap.exists) return;
         const fresh = snap.data();
-                const freshTs = Number(fresh.updatedAt) || 0;
+        recordFirestoreOps(1 + (Number(fresh.chunksCount) || 0), 0);
+        const freshTs = Number(fresh.updatedAt) || 0;
         if (freshTs <= currentArticleUpdatedAt) return;
         const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
         isApplyingRemoteLiveEdit = true;
@@ -30684,7 +30694,7 @@ const titleText = titleEl.innerText.trim();
       if (document.visibilityState === 'visible') syncLatestArticleSilently();
     });
     window.addEventListener('focus', syncLatestArticleSilently);
-    setInterval(syncLatestArticleSilently, 2500);
+
          // Автоматическая перезагрузка страницы после выката любого изменения на GitHub Pages
     const initialBuildLabel = (document.getElementById('siteVerBadge')?.textContent || '').trim();
        let baselineHtmlSignature = null;
