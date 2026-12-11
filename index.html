@@ -245,19 +245,19 @@
     .snow-btn.is-fading-in {
       animation: smoothFadeIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
     }
+    а
+        .snow-canvas.active {
+      display: block;
+    }
     .snow-canvas {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       pointer-events: none;
-      z-index: 90;
+      z-index: 1;
       display: none;
     }
-        .snow-canvas.active {
-      display: block;
-    }
-
     /* Кнопка быстрого переключения аккаунта lordman <-> admin слева от темы */
     .switch-acc-btn {
       position: fixed;
@@ -7562,9 +7562,49 @@
         alpha: Math.random() * 0.5 + 0.35
       }));
 
+            const SNOW_OBSTACLE_SELECTOR = [
+        '.panel-section',
+        '.social-profile-card',
+        '.premium-editor-card',
+        '.sms-threads-card',
+        '.sms-chat-card',
+        '.post-item',
+        '.blog-search',
+        '.tg-code-block',
+        '.tg-cloud-media',
+        '.tg-ymusic-embed',
+        '.tg-img-block',
+        '.quota-exceeded-banner.is-visible',
+        '.modal-box',
+        '.tg-audio-gate-box',
+        '.access-dropdown.open',
+        '.floating-mod-menu.open',
+        '.nick-emoji-popover.open',
+        '.tg-admin-img-popover.open',
+        '.sms-msg-ctx-menu.open',
+        '.sms-emoji-popover.open',
+        '.color-popover.open',
+        '.align-popover.open',
+        '.strike-popover.open',
+        '.tg-slash-menu.open'
+      ].join(',');
+
+      function drawRoundedObstacleMask(c, x, y, w, h, r) {
+        const rad = Math.min(r, w / 2, h / 2);
+        c.beginPath();
+        c.moveTo(x + rad, y);
+        c.arcTo(x + w, y, x + w, y + h, rad);
+        c.arcTo(x + w, y + h, x, y + h, rad);
+        c.arcTo(x, y + h, x, y, rad);
+        c.arcTo(x, y, x + w, y, rad);
+        c.closePath();
+        c.fill();
+      }
+
       function drawSnow() {
         ctx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
         const isDark = document.documentElement.classList.contains('dark');
+        ctx.globalCompositeOperation = 'source-over';
         for (const f of snowFlakes) {
           f.y += f.vy;
           f.x += f.vx + Math.sin(f.y * 0.015) * 0.25;
@@ -7582,8 +7622,31 @@
             : `rgba(130, 175, 225, ${f.alpha + 0.15})`;
           ctx.fill();
         }
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = '#000';
+        const pad = 4;
+        document.querySelectorAll(SNOW_OBSTACLE_SELECTOR).forEach(el => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          if (rect.bottom < -pad || rect.top > snowCanvas.height + pad) return;
+          if (rect.right < -pad || rect.left > snowCanvas.width + pad) return;
+          const br = parseFloat(getComputedStyle(el).borderRadius) || 12;
+          drawRoundedObstacleMask(
+            ctx,
+            rect.left - pad,
+            rect.top - pad,
+            rect.width + pad * 2,
+            rect.height + pad * 2,
+            br + pad
+          );
+        });
+        ctx.restore();
+
         snowAnimId = requestAnimationFrame(drawSnow);
       }
+
       drawSnow();
     }
 
