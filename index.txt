@@ -7774,14 +7774,15 @@
       const initEmoji = currentAuthorNickEmoji || cachedByLogin || '';
       const styleAttr = initColor ? ` style="color:${initColor};"` : '';
       const targetAuthorUid = ownerUid || currentArticleOwner || '';
+            const tailHtml = tailText
+        ? `<span class="meta-date-span" title="Нажмите, чтобы изменить строку автора и даты">${escapeHtml(tailText)}</span>`
+        : '';
       if (canClick) {
-        metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(low)}" class="author-profile-link" contenteditable="false"${styleAttr} title="Открыть профиль автора">${escapeHtml(cleanLogin)}</a>${buildAuthorEmojiBadgeHtml(initEmoji, low, targetAuthorUid)}${escapeHtml(tailText || '')}`;
+        metaInfoEl.innerHTML = `<a href="/user/${encodeURIComponent(low)}" class="author-profile-link" contenteditable="false"${styleAttr} title="Открыть профиль автора">${escapeHtml(cleanLogin)}</a>${buildAuthorEmojiBadgeHtml(initEmoji, low, targetAuthorUid)}${tailHtml}`;
       } else {
-        metaInfoEl.innerHTML = `<span class="author-role-name"${styleAttr}>${escapeHtml(cleanLogin)}</span>${buildAuthorEmojiBadgeHtml(initEmoji, low, targetAuthorUid)}${escapeHtml(tailText || '')}`;
+        metaInfoEl.innerHTML = `<span class="author-role-name"${styleAttr}>${escapeHtml(cleanLogin)}</span>${buildAuthorEmojiBadgeHtml(initEmoji, low, targetAuthorUid)}${tailHtml}`;
       }
       bindAuthorEmojiPopover(metaInfoEl);
-
-
       if (!db || !window.__tgAuthReady) {
         pendingAuthorMetaSync = { rawLogin: cleanLogin, tailText, ownerUid };
         return;
@@ -8851,7 +8852,87 @@
       updatePublishState();
       saveDraftToLocal();
     });
-    metaInfoEl.addEventListener('input', updatePublishState);
+        metaInfoEl.addEventListener('input', updatePublishState);
+    metaInfoEl.addEventListener('click', e => {
+      if (!isViewMode || !currentSlug || !db || !currentUser || !isAdmin(currentUser)) return;
+      if (e.target.closest('a, button, input, .author-emoji-info-wrap')) return;
+      const clickedDate = e.target.closest('.meta-date-span');
+      if (!clickedDate && metaInfoEl.querySelector('.author-profile-link')) return;
+      if (metaInfoEl.querySelector('.meta-inline-edit-wrap')) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const prevHtml = metaInfoEl.innerHTML;
+      const currentRawText = metaInfoEl.innerText.replace(/\s+/g, ' ').trim();
+
+      const editWrap = document.createElement('span');
+      editWrap.className = 'meta-inline-edit-wrap';
+      editWrap.style.cssText = 'display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;';
+      editWrap.innerHTML = `
+        <input type="text" class="meta-inline-inp" value="${escapeHtml(currentRawText)}" maxlength="140" style="width:270px; max-width:72vw; padding:3px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; outline:none;">
+        <button type="button" class="panel-online-btn meta-inline-ok" style="padding:3px 10px; border-color:#28a745; color:#28a745;">ОК</button>
+        <button type="button" class="panel-online-btn meta-inline-cancel" style="padding:3px 8px;">✕</button>
+      `;
+
+      metaInfoEl.innerHTML = '';
+      metaInfoEl.appendChild(editWrap);
+
+      const inp = editWrap.querySelector('.meta-inline-inp');
+      const okBtn = editWrap.querySelector('.meta-inline-ok');
+      const cancelBtn = editWrap.querySelector('.meta-inline-cancel');
+
+      const cancelEdit = () => {
+        metaInfoEl.innerHTML = prevHtml;
+        bindAuthorEmojiPopover(metaInfoEl);
+      };
+
+      const saveCustomMeta = async () => {
+        const nextVal = inp.value.trim();
+        okBtn.disabled = true;
+        cancelBtn.disabled = true;
+        try {
+          if (!nextVal) {
+            await db.collection('articles').doc(currentSlug).update({
+              customMeta: firebase.firestore.FieldValue.delete()
+            });
+            window.__hasManualCustomMeta = false;
+            const datePart = currentArticleUpdatedAt ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
+            renderArticleAuthorMeta(currentArticleOwnerLogin || getLoginName(currentUser), datePart, currentArticleOwner || '');
+            showToast('Строка автора и даты сброшена по умолчанию');
+          } else {
+            await db.collection('articles').doc(currentSlug).update({
+              customMeta: nextVal
+            });
+            window.__hasManualCustomMeta = true;
+            metaInfoEl.innerHTML = `<span class="meta-date-span" title="Нажмите, чтобы изменить строку">${escapeHtml(nextVal)}</span>`;
+            const actor = getLoginName(currentUser);
+            writeSiteLog(actor ? `${actor}: Изменил строку даты/автора в (/${currentSlug})` : `Изменил строку даты/автора в (/${currentSlug})`);
+            showToast('Строка сохранена');
+          }
+        } catch (err) {
+          okBtn.disabled = false;
+          cancelBtn.disabled = false;
+          showToast('Ошибка сохранения: ' + err.message, true);
+        }
+      };
+
+      okBtn.addEventListener('click', ev => { ev.stopPropagation(); saveCustomMeta(); });
+      cancelBtn.addEventListener('click', ev => { ev.stopPropagation(); cancelEdit(); });
+      inp.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          saveCustomMeta();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          cancelEdit();
+        }
+      });
+
+      inp.focus();
+      inp.select();
+    });
+
        function formatRuDate(timestamp) {
       if (!timestamp) return '—';
       return new Date(timestamp).toLocaleString('ru-RU', {
@@ -28916,18 +28997,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           const canKeepSavedEmoji = !rawAuthorLow || rawAuthorLow === ADMIN_LOGIN || isLoginPremiumNow(rawAuthorLow);
           currentAuthorNickEmoji = canKeepSavedEmoji ? extractSingleEmoji(data.ownerEmoji || '') : '';
           const authorDisplay = rawAuthor || (data.author ? data.author.replace(/<[^>]*>/g, '').trim() : '');
+          window.__hasManualCustomMeta = false;
           if (data.customMeta !== undefined && String(data.customMeta).trim() !== '') {
             const customStr = String(data.customMeta);
-            const cleanBaseAuthor = authorDisplay.replace(/[^\x20-\x7E]/g, '').trim();
-            if (cleanBaseAuthor && customStr.startsWith(cleanBaseAuthor)) {
-              const afterLogin = customStr.slice(cleanBaseAuthor.length);
-              const dotPos = afterLogin.indexOf(' • ');
-              const tailPart = dotPos > -1 ? afterLogin.slice(dotPos) : '';
-              renderArticleAuthorMeta(cleanBaseAuthor, tailPart, data.ownerUid || '');
-            } else {
-              metaInfoEl.textContent = customStr;
-            }
+            const isSystemSl = ['changelog', 'start', 'security', 'rules', 'premium'].includes(slug);
+            if (!isSystemSl) window.__hasManualCustomMeta = true;
+            metaInfoEl.innerHTML = `<span class="meta-date-span" title="Нажмите, чтобы изменить строку">${escapeHtml(customStr)}</span>`;
           } else if (authorDisplay) {
+
             const datePart = data.updatedAt ? ` • ${formatRuDate(data.updatedAt)}` : '';
             renderArticleAuthorMeta(authorDisplay, datePart, data.ownerUid || '');
           } else {
@@ -30053,12 +30130,13 @@ const titleText = titleEl.innerText.trim();
           countryCode: netInfo.countryCode || '',
           userAgent: navigator.userAgent || ''
         };
-        const isSystemSitePage = ['changelog', 'start', 'security', 'rules', 'premium'].includes(targetSlug);
+                const isSystemSitePage = ['changelog', 'start', 'security', 'rules', 'premium'].includes(targetSlug);
         if (isSystemSitePage) {
           payload.customMeta = `Последнее обновление • ${formatRuDate(now)}`;
-        } else {
+        } else if (!window.__hasManualCustomMeta) {
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
+
                                 let authorChangedLogDetail = null;
         const explicitMetaAuthor = String(metaInfoEl.dataset.chosenAuthor || '').trim();
         if (!currentArticleOwner) {
@@ -30263,11 +30341,12 @@ const titleText = titleEl.innerText.trim();
         const savedAuthorDisplay = payload.ownerLogin || currentArticleOwnerLogin || getLoginName(currentUser);
         const savedOwnerUid = payload.ownerUid || currentArticleOwner || '';
         const cleanSavedLogin = String(savedAuthorDisplay || '').replace(/[^\x20-\x7E]/g, '').trim();
-               if (isSystemSitePage && payload.customMeta !== undefined) {
+                       if (isSystemSitePage && payload.customMeta !== undefined) {
           metaInfoEl.textContent = String(payload.customMeta || '');
-        } else {
+        } else if (!window.__hasManualCustomMeta) {
           renderArticleAuthorMeta(cleanSavedLogin, ` • ${formatRuDate(now)}`, savedOwnerUid);
         }
+
         currentArticleUpdatedAt = now;
         currentSlug = targetSlug;
                 window.history.pushState({}, '', '/' + targetSlug);
