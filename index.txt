@@ -30504,40 +30504,46 @@ const titleText = titleEl.innerText.trim();
                 const dbImgsCount = allSavedImgs.filter(s => s.startsWith('data:image/')).length;
         const cloudMediaEls = Array.from(tmpLogBox.querySelectorAll('.tg-cloud-media')).filter(el => el.querySelector('audio[src], video[src]'));
         const cloudMediaCount = cloudMediaEls.length;
-
-        const fetchUrlBytesWithTimeout = async (url, useGet = false) => {
+        const fetchUrlBytesWithTimeout = async (url, useRangeProbe = false) => {
           if (!url) return 0;
           const ctrl = new AbortController();
           const tid = setTimeout(() => ctrl.abort(), 3000);
           try {
-            const res = await fetch(url, { method: useGet ? 'GET' : 'HEAD', signal: ctrl.signal });
+            const opts = useRangeProbe
+              ? { method: 'GET', headers: { Range: 'bytes=0-0' }, signal: ctrl.signal }
+              : { method: 'HEAD', signal: ctrl.signal };
+            const res = await fetch(url, opts);
             clearTimeout(tid);
-            if (!useGet) {
+            if (!useRangeProbe) {
               return Number(res.headers.get('content-length') || 0);
             }
-            const buf = await res.arrayBuffer();
-            return buf.byteLength || 0;
+            const cr = res.headers.get('content-range') || '';
+            const m = cr.match(/\/(\d+)$/);
+            if (m) return Number(m[1]) || 0;
+            if (res.status === 200) return Number(res.headers.get('content-length') || 0);
+            return 0;
           } catch (e) {
             clearTimeout(tid);
             return 0;
           }
         };
 
-               Promise.all([
+        Promise.all([
           Promise.all(imgbbImgEls.map(async im => {
             const cached = Number(im.dataset?.imgbbBytes) || 0;
             if (cached > 0) return cached;
             const srcUrl = im.getAttribute('src') || '';
-            return fetchUrlBytesWithTimeout(srcUrl, false);
+            const headLen = await fetchUrlBytesWithTimeout(srcUrl, false);
+            return headLen > 0 ? headLen : fetchUrlBytesWithTimeout(srcUrl, true);
           })),
           Promise.all(cloudMediaEls.map(async el => {
             const cached = Number(el.dataset?.bytes) || 0;
             if (cached > 0) return cached;
             const mediaUrl = el.querySelector('audio[src], video[src]')?.getAttribute('src') || '';
-            return fetchUrlBytesWithTimeout(mediaUrl, false);
+            const headLen = await fetchUrlBytesWithTimeout(mediaUrl, false);
+            return headLen > 0 ? headLen : fetchUrlBytesWithTimeout(mediaUrl, true);
           }))
         ])
-
             .then(([imgbbSizes, cloudSizes]) => {
           const imgbbImgsBytes = imgbbSizes.reduce((acc, b) => acc + b, 0);
           const cloudMediaBytes = cloudSizes.reduce((acc, b) => acc + b, 0);
