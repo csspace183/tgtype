@@ -9717,14 +9717,14 @@
     }
 
     function buildAndInsertCodeBlock(opts = {}) {
-      const {
+            const {
         text = '',
         title = 'code',
         version = '',
         customTitle = false,
-        focusCode = false
+        focusCode = false,
+        targetRange = null
       } = opts;
-
       pushStoryUndoState();
       if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed, .tg-cloud-media, .tg-archive-card')) {
         storyEl.innerHTML = '';
@@ -9772,10 +9772,9 @@
 
       const afterP = document.createElement('p');
       afterP.innerHTML = '<br>';
-
       const edgeState = getEdgeCaretState();
       const sel = window.getSelection();
-      const activeRange = (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) ? sel.getRangeAt(0) : null;
+      const activeRange = targetRange || ((sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) ? sel.getRangeAt(0) : null);
 
       if (edgeState && edgeState.block && storyEl.contains(edgeState.block)) {
         clearEdgeCaret();
@@ -9806,8 +9805,7 @@
       saveDraftToLocal();
       return block;
     }
-
-    async function insertTxtFileAsCodeBlock(file) {
+    async function insertTxtFileAsCodeBlock(file, dropRange = null) {
 
       if (!file) return;
       if (file.size > 2 * 1024 * 1024) {
@@ -9822,7 +9820,8 @@
           title: parsed.title,
           version: parsed.version,
           customTitle: parsed.customTitle,
-          focusCode: false
+          focusCode: false,
+          targetRange: dropRange
         });
       } catch (err) {
         showToast('Ошибка чтения файла: ' + err.message, true);
@@ -11492,14 +11491,19 @@
           }
         }
         if (dropRange && storyEl.contains(dropRange.startContainer)) {
+          storyEl.focus({ preventScroll: true });
           const sel = window.getSelection();
           sel.removeAllRanges();
           sel.addRange(dropRange);
+        } else {
+          dropRange = null;
         }
-      } catch (err) {}
+      } catch (err) {
+        dropRange = null;
+      }
       for (const f of files) {
         if (isSupportedTxtFile(f)) {
-          insertTxtFileAsCodeBlock(f);
+          insertTxtFileAsCodeBlock(f, dropRange ? dropRange.cloneRange() : null);
         } else if (isSupportedArchiveFile(f)) {
           uploadAndInsertArchiveFile(f);
         } else if (isSupportedCloudMediaFile(f)) {
