@@ -29852,8 +29852,10 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
               syncCodeEditableState();
               currentArticleUpdatedAt = freshTs;
-                      const rawSyncAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
-        if (fresh.ownerEmoji) currentAuthorNickEmoji = extractSingleEmoji(fresh.ownerEmoji);
+        const rawSyncAuthor = Array.isArray(fresh.ownerLogin) ? fresh.ownerLogin.at(0) : (fresh.ownerLogin || '');
+        const syncAuthorLow = String(rawSyncAuthor || '').replace(/[^\x20-\x7E]/g, '').trim().toLowerCase();
+        const canKeepSyncEmoji = !syncAuthorLow || syncAuthorLow === ADMIN_LOGIN || isLoginPremiumNow(syncAuthorLow);
+        currentAuthorNickEmoji = canKeepSyncEmoji ? extractSingleEmoji(fresh.ownerEmoji || '') : '';
         if (fresh.customMeta !== undefined && String(fresh.customMeta).trim() !== '') {
           const customStr = String(fresh.customMeta);
           const cleanBaseAuthor = rawSyncAuthor.replace(/[^\x20-\x7E]/g, '').trim();
@@ -30123,17 +30125,18 @@ const titleText = titleEl.innerText.trim();
             }
           }
         }
-        const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
-        const cachedOwnerEmoji = detectColoredEmojiTokenFromEl(metaInfoEl) || extractSingleEmoji(
-          getUserNickEmoji(activeOwnerLoginLow) ||
-          localStorage.getItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow) ||
-          localStorage.getItem('tgtype_nick_emoji_' + (payload.ownerUid || currentArticleOwner || currentUser.uid)) ||
-          ''
-        );
+               const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
+        const canOwnerHaveEmoji = activeOwnerLoginLow === ADMIN_LOGIN || isLoginPremiumNow(activeOwnerLoginLow);
+        const cachedOwnerEmoji = canOwnerHaveEmoji
+          ? (detectColoredEmojiTokenFromEl(metaInfoEl) || getUserNickEmoji(activeOwnerLoginLow))
+          : '';
         payload.ownerEmoji = cachedOwnerEmoji;
-        if (cachedOwnerEmoji && activeOwnerLoginLow) {
-          localStorage.setItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow, cachedOwnerEmoji);
+        currentAuthorNickEmoji = cachedOwnerEmoji;
+        if (activeOwnerLoginLow) {
+          if (cachedOwnerEmoji) localStorage.setItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow, cachedOwnerEmoji);
+          else localStorage.removeItem('tgtype_nick_emoji_login_' + activeOwnerLoginLow);
         }
+
                const isBrandNewPost = !currentSlug;
         const approxBytes = new TextEncoder().encode(String(payload.title || '') + String(payload.story || '')).length + 256;
         const imgMatchesCount = (String(payload.story || '').match(/<img\b/gi) || []).length;
