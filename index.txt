@@ -8316,16 +8316,17 @@
         const preferredAuthor = isAdmin(currentUser) ? getSelectedImpersonateAuthor() : login;
         const prefLow = preferredAuthor.toLowerCase();
         const canHaveEm = isAdmin(currentUser) || localStorage.getItem('tgtype_is_premium') === '1';
-        const em = (prefLow === login && canHaveEm)
-          ? extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || localStorage.getItem('tgtype_nick_emoji_login_' + login) || '')
-          : extractSingleEmoji(getUserNickEmoji(prefLow) || localStorage.getItem('tgtype_nick_emoji_login_' + prefLow) || '');
-                        const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
+                const em = (prefLow === login && canHaveEm)
+          ? extractSingleEmoji(getUserNickEmoji(login) || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || '')
+          : getUserNickEmoji(prefLow);
+        const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
         if (!isAdmin(currentUser) || !curClean || curClean === login || curClean === preferredAuthor || curClean === initialSnapshot.meta.replace(/[^\x20-\x7E]/g, '').trim()) {
           metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${renderNickEmojiHtml(em)}`;
-          if (!em && isAdmin(currentUser) && prefLow !== ADMIN_LOGIN && db) {
+          if (!em && isAdmin(currentUser) && prefLow !== ADMIN_LOGIN && isLoginPremiumNow(prefLow) && db) {
             db.collection('users').where('login', '==', prefLow).limit(1).get().then(snap => {
               if (!snap || snap.empty || isViewMode || currentSlug || pathSlug) return;
-              const dbEm = extractSingleEmoji(snap.docs[0].data()?.nickEmoji || '');
+              const uD = snap.docs[0].data() || {};
+              const dbEm = isLoginPremiumNow(prefLow, Number(uD.premiumUntil || 0)) ? extractSingleEmoji(uD.nickEmoji || '') : '';
               if (dbEm && getSelectedImpersonateAuthor().toLowerCase() === prefLow) {
                 localStorage.setItem('tgtype_nick_emoji_login_' + prefLow, dbEm);
                 metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${renderNickEmojiHtml(dbEm)}`;
