@@ -15793,7 +15793,6 @@ if (text) {
       }
       return found;
     }
-
     function saveCachedMediaByHash(hashKey, entry) {
       if (!hashKey || !entry || !entry.url) return;
       writeLocalMediaHashCache(hashKey, entry);
@@ -15806,44 +15805,6 @@ if (text) {
           at: Date.now()
         }, { merge: true }).catch(() => {});
       }
-    }
-    async function warmUpLegacyMediaHashesOnce() {
-      if (!db || !currentUser || !isAdmin(currentUser)) return;
-      if (localStorage.getItem('tgtype_legacy_media_indexed_v1') === '1') return;
-      localStorage.setItem('tgtype_legacy_media_indexed_v1', '1');
-      try {
-        const artsSnap = await db.collection('articles').get();
-        const urlTasks = new Map();
-        for (const doc of artsSnap.docs) {
-          const fullHtml = await hydrateChunkedStory(doc.id, doc.data() || {});
-          const box = document.createElement('div');
-          box.innerHTML = fullHtml;
-          box.querySelectorAll('img[src]').forEach(im => {
-            const u = (im.getAttribute('src') || '').trim();
-            if (/^https?:\/\/[^/]*ibb\.co\//i.test(u) && !urlTasks.has(u)) {
-              urlTasks.set(u, { url: u, kind: 'image', title: '' });
-            }
-          });
-          box.querySelectorAll('audio[src], video[src]').forEach(md => {
-            const u = (md.getAttribute('src') || '').trim();
-            if (/^https:\/\/res\.cloudinary\.com\//i.test(u) && !urlTasks.has(u)) {
-              const isAu = md.tagName.toUpperCase() === 'AUDIO';
-              const t = (md.closest('.tg-cloud-media')?.dataset?.title || '').trim();
-              urlTasks.set(u, { url: u, kind: isAu ? 'audio' : 'video', title: t });
-            }
-          });
-        }
-        for (const item of urlTasks.values()) {
-          try {
-            const res = await fetch(item.url);
-            if (!res.ok) continue;
-            const blob = await res.blob();
-            if (!blob || blob.size === 0 || blob.size > 40 * 1024 * 1024) continue;
-            const h = await computeBlobSha256(blob);
-            if (h) saveCachedMediaByHash(h, { url: item.url, bytes: blob.size, title: item.title, kind: item.kind });
-          } catch (e) {}
-        }
-      } catch (e) {}
     }
 
     const pendingImgbbUploads = new WeakMap();
@@ -16824,10 +16785,12 @@ if (text) {
           if (uLogin && uLogin !== 'Гость') {
             localStorage.setItem('tgtype_last_known_acc', uLogin);
           }
-          let rememberedPrev = getLastBannedAccount();
-          if (rememberedPrev) {
+                   let rememberedPrev = getLastBannedAccount();
+          if (rememberedPrev && window.__tgCheckedLastBannedAcc !== rememberedPrev) {
+            window.__tgCheckedLastBannedAcc = rememberedPrev;
             try {
               const bCheck = await db.collection('banned_users').where('login', '==', rememberedPrev).limit(1).get();
+              recordFirestoreOps(1, 0);
               const stillBanned = !bCheck.empty && bCheck.docs.some(d => isBanStillActive(d.data()));
               if (!stillBanned) {
                 localStorage.removeItem('tgtype_last_banned_acc');
@@ -16835,6 +16798,7 @@ if (text) {
               }
             } catch (e) {}
           }
+
                     const knownPrev = getLastKnownAccount();
           const basePath = window.location.pathname || '/';
                   const isAuthModalOpen = Boolean(authModal && authModal.style.display === 'flex');
@@ -17242,61 +17206,10 @@ if (text) {
             pendingAuthorMetaSync = null;
             renderArticleAuthorMeta(pMeta.rawLogin, pMeta.tailText, pMeta.ownerUid);
           }
-
                    const login = getLoginName(user);
           const adminFlag = Boolean(user && isAdmin(user));
           document.body.classList.toggle('is-admin-user', adminFlag);
-                    if (user && db) {
-            db.collection('settings').doc('secrets').get().then(async sSnap => {
-              const sData = sSnap.exists ? (sSnap.data() || {}) : {};
-              if (sData.imgbbApiKey) {
-                imgbbApiKey = String(sData.imgbbApiKey || '').trim();
-                localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
-              }
-              if (sData.cloudinaryCloudName) {
-                cloudinaryCloudName = String(sData.cloudinaryCloudName || '').trim();
-                localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
-              }
-              if (sData.cloudinaryUploadPreset) {
-                cloudinaryUploadPreset = String(sData.cloudinaryUploadPreset || '').trim();
-                localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
-              }
-              if (adminFlag && (!sData.imgbbApiKey || !sData.cloudinaryCloudName)) {
-                const gSnap = await db.collection('settings').doc('global').get().catch(() => null);
-                const gData = (gSnap && gSnap.exists) ? (gSnap.data() || {}) : {};
-                const migratePatch = {};
-                if (!sData.imgbbApiKey && gData.imgbbApiKey) {
-                  imgbbApiKey = String(gData.imgbbApiKey).trim();
-                  migratePatch.imgbbApiKey = imgbbApiKey;
-                  localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
-                }
-                if (!sData.cloudinaryCloudName && gData.cloudinaryCloudName) {
-                  cloudinaryCloudName = String(gData.cloudinaryCloudName).trim();
-                  migratePatch.cloudinaryCloudName = cloudinaryCloudName;
-                  localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
-                }
-                if (!sData.cloudinaryUploadPreset && gData.cloudinaryUploadPreset) {
-                  cloudinaryUploadPreset = String(gData.cloudinaryUploadPreset).trim();
-                  migratePatch.cloudinaryUploadPreset = cloudinaryUploadPreset;
-                  localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
-                }
-                if (Object.keys(migratePatch).length > 0) {
-                  await db.collection('settings').doc('secrets').set(migratePatch, { merge: true }).catch(() => {});
-                  await db.collection('settings').doc('global').update({
-                    imgbbApiKey: firebase.firestore.FieldValue.delete(),
-                    cloudinaryCloudName: firebase.firestore.FieldValue.delete(),
-                    cloudinaryUploadPreset: firebase.firestore.FieldValue.delete()
-                  }).catch(() => {});
-                }
-              }
-              const keyInp = document.getElementById('imgbbApiKeyInput');
-              if (keyInp && document.activeElement !== keyInp) keyInp.value = imgbbApiKey;
-              const cnInp = document.getElementById('cloudNameInput');
-              if (cnInp && document.activeElement !== cnInp) cnInp.value = cloudinaryCloudName;
-              const cpInp = document.getElementById('cloudPresetInput');
-              if (cpInp && document.activeElement !== cpInp) cpInp.value = cloudinaryUploadPreset;
-            }).catch(() => {});
-          } else {
+          if (!user) {
             imgbbApiKey = '';
             cloudinaryCloudName = '';
             cloudinaryUploadPreset = '';
@@ -17304,6 +17217,7 @@ if (text) {
             localStorage.removeItem('tgtype_cloud_name');
             localStorage.removeItem('tgtype_cloud_preset');
           }
+
         updateSwitchAccButtonVisibility();
           if (switchAccBtn && isRealLordman(rawUser)) {
             switchAccBtn.classList.toggle('is-visible', switchFeatureEnabled);
@@ -25020,10 +24934,34 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const imgStorageSubControls = wrap.querySelector('#imgStorageSubControls');
       const toggleImgbbStorageBtn = wrap.querySelector('#toggleImgbbStorageBtn');
       const imgbbKeyControlsWrap = wrap.querySelector('#imgbbKeyControlsWrap');
-      const imgbbApiKeyInput = wrap.querySelector('#imgbbApiKeyInput');
+            const imgbbApiKeyInput = wrap.querySelector('#imgbbApiKeyInput');
       const saveImgbbApiKeyBtn = wrap.querySelector('#saveImgbbApiKeyBtn');
       const clearImgbbApiKeyBtn = wrap.querySelector('#clearImgbbApiKeyBtn');
       if (imgbbApiKeyInput) imgbbApiKeyInput.value = imgbbApiKey || '';
+      db.collection('settings').doc('secrets').get().then(sSnap => {
+        if (!sSnap || !sSnap.exists) return;
+        recordFirestoreOps(1, 0);
+        const sData = sSnap.data() || {};
+        if (sData.imgbbApiKey !== undefined) {
+          imgbbApiKey = String(sData.imgbbApiKey || '').trim();
+          localStorage.setItem('tgtype_imgbb_api_key', imgbbApiKey);
+          const ki = document.getElementById('imgbbApiKeyInput');
+          if (ki && document.activeElement !== ki) ki.value = imgbbApiKey;
+        }
+        if (sData.cloudinaryCloudName !== undefined) {
+          cloudinaryCloudName = String(sData.cloudinaryCloudName || '').trim();
+          localStorage.setItem('tgtype_cloud_name', cloudinaryCloudName);
+          const cni = document.getElementById('cloudNameInput');
+          if (cni && document.activeElement !== cni) cni.value = cloudinaryCloudName;
+        }
+        if (sData.cloudinaryUploadPreset !== undefined) {
+          cloudinaryUploadPreset = String(sData.cloudinaryUploadPreset || '').trim();
+          localStorage.setItem('tgtype_cloud_preset', cloudinaryUploadPreset);
+          const cpi = document.getElementById('cloudPresetInput');
+          if (cpi && document.activeElement !== cpi) cpi.value = cloudinaryUploadPreset;
+        }
+      }).catch(() => {});
+
       if (toggleImagesSmsOnly) {
         toggleImagesSmsOnly.checked = Boolean(allowImagesInSmsOnly);
         toggleImagesSmsOnly.addEventListener('change', async () => {
