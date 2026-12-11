@@ -25994,7 +25994,7 @@
           const actorLow = txt.includes(': ') ? txt.slice(0, txt.indexOf(': ')).trim().toLowerCase() : '';
           const isByAdmin = actorLow === ADMIN_LOGIN || actorLow === ALT_ACCOUNT_LOGIN;
           if (liveState.logsFilter === 'auth' && !/(вошёл в аккаунт|вошёл на сайт|покинул сайт|зарегистрировался|вышел из аккаунта|неудачная попытка|заблокирован вход|превышен лимит попыток)/i.test(low)) return false;
-          if (liveState.logsFilter === 'articles' && !/(опубликована статья|отредактирована статья|удалена статья|удалены все публикации|доступ к статье|перенесена от|ссылка статьи|превышен лимит размера)/i.test(low)) return false;
+          if (liveState.logsFilter === 'articles' && !/(опубликована статья|отредактирована статья|изменил автора статьи|удалена статья|удалены все публикации|доступ к статье|перенесена от|ссылка статьи|превышен лимит размера)/i.test(low)) return false;
           if (liveState.logsFilter === 'mod' && !/(забанен|разбанен|жалоб|удалён аккаунт)/i.test(low)) return false;
           if (liveState.logsFilter === 'users' && isByAdmin) return false;
           if (liveState.logsFilter === 'admin' && !isByAdmin) return false;
@@ -29844,7 +29844,8 @@ const titleText = titleEl.innerText.trim();
         } else {
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
-                if (!currentArticleOwner) {
+                        let authorChangedLogDetail = null;
+        if (!currentArticleOwner) {
           let chosenUid = currentUser.uid;
           let chosenLogin = getLoginName(currentUser);
           if (isAdmin(currentUser)) {
@@ -29869,7 +29870,8 @@ const titleText = titleEl.innerText.trim();
         } else if (isAdmin(currentUser) && !isSystemSitePage) {
           const beforeDot = metaInfoEl.innerText.split(' • ')[0] || '';
           const rawMetaAuthor = beforeDot.replace(/[^\x20-\x7E]/g, '').trim();
-          const prevOwnerLow = String(currentArticleOwnerLogin || '').trim().toLowerCase();
+          const prevOwnerDisplay = String(currentArticleOwnerLogin || '').trim();
+          const prevOwnerLow = prevOwnerDisplay.toLowerCase();
           if (rawMetaAuthor && rawMetaAuthor.toLowerCase() !== prevOwnerLow) {
             let nextUid = currentArticleOwner;
             let nextLogin = rawMetaAuthor;
@@ -29887,6 +29889,9 @@ const titleText = titleEl.innerText.trim();
             payload.ownerLogin = nextLogin;
             currentArticleOwner = nextUid;
             currentArticleOwnerLogin = nextLogin;
+            if (prevOwnerDisplay) {
+              authorChangedLogDetail = { from: prevOwnerDisplay, to: nextLogin };
+            }
           }
         }
         const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
@@ -30019,7 +30024,7 @@ const titleText = titleEl.innerText.trim();
         if (cloudMediaCount > 0) {
           imgTargetTag += ` • Cloudinary (${cloudMediaCount})`;
         }
-        if (isBrandNewPost) {
+                if (isBrandNewPost) {
           let hourPosts = [];
           try { hourPosts = JSON.parse(localStorage.getItem('tgtype_hour_posts_ts') || '[]'); } catch (e) {}
           const hourAgo = Date.now() - ONE_HOUR;
@@ -30027,10 +30032,18 @@ const titleText = titleEl.innerText.trim();
           hourPosts.push(Date.now());
           localStorage.setItem('tgtype_hour_posts_ts', JSON.stringify(hourPosts));
           writeSiteLog(actor ? `${actor}: Опубликована статья (/${targetSlug})${imgTargetTag}` : `Опубликована статья (/${targetSlug})${imgTargetTag}`);
+        } else if (authorChangedLogDetail) {
+          const isBodyOrTitleChanged =
+            normalizeHtmlForDiff(titleEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.title) ||
+            normalizeHtmlForDiff(storyEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.story) ||
+            JSON.stringify(currentArticleTags) !== (initialSnapshot.tags || '[]');
+          const authorActionText = isBodyOrTitleChanged
+            ? `Отредактирована статья (/${targetSlug})${imgTargetTag} • Автор изменён с ${authorChangedLogDetail.from} на ${authorChangedLogDetail.to}`
+            : `Изменил автора статьи (/${targetSlug}) с ${authorChangedLogDetail.from} на ${authorChangedLogDetail.to}`;
+          writeSiteLog(actor ? `${actor}: ${authorActionText}` : authorActionText);
         } else {
           writeSiteLog(actor ? `${actor}: Отредактирована статья (/${targetSlug})${imgTargetTag}` : `Отредактирована статья (/${targetSlug})${imgTargetTag}`);
         }
-
         clearDraftFromLocal();
                 const savedAuthorDisplay = payload.ownerLogin || getLoginName(currentUser);
         const savedOwnerUid = payload.ownerUid || currentArticleOwner || '';
