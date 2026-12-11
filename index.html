@@ -11972,16 +11972,24 @@
         });
         return;
       }
-      const clickedArchiveDl = e.target.closest('a.tg-archive-dl');
+    const clickedArchiveDl = e.target.closest('a.tg-archive-dl');
       if (clickedArchiveDl && storyEl.contains(clickedArchiveDl)) {
         e.preventDefault();
         e.stopPropagation();
         if (!isViewMode) return;
         const rawHref = clickedArchiveDl.getAttribute('href') || '';
         const cleanHref = rawHref.replace(/\/raw\/upload\/fl_attachment:[^/]+\//i, '/raw/upload/');
-        const desiredName = (clickedArchiveDl.getAttribute('download') || clickedArchiveDl.closest('.tg-archive-card')?.querySelector('.tg-archive-name')?.textContent || 'archive.zip').trim();
+        const archiveCard = clickedArchiveDl.closest('.tg-archive-card');
+        const archiveBytes = Number(archiveCard?.dataset?.bytes || 0);
+        const desiredName = (clickedArchiveDl.getAttribute('download') || archiveCard?.querySelector('.tg-archive-name')?.textContent || 'archive.zip').trim();
         if (cleanHref && desiredName) {
+          if (archiveBytes > 25 * 1024 * 1024) {
+            window.open(cleanHref, '_blank', 'noopener,noreferrer');
+            return;
+          }
           const prevLabel = clickedArchiveDl.textContent;
+
+
           clickedArchiveDl.textContent = 'Скачивание...';
           clickedArchiveDl.style.pointerEvents = 'none';
           fetch(cleanHref)
@@ -16620,10 +16628,22 @@ if (text) {
               }
             }
           }
-        isMaintenanceActive = Boolean(cfg.maintenanceMode);
+                  isMaintenanceActive = Boolean(cfg.maintenanceMode);
           localStorage.setItem('tgtype_maint_enabled', isMaintenanceActive ? '1' : '0');
           updateMaintenanceScreen();
+
+          const fPing = Number(cfg.forcePingAt || 0);
+          if (fPing > 0 && fPing !== window.__lastRemoteForcePingAt) {
+            if (window.__lastRemoteForcePingAt > 0 && Date.now() - fPing < 30000 && typeof window.triggerPresenceUpdate === 'function') {
+              window.triggerPresenceUpdate(true);
+              if (typeof window.refreshPanelOnlineNow === 'function') {
+                window.refreshPanelOnlineNow();
+              }
+            }
+            window.__lastRemoteForcePingAt = fPing;
+          }
         }, err => triggerQuotaExceededBanner(err));
+
         // Учёт посетителей онлайн и за текущий день
         const startOfToday = new Date();
         startOfToday.setHours(0, 0, 0, 0);
@@ -16646,7 +16666,7 @@ if (text) {
           localStorage.setItem('tgtype_visit_last_ping', String(nowTs));
           return startedAt;
         };
-        window.triggerPresenceUpdate = () => { if (typeof pingPresence === 'function') pingPresence(); };
+        window.triggerPresenceUpdate = (forcePing = false) => { if (typeof pingPresence === 'function') pingPresence(forcePing); };
                        const PAGE_HIST_KEY = 'tgtype_page_hist_v1';
         const PAGE_CUR_KEY = 'tgtype_page_cur_v1';
 
@@ -16869,21 +16889,7 @@ if (text) {
             }
           }, presencePingSec * 1000);
         };
-        let lastRemoteForcePingAt = 0;
-        db.collection('settings').doc('global').onSnapshot(doc => {
-          if (!doc.exists) return;
-          const fPing = Number(doc.data()?.forcePingAt || 0);
-          if (fPing > 0 && fPing !== lastRemoteForcePingAt) {
-            if (lastRemoteForcePingAt > 0 && Date.now() - fPing < 30000 && isCurrentTabLeader()) {
-              pingPresence(true);
-              if (typeof window.refreshPanelOnlineNow === 'function') {
-                window.refreshPanelOnlineNow();
-              }
-            }
-            lastRemoteForcePingAt = fPing;
-          }
-        }, () => {});
-        pingPresence();
+                pingPresence();
         window.restartPresencePingTimer();
 
         window.addEventListener('storage', e => {
@@ -18179,19 +18185,8 @@ if (text) {
         );
         const isLordmanViewer = !isPreviewMode && Boolean(currentUser && isAdmin(currentUser));
         if (isSelf || isViewerSameLogin) isOnlineNow = true;
-               // Определение роли: Админ / Премиум / Пользователь
-               if (!window.__tgGlobalPremSyncedOnce && db) {
-          try {
-            const freshGlob = await db.collection('settings').doc('global').get({ source: 'server' }).catch(() => db.collection('settings').doc('global').get());
-            if (freshGlob && freshGlob.exists) {
-              const gCfg = freshGlob.data() || {};
-              globalPremiumUsers = (gCfg.premiumUsers && typeof gCfg.premiumUsers === 'object') ? { ...gCfg.premiumUsers } : {};
-              localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
-              window.__tgGlobalPremSyncedOnce = true;
-            }
-          } catch (e) {}
-        }
-
+          
+        // Определение роли: Админ / Премиум / Пользователь (используем актуальный кэш из onSnapshot)
         const premUntil = getUserPremiumUntil(displayLoginLow, Number(uData.premiumUntil || 0));
         const isTargetAdmin = displayLoginLow === ADMIN_LOGIN;
 
@@ -19180,21 +19175,8 @@ if (text) {
       const settingsPremLeftLabel = isSettingsPremium ? formatPremiumTimeLeft(settingsPremUntil) : '';
 
       const settingsPremPrice = Math.max(1, Number(localStorage.getItem('tgtype_prem_price') || 199) || 199);
-
             const canUseNickEmoji = isSettingsAdmin || isSettingsPremium;
-                if (!window.__tgGlobalPremSyncedOnce && db) {
-        try {
-          const freshGlob = await db.collection('settings').doc('global').get({ source: 'server' }).catch(() => db.collection('settings').doc('global').get());
-          if (freshGlob && freshGlob.exists) {
-            const gCfg = freshGlob.data() || {};
-            globalAdminEmoji = extractSingleEmoji(gCfg.adminEmoji || '');
-            localStorage.setItem('tgtype_admin_emoji', globalAdminEmoji);
-            globalPremiumUsers = (gCfg.premiumUsers && typeof gCfg.premiumUsers === 'object') ? { ...gCfg.premiumUsers } : {};
-            localStorage.setItem('tgtype_prem_users_map', JSON.stringify(globalPremiumUsers));
-            window.__tgGlobalPremSyncedOnce = true;
-          }
-        } catch (e) {}
-      }
+
           let fallbackEmojiFromLogin = userDocData.nickEmoji || localStorage.getItem('tgtype_nick_emoji_' + currentUser.uid) || localStorage.getItem('tgtype_nick_emoji_login_' + login.toLowerCase()) || '';
       if (!fallbackEmojiFromLogin && login && db) {
         try {
