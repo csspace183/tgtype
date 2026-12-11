@@ -22145,16 +22145,17 @@ if (text) {
             </div>
           </div>
                                         <div class="panel-stats-grid">
-                        <div class="panel-stat-card">
+                                    <div class="panel-stat-card">
               <div class="panel-stat-val" id="statUniqueTodayVal">0</div>
               <div class="panel-stat-lbl">Уникальных посетителей за сегодня</div>
               <div id="todayVisitorsSummaryBox" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border-light);">
                 <div class="quota-heavy-head" id="todayVisitorsHead" style="cursor:pointer; user-select:none;">
-                  <span class="quota-heavy-summary" id="todayVisitorsSummary">Новые регистрации: 0</span>
+                  <span class="quota-heavy-summary" id="todayVisitorsSummary" style="line-height:1.4;"><div>Регистрации за сегодня: <b>0</b></div><div>Последний: <b>—</b></div></span>
                   <button type="button" id="toggleTodayVisitorsBtn" class="panel-online-btn" style="white-space:nowrap; flex-shrink:0;">Развернуть ▾</button>
                 </div>
               </div>
             </div>
+
                                                <div class="panel-stat-card">
               <div class="panel-stat-val" id="statArticlesTotalVal">0</div>
               <div class="panel-stat-lbl">Всего статей (за сегодня)</div>
@@ -22166,9 +22167,14 @@ if (text) {
               </div>
             </div>
           </div>
-          <div class="quota-box" id="quotaHeavyExpandedBox" style="display:none; margin-top:10px;">
-            <ul class="quota-heavy-list" id="quotaHeavyList" style="margin-top:0;"></ul>
+          <div class="online-box" id="quotaHeavyExpandedBox" style="display:none; margin-top:10px; background:var(--bg);">
+            <div class="online-box-head" id="quotaHeavyExpandedHead" style="background:var(--bg); cursor:pointer; user-select:none;">
+              <span id="quotaHeavyExpandedTitle">Самые тяжёлые страницы</span>
+              <button type="button" id="collapseHeavyListBtn" class="panel-online-btn" style="white-space:nowrap; flex-shrink:0;">Свернуть ▴</button>
+            </div>
+            <ul class="quota-heavy-list" id="quotaHeavyList" style="margin:0; padding:6px 12px 10px;"></ul>
           </div>
+
           <div class="online-box is-collapsed" id="todayVisitorsBox" style="display:none; background:var(--bg);">
 
             <div class="online-box-head" style="background:var(--bg);">
@@ -22997,9 +23003,10 @@ if (text) {
       const quotaCloudFill = wrap.querySelector('#quotaCloudFill');
       const quotaImgbbText = wrap.querySelector('#quotaImgbbText');
       const quotaHeavySummary = wrap.querySelector('#quotaHeavySummary');
-      
-       const quotaHeavyHead = wrap.querySelector('#quotaHeavyHead');
+            const quotaHeavyHead = wrap.querySelector('#quotaHeavyHead');
       const quotaHeavyExpandedBox = wrap.querySelector('#quotaHeavyExpandedBox');
+      const quotaHeavyExpandedHead = wrap.querySelector('#quotaHeavyExpandedHead');
+      const collapseHeavyListBtn = wrap.querySelector('#collapseHeavyListBtn');
       const quotaHeavyList = wrap.querySelector('#quotaHeavyList');
       const toggleHeavyListBtn = wrap.querySelector('#toggleHeavyListBtn');
       const toggleHeavyListState = () => {
@@ -23019,8 +23026,14 @@ if (text) {
           toggleHeavyListState();
         });
       }
+      if (quotaHeavyExpandedHead) {
+        quotaHeavyExpandedHead.addEventListener('click', e => {
+          if (e.target.closest('#collapseHeavyListBtn')) return;
+          toggleHeavyListState();
+        });
+      }
+      if (collapseHeavyListBtn) collapseHeavyListBtn.addEventListener('click', toggleHeavyListState);
       toggleHeavyListBtn.addEventListener('click', toggleHeavyListState);
-
       const calibrateQuotaBtn = wrap.querySelector('#calibrateQuotaBtn');
       const calibrateQuotaBox = wrap.querySelector('#calibrateQuotaBox');
       const calReadsInp = wrap.querySelector('#calReadsInp');
@@ -25916,16 +25929,20 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         const uniqueTodayTotal = Math.max(uniqueVisitorsSet.size, 1);
         statUniqueTodayVal.textContent = String(uniqueTodayTotal);
         if (todayVisitorsBoxTitle) todayVisitorsBoxTitle.textContent = `Посетители за сегодня (${uniqueTodayTotal})`;
-        if (todayVisitorsSummary) {
+               if (todayVisitorsSummary) {
           const usersByReg = [...liveState.userDocs]
             .filter(u => u && u.login)
             .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
           const latestRegUser = usersByReg[0];
-          const latestRegName = latestRegUser ? String(latestRegUser.login) : '—';
-          todayVisitorsSummary.innerHTML = `Новые регистрации: <b>${regDay}</b> • Последний: <b>${escapeHtml(latestRegName)}</b>`;
+          const latestRegName = latestRegUser ? String(latestRegUser.login) : '';
+          const regCountHtml = regDay > 0
+            ? `<b style="color:#28a745;">${regDay}</b>`
+            : `<b>0</b>`;
+          const latestUserHtml = latestRegName
+            ? `<a href="/user/${encodeURIComponent(latestRegName.toLowerCase())}" target="_blank" onclick="event.stopPropagation()" style="color:inherit; font-weight:700; text-decoration:none;">${escapeHtml(latestRegName)}</a>`
+            : `<b>—</b>`;
+          todayVisitorsSummary.innerHTML = `<div>Регистрации за сегодня: ${regCountHtml}</div><div>Последний: ${latestUserHtml}</div>`;
         }
-
-
         if (todayVisitorsBody) {
           const uniqueMap = new Map();
           const allTodaySource = liveState.presenceDocs.length > 0 ? liveState.presenceDocs : onlineUsersList;
