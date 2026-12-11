@@ -3900,13 +3900,90 @@
     .tg-cloud-media.is-video:fullscreen .tg-vp-controls {
       border-radius: 0;
     }
-    .tg-cloud-uploading {
+        .tg-cloud-uploading {
       padding: 18px 14px;
       font-size: 13px;
       font-weight: 600;
       color: var(--muted);
       text-align: center;
     }
+    #story .tg-archive-card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 16px 0;
+      padding: 12px 15px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-sizing: border-box;
+    }
+    .tg-archive-main {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1;
+    }
+    .tg-archive-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(88, 166, 255, 0.14);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      color: #58a6ff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .tg-archive-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .tg-archive-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tg-archive-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .tg-archive-dl {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text) !important;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: none !important;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .tg-archive-dl:hover {
+      border-color: #58a6ff;
+      color: #58a6ff !important;
+    }
+    #story[contenteditable="true"] .tg-archive-card .tg-ymusic-del {
+      position: static;
+      width: 26px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+
         .tg-drop-overlay {
       position: absolute;
       left: 0;
@@ -5762,10 +5839,11 @@
       </div>
     </div>
            <div id="story" class="editable" contenteditable="true" data-placeholder="Ваша история... (введите / для быстрой вставки блоков или Ctrl+V)"></div>
-    <div id="tgDropOverlay" class="tg-drop-overlay">
+        <div id="tgDropOverlay" class="tg-drop-overlay">
       <div class="tg-drop-overlay-title">Отпустите файл, чтобы вставить в запись</div>
-      <div class="tg-drop-overlay-sub">Поддерживаются фото, GIF, аудио (MP3, WAV, OGG) и видео (MP4, WebM, MOV)</div>
+      <div class="tg-drop-overlay-sub">Поддерживаются фото, GIF, аудио, видео, архивы (ZIP, RAR, 7Z) и текстовые файлы (.TXT)</div>
     </div>
+
     <div id="status" class="status"></div>
 
     <div class="footer-bar">
@@ -9059,11 +9137,12 @@
       const m = s.match(emojiRe);
       return m ? m[0] : '';
     }
-       const isSpecialBlock = el => el && el.nodeType === 1 && (
+          const isSpecialBlock = el => el && el.nodeType === 1 && (
       el.classList.contains('tg-code-block') ||
       el.classList.contains('tg-ymusic-embed') ||
       el.classList.contains('tg-img-block') ||
       el.classList.contains('tg-cloud-media') ||
+      el.classList.contains('tg-archive-card') ||
       el.tagName === 'IMG' ||
       el.tagName === 'FIGURE'
     );
@@ -9072,7 +9151,8 @@
       el.classList.contains('tg-code-block') ||
       el.classList.contains('tg-ymusic-embed') ||
       el.classList.contains('tg-img-block') ||
-      el.classList.contains('tg-cloud-media')
+      el.classList.contains('tg-cloud-media') ||
+      el.classList.contains('tg-archive-card')
     );
 
         function applyImageAlignValue(img, alignVal) {
@@ -9584,20 +9664,146 @@
         saveDraftToLocal();
       });
     });
+    function parseTxtFileNameAndVersion(rawFileName) {
+      const withoutExt = String(rawFileName || 'text')
+        .replace(/\.txt$/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!withoutExt) return { title: 'code', version: '', customTitle: false };
+      const verMatch = withoutExt.match(/^(.*?)(?:[\s._-]+)(v\d+(?:\.\d+)*|версия\s*\d+(?:\.\d+)*)$/i);
+      if (verMatch && verMatch[1].trim()) {
+        return {
+          title: verMatch[1].trim(),
+          version: verMatch[2].trim(),
+          customTitle: true
+        };
+      }
+      return { title: withoutExt, version: '', customTitle: true };
+    }
+
+    function buildAndInsertCodeBlock(opts = {}) {
+      const {
+        text = '',
+        title = 'code',
+        version = '',
+        customTitle = false,
+        focusCode = false
+      } = opts;
+
+      pushStoryUndoState();
+      if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed, .tg-cloud-media, .tg-archive-card')) {
+        storyEl.innerHTML = '';
+      }
+      const block = document.createElement('div');
+      block.className = 'tg-code-block';
+      block.setAttribute('contenteditable', 'false');
+      block.innerHTML = `
+        <div class="tg-code-head">
+          <div class="tg-code-head-left">
+            <span class="tg-code-lang" contenteditable="true" spellcheck="false">code</span>
+            <span class="tg-code-tag-wrap${version ? '' : ' is-empty'}">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
+            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+            <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+            <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
+          </div>
+          <div class="tg-code-head-right">
+            <button type="button" class="tg-code-del" title="Удалить блок">✕</button>
+          </div>
+        </div>
+        <div class="tg-code-body">
+          <pre><code contenteditable="true" spellcheck="false"></code></pre>
+        </div>
+        <div class="tg-code-foot">
+          <button type="button" class="tg-code-toggle" style="visibility:hidden;">Развернуть ▾</button>
+          <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
+        </div>
+      `;
+
+      const langEl = block.querySelector('.tg-code-lang');
+      const tagEl = block.querySelector('.tg-code-tag');
+      const codeEl = block.querySelector('code');
+
+      langEl.textContent = title || 'code';
+      if (customTitle) langEl.dataset.customTitle = '1';
+      if (version) tagEl.textContent = version;
+
+      const cleanBody = String(text || '').replace(/\r\n/g, '\n').replace(/\n+$/, '');
+      if (cleanBody) {
+        codeEl.textContent = cleanBody;
+        applyCodeHighlight(codeEl, false);
+      } else {
+        normalizeCodeBlockStructure(block);
+      }
+
+      const afterP = document.createElement('p');
+      afterP.innerHTML = '<br>';
+
+      const edgeState = getEdgeCaretState();
+      const sel = window.getSelection();
+      const activeRange = (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) ? sel.getRangeAt(0) : null;
+
+      if (edgeState && edgeState.block && storyEl.contains(edgeState.block)) {
+        clearEdgeCaret();
+        if (edgeState.side === 'before') edgeState.block.before(block, afterP);
+        else edgeState.block.after(block, afterP);
+      } else if (activeRange) {
+        activeRange.deleteContents();
+        const startParentEl = activeRange.startContainer.nodeType === 3
+          ? activeRange.startContainer.parentElement
+          : activeRange.startContainer;
+        const hostBlock = startParentEl?.closest('p, div, h3, blockquote, li');
+        if (hostBlock && hostBlock !== storyEl && storyEl.contains(hostBlock) && !(hostBlock.textContent || '').trim() && !hostBlock.querySelector('img, iframe, .tg-code-block, .tg-archive-card')) {
+          hostBlock.replaceWith(block, afterP);
+        } else {
+          activeRange.insertNode(afterP);
+          activeRange.insertNode(block);
+        }
+      } else {
+        storyEl.append(block, afterP);
+      }
+
+      if (focusCode) {
+        codeEl.focus();
+      } else {
+        placeCaretAtBlockEdge(block, 'after');
+      }
+      updatePublishState();
+      saveDraftToLocal();
+      return block;
+    }
+
+    async function insertTxtFileAsCodeBlock(file) {
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) {
+        showToast('Текстовый файл больше 2 МБ', true);
+        return;
+      }
+      try {
+        const rawText = await file.text();
+        const parsed = parseTxtFileNameAndVersion(file.name);
+        buildAndInsertCodeBlock({
+          text: rawText,
+          title: parsed.title,
+          version: parsed.version,
+          customTitle: parsed.customTitle,
+          focusCode: false
+        });
+      } catch (err) {
+        showToast('Ошибка чтения файла: ' + err.message, true);
+      }
+    }
 
     codeBtn.addEventListener('mousedown', e => e.preventDefault());
-        codeBtn.addEventListener('click', () => {
+    codeBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
       if (isSelectionInsideCodeBlock()) return;
-      pushStoryUndoState();
+
       const sel = window.getSelection();
       let extractedPlainText = '';
-      let activeRange = null;
-
       if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-        activeRange = sel.getRangeAt(0);
+        const activeRange = sel.getRangeAt(0);
         if (!activeRange.isCollapsed) {
           const frag = activeRange.extractContents();
           const tmpDiv = document.createElement('div');
@@ -9613,65 +9819,15 @@
         }
       }
 
-      const block = document.createElement('div');
-      block.className = 'tg-code-block';
-      block.setAttribute('contenteditable', 'false');
-      block.innerHTML = `
-        <div class="tg-code-head">
-          <div class="tg-code-head-left">
-            <span class="tg-code-lang" contenteditable="true" spellcheck="false">code</span>
-            <span class="tg-code-tag-wrap is-empty">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
-            <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
-            <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
-          </div>
-
-          <div class="tg-code-head-right">
-            <button type="button" class="tg-code-del" title="Удалить блок">✕</button>
-          </div>
-        </div>
-        <div class="tg-code-body">
-          <pre><code contenteditable="true" spellcheck="false"></code></pre>
-        </div>
-        <div class="tg-code-foot">
-          <button type="button" class="tg-code-toggle" style="visibility:hidden;">Развернуть ▾</button>
-          <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
-        </div>
-      `;
-
-      const codeEl = block.querySelector('code');
-      if (extractedPlainText) {
-        codeEl.textContent = extractedPlainText;
-        applyCodeHighlight(codeEl, false);
-      }
-
-      const afterP = document.createElement('p');
-      afterP.innerHTML = '<br>';
-
-      if (activeRange) {
-        activeRange.deleteContents();
-        const startParentEl = activeRange.startContainer.nodeType === 3
-          ? activeRange.startContainer.parentElement
-          : activeRange.startContainer;
-        const hostBlock = startParentEl?.closest('p, div, h3, blockquote, li');
-        if (hostBlock && hostBlock !== storyEl && storyEl.contains(hostBlock) && !(hostBlock.textContent || '').trim() && !hostBlock.querySelector('img, iframe, .tg-code-block')) {
-          hostBlock.replaceWith(block, afterP);
-        } else {
-          activeRange.insertNode(afterP);
-          activeRange.insertNode(block);
-        }
-      } else {
-        storyEl.appendChild(block);
-        storyEl.appendChild(afterP);
-      }
-      if (extractedPlainText) {
-        placeCaretAtBlockEdge(block, 'after');
-      } else {
-        codeEl.focus();
-      }
-      updatePublishState();
-      saveDraftToLocal();
+      buildAndInsertCodeBlock({
+        text: extractedPlainText,
+        title: 'code',
+        version: '',
+        customTitle: false,
+        focusCode: !extractedPlainText
+      });
     });
+
     // Выпадающее меню выравнивания
     alignBtn.addEventListener('mousedown', e => e.preventDefault());
     alignBtn.addEventListener('click', e => {
@@ -11249,13 +11405,16 @@
     window.addEventListener('drop', e => {
       hideDropOverlay();
       if (isViewMode || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || isSmsRoute || isUserProfileRoute) return;
-
       if (!storyEl.contains(e.target)) {
         const files = Array.from(e.dataTransfer?.files || []);
         if (!files.length) return;
         e.preventDefault();
         for (const f of files) {
-          if (isSupportedCloudMediaFile(f)) {
+          if (isSupportedTxtFile(f)) {
+            insertTxtFileAsCodeBlock(f);
+          } else if (isSupportedArchiveFile(f)) {
+            uploadAndInsertArchiveFile(f);
+          } else if (isSupportedCloudMediaFile(f)) {
             uploadAndInsertCloudMedia(f);
           } else if ((f.type || '').startsWith('image/')) {
             if (!imagesUploadAllowed) showToast('Загрузка картинок и GIF отключена в панели', true);
@@ -11263,6 +11422,7 @@
           }
         }
       }
+
     });
 
     storyEl.addEventListener('dragover', e => {
@@ -11300,9 +11460,12 @@
           sel.addRange(dropRange);
         }
       } catch (err) {}
-
       for (const f of files) {
-        if (isSupportedCloudMediaFile(f)) {
+        if (isSupportedTxtFile(f)) {
+          insertTxtFileAsCodeBlock(f);
+        } else if (isSupportedArchiveFile(f)) {
+          uploadAndInsertArchiveFile(f);
+        } else if (isSupportedCloudMediaFile(f)) {
           uploadAndInsertCloudMedia(f);
         } else if ((f.type || '').startsWith('image/')) {
           if (!imagesUploadAllowed) {
@@ -11312,6 +11475,7 @@
           }
         }
       }
+
     });
 
         let resetAfterBlockBreak = false;
@@ -11793,15 +11957,16 @@
           return;
         }
       }
-      const delBtn = e.target.closest('.tg-ymusic-del');
+            const delBtn = e.target.closest('.tg-ymusic-del');
       if (delBtn && storyEl.contains(delBtn)) {
         e.preventDefault();
         e.stopPropagation();
-        delBtn.closest('.tg-ymusic-embed, .tg-cloud-media')?.remove();
+        delBtn.closest('.tg-ymusic-embed, .tg-cloud-media, .tg-archive-card')?.remove();
         updatePublishState();
         saveDraftToLocal();
         return;
       }
+
                   const PREM_DRAG_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
       const buildPremActionsHtml = () => `
         <div class="prem-item-actions" contenteditable="false">
@@ -12589,6 +12754,38 @@
           }
           return safeBlock;
         }
+                // Сохраняем карточки архивов Cloudinary
+        if (node.classList && node.classList.contains('tg-archive-card')) {
+          const dlLink = node.querySelector('a.tg-archive-dl');
+          const href = (dlLink?.getAttribute('href') || '').trim();
+          if (/^https:\/\/res\.cloudinary\.com\//i.test(href)) {
+            const rawName = (node.querySelector('.tg-archive-name')?.textContent || dlLink.getAttribute('download') || 'archive.zip').trim().slice(0, 160);
+            const rawMeta = (node.querySelector('.tg-archive-meta')?.textContent || 'Архив').trim().slice(0, 80);
+            const rawBytes = Number(node.dataset?.bytes || 0);
+            const card = document.createElement('div');
+            card.className = 'tg-archive-card';
+            if (rawBytes > 0) card.dataset.bytes = String(rawBytes);
+            card.setAttribute('contenteditable', 'false');
+            card.innerHTML = `
+              <div class="tg-archive-main">
+                <span class="tg-archive-icon">📦</span>
+                <div class="tg-archive-info">
+                  <div class="tg-archive-name"></div>
+                  <div class="tg-archive-meta"></div>
+                </div>
+              </div>
+              <a class="tg-archive-dl" target="_blank" rel="noopener noreferrer">Скачать</a>
+              <button type="button" class="tg-ymusic-del" title="Удалить архив">✕</button>
+            `;
+            card.querySelector('.tg-archive-name').textContent = rawName;
+            card.querySelector('.tg-archive-meta').textContent = rawMeta;
+            const outA = card.querySelector('a.tg-archive-dl');
+            outA.href = href;
+            outA.setAttribute('download', rawName);
+            return card;
+          }
+          return null;
+        }
         // Сохраняем встроенные аудио/видео плееры Cloudinary
         if (node.classList && node.classList.contains('tg-cloud-media')) {
           const mediaEl = node.querySelector('audio, video');
@@ -12838,15 +13035,26 @@
           saveDraftToLocal();
         }
         return;
-      }      const items = cd ? cd.items : [];
+      }           const items = cd ? cd.items : [];
       for (const item of items) {
         if (item.kind === 'file') {
           const f = item.getAsFile();
+          if (f && isSupportedTxtFile(f)) {
+            e.preventDefault();
+            insertTxtFileAsCodeBlock(f);
+            return;
+          }
+          if (f && isSupportedArchiveFile(f)) {
+            e.preventDefault();
+            uploadAndInsertArchiveFile(f);
+            return;
+          }
           if (f && isSupportedCloudMediaFile(f)) {
             e.preventDefault();
             uploadAndInsertCloudMedia(f);
             return;
           }
+
                     if (item.type.indexOf('image') === 0) {
             e.preventDefault();
             if (!imagesUploadAllowed) {
@@ -13474,6 +13682,7 @@
     let cloudinaryUploadPreset = (localStorage.getItem('tgtype_cloud_preset') || '').trim();
     let cloudinaryUploadEnabled = localStorage.getItem('tgtype_cloud_enabled') !== '0';
     let allowCloudInSmsOnly = localStorage.getItem('tgtype_cloud_sms_only') === '1';
+    let archivesUploadEnabled = localStorage.getItem('tgtype_archives_enabled') !== '0';
 
     const AP_PLAY_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
     const AP_PAUSE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
@@ -15393,10 +15602,23 @@
       }
     });
     ytEmbedObserver.observe(document.body, { childList: true, subtree: true });
-
     const CLOUD_AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i;
-
     const CLOUD_VIDEO_EXT_RE = /\.(mp4|webm|mov|avi|mkv|m4v)$/i;
+    const CLOUD_ARCHIVE_EXT_RE = /\.(zip|rar|7z)$/i;
+
+    function isSupportedTxtFile(file) {
+      if (!file) return false;
+      const t = (file.type || '').toLowerCase();
+      const n = (file.name || '').toLowerCase();
+      return t === 'text/plain' || /\.txt$/i.test(n);
+    }
+
+    function isSupportedArchiveFile(file) {
+      if (!file) return false;
+      const n = (file.name || '').toLowerCase();
+      return CLOUD_ARCHIVE_EXT_RE.test(n);
+    }
+
     function isSupportedCloudMediaFile(file) {
       if (!file) return false;
       const t = (file.type || '').toLowerCase();
@@ -15405,6 +15627,115 @@
       if (t.startsWith('video/') || CLOUD_VIDEO_EXT_RE.test(n)) return true;
       return false;
     }
+
+    async function uploadRawArchiveToCloudinary(file) {
+      await ensureCloudinaryConfigReady();
+      if (!archivesUploadEnabled && !isAdmin(currentUser)) {
+        throw new Error('Загрузка архивов отключена администратором');
+      }
+      if (!cloudinaryCloudName || !cloudinaryUploadPreset) {
+        throw new Error('Cloudinary не настроен');
+      }
+      if (file.size > 100 * 1024 * 1024) {
+        throw new Error('Файл больше 100 МБ (лимит облака)');
+      }
+      const cleanName = String(file.name || 'archive.zip').trim();
+      const archiveHash = await computeBlobSha256(file);
+      const cached = archiveHash ? await lookupCachedMediaByHash(archiveHash, 'archive') : null;
+      if (cached?.url) {
+        return { url: cached.url, bytes: Number(cached.bytes || file.size || 0), name: cleanName };
+      }
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('upload_preset', cloudinaryUploadPreset);
+      const cloudHost = ['api', 'cloudinary', 'com'].join('.');
+      const endpoint = ['https:', '', cloudHost, 'v1_1', encodeURIComponent(cloudinaryCloudName), 'raw', 'upload'].join('/');
+      const res = await fetch(endpoint, { method: 'POST', body: fd });
+      if (!res.ok) {
+        let errMsg = `HTTP ${res.status}`;
+        try {
+          const ej = await res.json();
+          if (ej?.error?.message) errMsg += `: ${ej.error.message}`;
+        } catch (e) {}
+        throw new Error(errMsg);
+      }
+      const json = await res.json();
+      const secureUrl = String(json?.secure_url || '').trim();
+      if (!/^https:\/\//i.test(secureUrl)) throw new Error('Не получена ссылка');
+      const uploadedBytes = Number(json?.bytes || file.size || 0);
+      if (archiveHash) {
+        saveCachedMediaByHash(archiveHash, { url: secureUrl, bytes: uploadedBytes, title: cleanName, kind: 'archive' });
+      }
+      return { url: secureUrl, bytes: uploadedBytes, name: cleanName };
+    }
+
+    async function uploadAndInsertArchiveFile(file) {
+      if (!file) return;
+      if (!currentUser) {
+        showToast('Войдите в аккаунт для загрузки архивов', true);
+        return;
+      }
+      if (!archivesUploadEnabled && !isAdmin(currentUser)) {
+        showToast('Загрузка архивов (ZIP, RAR, 7Z) отключена в панели', true);
+        return;
+      }
+      const cleanName = String(file.name || 'archive.zip').trim();
+      const extLabel = (cleanName.split('.').pop() || 'ARCHIVE').toUpperCase();
+      const sizeStr = formatImgDiagBytes(file.size);
+
+      const card = document.createElement('div');
+      card.className = 'tg-archive-card';
+      card.setAttribute('contenteditable', 'false');
+      card.innerHTML = `<div class="tg-cloud-uploading" style="width:100%; padding:6px;">Загрузка архива: ${escapeHtml(cleanName)}...</div><button type="button" class="tg-ymusic-del" title="Удалить архив">✕</button>`;
+
+      const afterP = document.createElement('p');
+      afterP.innerHTML = '<br>';
+
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+        const range = sel.getRangeAt(0);
+        range.deleteContents();
+        range.insertNode(afterP);
+        range.insertNode(card);
+      } else {
+        storyEl.append(card, afterP);
+      }
+
+      window.__activeCloudUploads = (window.__activeCloudUploads || 0) + 1;
+      window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
+      updatePublishState();
+      try {
+        const uploaded = await uploadRawArchiveToCloudinary(file);
+        if (uploaded.bytes > 0) card.dataset.bytes = String(uploaded.bytes);
+        card.innerHTML = `
+          <div class="tg-archive-main">
+            <span class="tg-archive-icon">📦</span>
+            <div class="tg-archive-info">
+              <div class="tg-archive-name"></div>
+              <div class="tg-archive-meta"></div>
+            </div>
+          </div>
+          <a class="tg-archive-dl" target="_blank" rel="noopener noreferrer">Скачать</a>
+          <button type="button" class="tg-ymusic-del" title="Удалить архив">✕</button>
+        `;
+        card.querySelector('.tg-archive-name').textContent = uploaded.name;
+        card.querySelector('.tg-archive-meta').textContent = `Архив ${extLabel} • ${formatImgDiagBytes(uploaded.bytes || file.size)}`;
+        const dlA = card.querySelector('a.tg-archive-dl');
+        dlA.href = uploaded.url;
+        dlA.setAttribute('download', uploaded.name);
+        placeCaretAtBlockEdge(card, 'after');
+      } catch (err) {
+        card.remove();
+        afterP.remove();
+        showToast('Ошибка загрузки архива: ' + err.message, true);
+      } finally {
+        window.__activeCloudUploads = Math.max(0, (window.__activeCloudUploads || 0) - 1);
+        window.__activeImgbbUploads = Math.max(0, (window.__activeImgbbUploads || 0) - 1);
+        updatePublishState();
+        saveDraftToLocal();
+      }
+    }
+
     async function ensureCloudinaryConfigReady() {
       if ((cloudinaryCloudName && cloudinaryUploadPreset) || !db || !currentUser) return;
       try {
@@ -16397,6 +16728,8 @@
           localStorage.setItem('tgtype_cloud_enabled', cloudinaryUploadEnabled ? '1' : '0');
           allowCloudInSmsOnly = Boolean(cfg.allowCloudInSmsOnly);
           localStorage.setItem('tgtype_cloud_sms_only', allowCloudInSmsOnly ? '1' : '0');
+          archivesUploadEnabled = cfg.archivesUploadEnabled !== false;
+          localStorage.setItem('tgtype_archives_enabled', archivesUploadEnabled ? '1' : '0');
 
           articleLimitEnabled = cfg.articleLimitEnabled !== false;
           localStorage.setItem('tgtype_article_limit_enabled', articleLimitEnabled ? '1' : '0');
@@ -20485,6 +20818,37 @@
           }
           return;
         }
+                if (isSupportedArchiveFile(file)) {
+          if (!archivesUploadEnabled && !isAdmin(currentUser)) {
+            showToast('Загрузка архивов (ZIP, RAR, 7Z) отключена администратором', true);
+            return;
+          }
+          showProgressPill('Загрузка архива...');
+          try {
+            const uploaded = await uploadRawArchiveToCloudinary(file);
+            setPendingAttachment({ kind: 'file', url: uploaded.url, name: uploaded.name });
+          } catch (err) {
+            showToast('Ошибка загрузки архива: ' + err.message, true);
+          } finally {
+            hideProgressPill();
+          }
+          return;
+        }
+        if (isSupportedTxtFile(file)) {
+          if (file.size > 500 * 1024) {
+            showToast('Текстовый файл больше 500 КБ', true);
+            return;
+          }
+          const txtContent = await file.text();
+          const parsedTxt = parseTxtFileNameAndVersion(name);
+          const headLine = parsedTxt.version ? `${parsedTxt.title} (${parsedTxt.version})` : parsedTxt.title;
+          const combinedTxt = `${headLine}:\n${txtContent}`.slice(0, 2000);
+          msgInputEl.value = combinedTxt;
+          saveSmsDraft();
+          msgInputEl.focus();
+          showToast('Текст из .txt вставлен в поле сообщения');
+          return;
+        }
         if (file.size > 500 * 1024) {
           showToast('Документ больше 500 КБ', true);
           return;
@@ -20496,6 +20860,7 @@
           r.readAsDataURL(file);
         });
         setPendingAttachment({ kind: 'file', url: fileDataUrl, name });
+
       };
 
       attachBtnEl.addEventListener('click', () => {
@@ -22454,7 +22819,7 @@
                   </div>
                 </div>
               </div>
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:10px; border-top:1px dashed var(--border-light);">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:10px; border-top:1px dashed var(--border-light);">
                 <div>
                   <div class="panel-toggle-title" style="font-size:13px;">Разрешить только для сообщений</div>
                   <div class="panel-toggle-desc">Когда загрузка выше выключена, разрешает отправку аудио и видео в личных сообщениях</div>
@@ -22464,10 +22829,19 @@
                   <span class="tg-switch-slider"></span>
                 </label>
               </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:10px; border-top:1px dashed var(--border-light);">
+                <div>
+                  <div class="panel-toggle-title" style="font-size:13px;">Загрузка архивов (.zip, .rar, .7z) 📦</div>
+                  <div class="panel-toggle-desc">Разрешает вставку и отправку архивов через Cloudinary (до 100 МБ)</div>
+                </div>
+                <label class="tg-switch">
+                  <input type="checkbox" id="toggleArchivesUpload" checked>
+                  <span class="tg-switch-slider"></span>
+                </label>
+              </div>
             </div>
           </div>
         </div>
-
                                 <div class="panel-section">
                                       <div class="panel-section-head" style="justify-content:flex-start; gap:14px; flex-wrap:wrap;">
             <h4 class="panel-section-title">Управление премиум-статусом ${renderNickEmojiHtml('💜⭐')}</h4>
