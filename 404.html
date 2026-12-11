@@ -11460,63 +11460,62 @@
       }
 
     });
-    let dropLineIndicator = null;
-    const hideDropLineIndicator = () => {
-      if (dropLineIndicator) {
-        dropLineIndicator.remove();
-        dropLineIndicator = null;
+    let savedDropCursorRange = null;
+    const captureCurrentCaretForDrop = () => {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+        savedDropCursorRange = sel.getRangeAt(0).cloneRange();
+        return savedDropCursorRange;
       }
+      return savedDropCursorRange;
     };
-    const resolveDropTargetRange = (clientY) => {
-      const children = Array.from(storyEl.children).filter(el => !el.classList.contains('tg-drop-line-ind'));
-      const r = document.createRange();
-      if (!children.length) {
-        r.selectNodeContents(storyEl);
-        r.collapse(false);
-        return { range: r, lineY: storyEl.getBoundingClientRect().top + 12 };
+
+    document.addEventListener('selectionchange', () => {
+      if (isViewMode) return;
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+        savedDropCursorRange = sel.getRangeAt(0).cloneRange();
       }
-      for (let i = 0; i < children.length; i++) {
-        const el = children[i];
-        const rect = el.getBoundingClientRect();
-        const midY = rect.top + rect.height / 2;
-        if (clientY < midY) {
-          r.setStartBefore(el);
-          r.collapse(true);
-          return { range: r, lineY: rect.top - 4 };
-        }
-      }
-      const lastEl = children[children.length - 1];
-      r.setStartAfter(lastEl);
-      r.collapse(true);
-      return { range: r, lineY: lastEl.getBoundingClientRect().bottom + 4 };
-    };
+    });
 
     storyEl.addEventListener('dragover', e => {
       if (isViewMode) return;
       if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
-        const info = resolveDropTargetRange(e.clientY);
-        if (!dropLineIndicator) {
-          dropLineIndicator = document.createElement('div');
-          dropLineIndicator.className = 'tg-drop-line-ind';
-          dropLineIndicator.style.cssText = 'position:fixed; height:3px; border-radius:3px; background:#3b82f6; box-shadow:0 0 8px rgba(59,130,246,0.8); pointer-events:none; z-index:99;';
-          document.body.appendChild(dropLineIndicator);
+        const r = captureCurrentCaretForDrop();
+        if (r && dropOverlayEl) {
+          let caretRect = r.getBoundingClientRect();
+          if (!caretRect || (caretRect.top === 0 && caretRect.bottom === 0)) {
+            const containerEl = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : r.startContainer;
+            if (containerEl && containerEl.getBoundingClientRect) {
+              caretRect = containerEl.getBoundingClientRect();
+            }
+          }
+          if (caretRect && caretRect.bottom > 0) {
+            const sRect = storyEl.getBoundingClientRect();
+            const topPos = Math.min(window.innerHeight - 130, Math.max(70, caretRect.bottom + 8));
+            dropOverlayEl.style.position = 'fixed';
+            dropOverlayEl.style.bottom = 'auto';
+            dropOverlayEl.style.top = Math.round(topPos) + 'px';
+            dropOverlayEl.style.left = Math.round(sRect.left) + 'px';
+            dropOverlayEl.style.width = Math.round(sRect.width) + 'px';
+            dropOverlayEl.style.transform = 'none';
+          }
         }
-        const sRect = storyEl.getBoundingClientRect();
-        dropLineIndicator.style.left = sRect.left + 'px';
-        dropLineIndicator.style.width = sRect.width + 'px';
-        dropLineIndicator.style.top = Math.round(info.lineY) + 'px';
       }
     });
 
-    window.addEventListener('dragleave', e => {
-      if (!e.relatedTarget) hideDropLineIndicator();
-    }, true);
-
     storyEl.addEventListener('drop', e => {
       hideDropOverlay();
-      hideDropLineIndicator();
+      if (dropOverlayEl) {
+        dropOverlayEl.style.position = '';
+        dropOverlayEl.style.bottom = '';
+        dropOverlayEl.style.top = '';
+        dropOverlayEl.style.left = '';
+        dropOverlayEl.style.width = '';
+        dropOverlayEl.style.transform = '';
+      }
       if (isViewMode) return;
 
       const files = Array.from(e.dataTransfer?.files || []);
@@ -11524,15 +11523,15 @@
       e.preventDefault();
       e.stopPropagation();
 
-      const info = resolveDropTargetRange(e.clientY);
-      const dropRange = info ? info.range : null;
+      const dropRange = (savedDropCursorRange && storyEl.contains(savedDropCursorRange.startContainer))
+        ? savedDropCursorRange.cloneRange()
+        : null;
       if (dropRange) {
         storyEl.focus({ preventScroll: true });
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(dropRange);
       }
-
       for (const f of files) {
         if (isSupportedTxtFile(f)) {
           insertTxtFileAsCodeBlock(f, dropRange ? dropRange.cloneRange() : null);
