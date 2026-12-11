@@ -26051,6 +26051,31 @@
               logPrevLow &&
               liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === logPrevLow && isBanStillActive(b))
             );
+            const renderLogNickHtml = (rawNick) => {
+              const clean = String(rawNick || '').trim();
+              const low = clean.toLowerCase();
+              if (!clean || low === 'гость' || low === 'система') {
+                return `<b>${escapeHtml(clean || 'Гость')}</b>`;
+              }
+              const isBanned = low !== ADMIN_LOGIN && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === low && isBanStillActive(b));
+              const clsAttr = isBanned ? ' class="banned-author-tag"' : '';
+              return `<a href="/user/${encodeURIComponent(low)}" target="_blank"${clsAttr} style="color:inherit; text-decoration:none; font-weight:700;" title="Открыть профиль ${escapeHtml(clean)}">${escapeHtml(clean)}</a>`;
+            };
+            const buildLinkedSessionTagsSuffix = (items) => {
+              const clean = (items || []).filter(x => x && x.text);
+              if (!clean.length) return '';
+              const inner = clean.map(x => {
+                const tLow = String(x.text).trim().toLowerCase();
+                if (tLow === 'ip' || tLow === 'u.agent') {
+                  return x.banned
+                    ? `<span class="banned-author-tag">${escapeHtml(x.text)}</span>`
+                    : `<b>${escapeHtml(x.text)}</b>`;
+                }
+                return renderLogNickHtml(x.text);
+              }).join(', ');
+              return ` (${inner})`;
+            };
+
             if (msgHtml.includes(': ')) {
               const colonIdx = msgHtml.indexOf(': ');
               const actorPart = msgHtml.slice(0, colonIdx);
@@ -26066,7 +26091,7 @@
                 logUa &&
                 liveState.bannedUas.some(b => b.docId === uaToDocKey(logUa) && isBanStillActive(b))
               );
-                            const matchedPresenceForLog = liveState.presenceDocs.find(pd =>
+              const matchedPresenceForLog = liveState.presenceDocs.find(pd =>
                 (logIp && logIp !== 'не определён' && logIp !== '—' && pd.ip === logIp) ||
                 (logUa && pd.userAgent === logUa)
               );
@@ -26090,13 +26115,8 @@
               }
               if (isLogIpBanned) logDisplayTags.push({ text: 'ip', banned: true });
               if (isLogUaBanned) logDisplayTags.push({ text: 'u.agent', banned: true });
-                            const isActorBanned = actorLow !== ADMIN_LOGIN && Boolean(
-                actorLow && actorLow !== 'гость' &&
-                liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === actorLow && isBanStillActive(b))
-              );
-              const actorSpan = `<span class="${isActorBanned ? 'banned-author-tag' : ''}"><b>${actorPart}</b></span>`;
-              msgHtml = `${actorSpan}${buildSessionTagsSuffix(logDisplayTags)}${msgHtml.slice(colonIdx)}`;
 
+              msgHtml = `${renderLogNickHtml(actorPart)}${buildLinkedSessionTagsSuffix(logDisplayTags)}${msgHtml.slice(colonIdx)}`;
             }
             msgHtml = msgHtml.replace(/\[([^\]]+)\]/g, (_, inner) => {
               const openIdx = inner.indexOf('(');
@@ -26107,34 +26127,23 @@
                 baseName = inner.slice(0, openIdx).trim();
                 tags = inner.slice(openIdx + 1, closeIdx).split(',').map(s => s.trim()).filter(Boolean);
               }
-              const baseLow = baseName.toLowerCase();
-              const isBaseBanned = baseLow !== ADMIN_LOGIN && Boolean(
-                baseLow && baseLow !== 'гость' &&
-                liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === baseLow && isBanStillActive(b))
-              );
-              return `<span class="${isBaseBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(baseName)}</b></span>${buildBanTagsSuffix(tags)}`;
+              return `${renderLogNickHtml(baseName)}${buildBanTagsSuffix(tags)}`;
             });
             msgHtml = msgHtml.replace(/(Забанен аккаунт|Разбанен аккаунт)\s+([a-z0-9_-]+)(?!<)/gi, (_, verb, targetLogin) => {
-              const tLow = targetLogin.toLowerCase();
-              const isTBanned = tLow !== ADMIN_LOGIN && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === tLow && isBanStillActive(b));
-              return `${verb} <span class="${isTBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(targetLogin)}</b></span>`;
+              return `${verb} ${renderLogNickHtml(targetLogin)}`;
             });
             msgHtml = msgHtml.replace(/(с|от)\s+([a-z0-9_-]+)\s+(на|к)\s+([a-z0-9_-]+)(?=$|[\s.,;!?()])/gi, (_, prep1, fromLogin, prep2, toLogin) => {
-              const formatLogNick = (rawNick) => {
-                const nLow = rawNick.toLowerCase();
-                const isNBanned = nLow !== ADMIN_LOGIN && liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === nLow && isBanStillActive(b));
-                return `<span class="${isNBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(rawNick)}</b></span>`;
-              };
-              return `${prep1} ${formatLogNick(fromLogin)} ${prep2} ${formatLogNick(toLogin)}`;
+              return `${prep1} ${renderLogNickHtml(fromLogin)} ${prep2} ${renderLogNickHtml(toLogin)}`;
             });
             msgHtml = msgHtml.replace(/(Забанен User-Agent|Разбанен User-Agent|Забанен IP [^\s]+|Разбанен IP [^\s]+)\s+\(([^)]+)\)/g, (_, prefix, inside) => {
               const parts = inside.split(',').map(s => s.trim()).filter(Boolean);
               const first = parts.shift() || 'Гость';
-              const firstLow = first.toLowerCase();
-              const isFirstBanned = firstLow !== ADMIN_LOGIN && firstLow !== 'гость' &&
-                liveState.bannedUsers.some(b => String(b.login || '').toLowerCase() === firstLow && isBanStillActive(b));
-              return `${prefix} <span class="${isFirstBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(first)}</b></span>${buildBanTagsSuffix(parts)}`;
+              return `${prefix} ${renderLogNickHtml(first)}${buildBanTagsSuffix(parts)}`;
             });
+            msgHtml = msgHtml.replace(/(пользователю|у пользователя)\s+([a-z0-9_-]+)(?=$|[\s.,;!?()])/gi, (_, prefix, targetLogin) => {
+              return `${prefix} ${renderLogNickHtml(targetLogin)}`;
+            });
+
                           if (!/Удалена статья/.test(rawText)) {
               msgHtml = msgHtml.replace(/\(\/([a-z0-9_-]*)\s*→\s*\/([a-z0-9_-]*)\)/gi, (_, s1, s2) => {
                 const mkLink = s => `<a href="/${s}" target="_blank" style="color:var(--link); text-decoration:underline; font-weight:600;" title="Открыть страницу в новой вкладке">${s ? '/' + s : 'Главная'}</a>`;
