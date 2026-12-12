@@ -14512,13 +14512,34 @@
               sel.addRange(r);
             }
           } else if (activeRange) {
-
             const range = activeRange;
 
             range.deleteContents();
+            const startElForBold = range.startContainer.nodeType === 3
+              ? range.startContainer.parentElement
+              : range.startContainer;
+            const enclosingBold = startElForBold?.closest('b, strong');
+            if (enclosingBold && storyEl.contains(enclosingBold)) {
+              const tailBoldRange = document.createRange();
+              tailBoldRange.setStart(range.startContainer, range.startOffset);
+              tailBoldRange.setEndAfter(enclosingBold.lastChild || enclosingBold);
+              const tailBoldFrag = tailBoldRange.extractContents();
+              if (tailBoldFrag.textContent.trim() || tailBoldFrag.querySelector('img, a, br')) {
+                const afterBoldEl = document.createElement(enclosingBold.tagName.toLowerCase());
+                afterBoldEl.appendChild(tailBoldFrag);
+                enclosingBold.after(afterBoldEl);
+              }
+              if (!enclosingBold.textContent.trim() && !enclosingBold.querySelector('img, a')) {
+                range.setStartBefore(enclosingBold);
+                enclosingBold.remove();
+              } else {
+                range.setStartAfter(enclosingBold);
+              }
+              range.collapse(true);
+            }
             const tmpWrap = document.createElement('div');
             tmpWrap.innerHTML = cleanHtml;
-                        const hasBlockItem = Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol'));
+            const hasBlockItem = Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol'));
             if (hasBlockItem) {
               const ancEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
               const inlineOrHeading = ancEl?.closest('h3, b, strong, i, em, u, s, span, font');
