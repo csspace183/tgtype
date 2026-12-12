@@ -9970,17 +9970,47 @@
         clearEdgeCaret();
         if (edgeState.side === 'before') edgeState.block.before(block, afterP);
         else edgeState.block.after(block, afterP);
-      } else if (activeRange) {
+            } else if (activeRange) {
         activeRange.deleteContents();
         const startParentEl = activeRange.startContainer.nodeType === 3
           ? activeRange.startContainer.parentElement
           : activeRange.startContainer;
-        const hostBlock = startParentEl?.closest('p, div, h3, blockquote, li');
-        if (hostBlock && hostBlock !== storyEl && storyEl.contains(hostBlock) && !(hostBlock.textContent || '').trim() && !hostBlock.querySelector('img, iframe, .tg-code-block, .tg-archive-card')) {
-          hostBlock.replaceWith(block, afterP);
+        const containerBlock = startParentEl?.closest('blockquote, h3, li');
+        if (containerBlock && storyEl.contains(containerBlock)) {
+          const outerBlock = containerBlock.tagName === 'LI'
+            ? (containerBlock.closest('ul, ol') || containerBlock)
+            : containerBlock;
+          const isContainerEmpty = !(containerBlock.textContent || '').replace(/[\u200B\u00A0\s]/g, '') &&
+            !containerBlock.querySelector('img, iframe, .tg-code-block, .tg-archive-card');
+          if (isContainerEmpty) {
+            if (containerBlock.tagName === 'LI' && outerBlock.children.length > 1) {
+              containerBlock.remove();
+              outerBlock.after(block, afterP);
+            } else {
+              outerBlock.replaceWith(block, afterP);
+            }
+          } else {
+            const afterRange = document.createRange();
+            afterRange.setStart(activeRange.startContainer, activeRange.startOffset);
+            afterRange.setEndAfter(containerBlock.lastChild || containerBlock);
+            const tailFrag = afterRange.extractContents();
+            while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
+            while (containerBlock.lastChild && containerBlock.lastChild.tagName === 'BR') containerBlock.lastChild.remove();
+
+            outerBlock.after(block, afterP);
+            if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+              afterP.innerHTML = '';
+              afterP.appendChild(tailFrag);
+            }
+          }
         } else {
-          activeRange.insertNode(afterP);
-          activeRange.insertNode(block);
+          const hostBlock = startParentEl?.closest('p, div');
+          if (hostBlock && hostBlock !== storyEl && storyEl.contains(hostBlock) && !(hostBlock.textContent || '').trim() && !hostBlock.querySelector('img, iframe, .tg-code-block, .tg-archive-card')) {
+            hostBlock.replaceWith(block, afterP);
+          } else {
+            activeRange.insertNode(afterP);
+            activeRange.insertNode(block);
+          }
         }
       } else {
         storyEl.append(block, afterP);
