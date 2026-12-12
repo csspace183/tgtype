@@ -5845,20 +5845,10 @@
             <button class="tool-btn" type="button" data-cmd="italic" title="Курсив">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg>
             </button>
-            <div class="strike-wrap" id="strikeWrap">
-              <button class="tool-btn" type="button" id="strikeMenuBtn" title="Зачёркнутый / Подчёркнутый">
-                <svg id="strikeCurrentIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" y1="12" x2="20" y2="12"/></svg>
-                <span style="font-size:10px; opacity:0.75;">▾</span>
-              </button>
-              <div class="strike-popover" id="strikePopover">
-                <button type="button" class="align-opt strike-opt" data-cmd="strikeThrough" title="Зачёркнутый">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" y1="12" x2="20" y2="12"/></svg>
-                </button>
-                <button type="button" class="align-opt strike-opt" data-cmd="underline" title="Подчёркнутый">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" y1="20" x2="20" y2="20"/></svg>
-                </button>
-              </div>
-            </div>
+                       <button class="tool-btn" type="button" data-cmd="underline" title="Подчёркнутый">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" y1="20" x2="20" y2="20"/></svg>
+            </button>
+
             <div class="color-wrap" id="colorWrap">
               <button class="tool-btn" type="button" id="colorBtn" title="Цвет текста">
                 <span class="color-btn-inner">
@@ -6192,8 +6182,7 @@
 
         ['.tool-btn[data-cmd="bold"]', 'Жирный (CTRL + B)'],
         ['.tool-btn[data-cmd="italic"]', 'Курсив (CTRL + I)'],
-        ['.strike-opt[data-cmd="strikeThrough"]', 'Зачёркнутый (CTRL + SHIFT + X)'],
-        ['.strike-opt[data-cmd="underline"]', 'Подчёркнутый (CTRL + U)'],
+        ['.tool-btn[data-cmd="underline"]', 'Подчёркнутый (CTRL + U)'],
         ['.tool-btn[data-cmd="formatBlock"][data-arg="H3"]', 'Подзаголовок (CTRL + ALT + H)'],
         ['.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]', 'Цитата (CTRL + SHIFT + Q)'],
         ['.tool-btn[data-cmd="insertUnorderedList"]', 'Список (CTRL + SHIFT + L)'],
@@ -7539,10 +7528,10 @@
     const snowCanvas = document.getElementById('snowCanvas');
     const lightboxOverlay = document.getElementById('lightboxOverlay');
     const lightboxImg = document.getElementById('lightboxImg');
-    const strikeWrap = document.getElementById('strikeWrap');
-    const strikeMenuBtn = document.getElementById('strikeMenuBtn');
-    const strikeCurrentIcon = document.getElementById('strikeCurrentIcon');
-    const strikePopover = document.getElementById('strikePopover');
+    const strikeWrap = null;
+    const strikeMenuBtn = null;
+    const strikeCurrentIcon = null;
+    const strikePopover = { classList: { remove() {}, toggle() {} } };
     const newPostLink = document.getElementById('newPostLink');
     const clearFormatBtn = document.getElementById('clearFormatBtn');
     const codeBtn = document.getElementById('codeBtn');
@@ -9798,15 +9787,6 @@
         }
       });
     }
-
-    // Выпадающее меню зачёркивания / подчёркивания
-    strikeMenuBtn.addEventListener('mousedown', e => e.preventDefault());
-    strikeMenuBtn.addEventListener('click', e => {
-      e.stopPropagation();
-      colorPopover.classList.remove('open');
-      alignPopover.classList.remove('open');
-      strikePopover.classList.toggle('open');
-    });
         function isSelectionInsideCodeBlock() {
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount) return false;
@@ -9880,22 +9860,6 @@
         }
       }
     }
-        document.querySelectorAll('.strike-opt').forEach(opt => {
-      opt.addEventListener('mousedown', e => e.preventDefault());
-      opt.addEventListener('click', e => {
-        e.stopPropagation();
-        strikePopover.classList.remove('open');
-        const cmd = opt.dataset.cmd;
-        if (!isSelectionInsideCodeBlock()) {
-          storyEl.focus({ preventScroll: true });
-        }
-        execInlineFormatOnSelectionOrWord(cmd);
-        strikeCurrentIcon.innerHTML = opt.querySelector('svg').innerHTML;
-        updateActiveFormatButtons();
-        updatePublishState();
-        saveDraftToLocal();
-      });
-    });
         function parseTxtFileNameAndVersion(rawFileName) {
       const withoutExt = String(rawFileName || 'text')
         .replace(/\.txt$/i, '')
@@ -10248,29 +10212,22 @@
       const node = sel && sel.rangeCount ? sel.anchorNode : null;
       const insideStory = node && storyEl.contains(node);
       const el = insideStory ? (node.nodeType === 3 ? node.parentElement : node) : null;
-
-
       const boldBtn = document.querySelector('.tool-btn[data-cmd="bold"]');
       const italicBtn = document.querySelector('.tool-btn[data-cmd="italic"]');
-      const strikeOptBtn = document.querySelector('.strike-opt[data-cmd="strikeThrough"]');
-      const underlineOptBtn = document.querySelector('.strike-opt[data-cmd="underline"]');
+      const underlineBtn = document.querySelector('.tool-btn[data-cmd="underline"]');
       const listBtn = document.querySelector('.tool-btn[data-cmd="insertUnorderedList"]');
       const hBtn = document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="H3"]');
       const quoteBtn = document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]');
 
       if (!insideStory) {
-        [boldBtn, italicBtn, strikeMenuBtn, strikeOptBtn, underlineOptBtn, listBtn, hBtn, quoteBtn, linkBtn].forEach(b => b?.classList.remove('active'));
+        [boldBtn, italicBtn, underlineBtn, listBtn, hBtn, quoteBtn, linkBtn].forEach(b => b?.classList.remove('active'));
         return;
       }
 
       try {
-        const isStrike = document.queryCommandState('strikeThrough');
-        const isUnder = document.queryCommandState('underline');
         boldBtn?.classList.toggle('active', document.queryCommandState('bold'));
         italicBtn?.classList.toggle('active', document.queryCommandState('italic'));
-        strikeOptBtn?.classList.toggle('active', isStrike);
-        underlineOptBtn?.classList.toggle('active', isUnder);
-        strikeMenuBtn?.classList.toggle('active', isStrike || isUnder);
+        underlineBtn?.classList.toggle('active', document.queryCommandState('underline'));
         listBtn?.classList.toggle('active', document.queryCommandState('insertUnorderedList'));
       } catch (e) {}
 
@@ -11170,21 +11127,18 @@
       updatePublishState();
       saveDraftToLocal();
     });
-
     document.addEventListener('click', e => {
       if (!colorWrap.contains(e.target)) colorPopover.classList.remove('open');
       if (!alignWrap.contains(e.target)) alignPopover.classList.remove('open');
-      if (!strikeWrap.contains(e.target)) strikePopover.classList.remove('open');
     });
            document.querySelectorAll('.tool-btn[data-cmd]').forEach(btn => {
       btn.addEventListener('mousedown', e => e.preventDefault());
       btn.addEventListener('click', () => {
         colorPopover.classList.remove('open');
         alignPopover.classList.remove('open');
-        strikePopover.classList.remove('open');
         const cmd = btn.dataset.cmd;
         const inCode = isSelectionInsideCodeBlock();
-        if (inCode && cmd !== 'bold' && cmd !== 'italic') return;
+        if (inCode && cmd !== 'bold' && cmd !== 'italic' && cmd !== 'underline') return;
         if (!inCode) {
           storyEl.focus({ preventScroll: true });
         }
@@ -11522,7 +11476,7 @@
           saveDraftToLocal();
           return;
         }
-        if (cmd === 'bold' || cmd === 'italic') {
+        if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') {
           execInlineFormatOnSelectionOrWord(cmd);
           updateActiveFormatButtons();
         } else {
@@ -12599,12 +12553,7 @@
           } else if (!e.shiftKey && e.code === 'KeyU') {
             e.preventDefault();
             e.stopPropagation();
-            document.querySelector('.strike-opt[data-cmd="underline"]')?.click();
-            return;
-          } else if (e.shiftKey && e.code === 'KeyX') {
-            e.preventDefault();
-            e.stopPropagation();
-            document.querySelector('.strike-opt[data-cmd="strikeThrough"]')?.click();
+            document.querySelector('.tool-btn[data-cmd="underline"]')?.click();
             return;
           } else if (e.shiftKey && e.code === 'KeyQ') {
             e.preventDefault();
