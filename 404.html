@@ -263,10 +263,56 @@
           document.head.appendChild(gf);
         }
       }
+      const registerFirebaseFontFace = (famName, dataUrl) => {
+        if (!famName || !dataUrl) return;
+        const safeKey = famName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const styleId = 'tgThemeFbFont_' + safeKey;
+        let stEl = document.getElementById(styleId);
+        if (!stEl) {
+          stEl = document.createElement('style');
+          stEl.id = styleId;
+          document.head.appendChild(stEl);
+        }
+        stEl.textContent = `@font-face { font-family: "${famName}"; src: url("${dataUrl}"); font-weight: 100 900; font-display: swap; }`;
+      };
 
-      [tFontRes.customFamily, sFontRes.customFamily].forEach(fam => {
+      const loadFontFromFirebaseOrGoogle = async (fam) => {
         if (!fam || fam === '__builtin_gf__') return;
-        const linkId = 'tgThemeCustomGF_' + fam.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const safeKey = fam.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const cacheKey = 'tgtype_fb_font_data_' + safeKey;
+        try {
+          const cachedData = localStorage.getItem(cacheKey) || '';
+          if (cachedData && cachedData.startsWith('data:')) {
+            registerFirebaseFontFace(fam, cachedData);
+            return;
+          }
+        } catch (e) {}
+
+        let fbFontData = '';
+        try {
+          if (typeof db !== 'undefined' && db) {
+            const snap = await db.collection('custom_fonts').doc(safeKey).get();
+            if (snap.exists && snap.data()?.dataUrl) {
+              fbFontData = String(snap.data().dataUrl || '').trim();
+            }
+          } else {
+            const restHost = 'https://firestore.' + 'googleapis.com';
+            const restUrl = `${restHost}/v1/projects/tgtype-a41aa/databases/(default)/documents/custom_fonts/${encodeURIComponent(safeKey)}`;
+            const r = await fetch(restUrl);
+            if (r.ok) {
+              const j = await r.json();
+              fbFontData = String(j?.fields?.dataUrl?.stringValue || '').trim();
+            }
+          }
+        } catch (e) {}
+
+        if (fbFontData && fbFontData.startsWith('data:')) {
+          registerFirebaseFontFace(fam, fbFontData);
+          try { localStorage.setItem(cacheKey, fbFontData); } catch (e) {}
+          return;
+        }
+
+        const linkId = 'tgThemeCustomGF_' + safeKey;
         if (!document.getElementById(linkId)) {
           const gf = document.createElement('link');
           gf.id = linkId;
@@ -274,7 +320,12 @@
           gf.href = `${gfCssBase}${encodeURIComponent(fam).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
           document.head.appendChild(gf);
         }
+      };
+
+      [tFontRes.customFamily, sFontRes.customFamily].forEach(fam => {
+        loadFontFromFirebaseOrGoogle(fam);
       });
+
       if (tFontRes.stack) root.style.setProperty('--title-font', tFontRes.stack);
       else root.style.removeProperty('--title-font');
 
@@ -23462,9 +23513,11 @@ if (text) {
                     <option value="custom">Свой шрифт…</option>
                   </select>
                 </div>
-                                <div id="newThemeTitleCustomRow" style="display:none; flex-direction:column; gap:5px;">
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <input type="text" id="newThemeTitleCustomFontInput" placeholder="Название на Google Fonts (напр. Montserrat)" maxlength="48" style="flex:1; min-width:0; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
+                <div id="newThemeTitleCustomRow" style="display:none; flex-direction:column; gap:5px; padding:4px; border-radius:8px; border:1px dashed transparent; transition:border-color 0.15s ease, background-color 0.15s ease;">
+                  <div style="display:flex; align-items:center; gap:5px;">
+                    <input type="text" id="newThemeTitleCustomFontInput" placeholder="Имя или перетащите .woff2 / .ttf" maxlength="48" style="flex:1; min-width:0; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
+                    <button type="button" id="uploadTitleCustomFontBtn" class="panel-online-btn" style="padding:4px 7px; font-size:11.5px; flex-shrink:0;" title="Выбрать или перетащить файл шрифта (.woff2, .ttf, .otf)">📎</button>
+                    <input type="file" id="titleCustomFontFileInput" accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf" style="display:none;">
                     <button type="button" id="applyTitleCustomFontBtn" class="panel-online-btn" style="padding:4px 9px; font-size:11.5px; flex-shrink:0;">ОК</button>
                   </div>
                   <div id="newThemeTitleCustomStatus" style="display:none; font-size:11px; line-height:1.35;"></div>
@@ -23487,13 +23540,16 @@ if (text) {
                     <option value="custom">Свой шрифт…</option>
                   </select>
                 </div>
-                <div id="newThemeStoryCustomRow" style="display:none; flex-direction:column; gap:5px;">
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <input type="text" id="newThemeStoryCustomFontInput" placeholder="Название на Google Fonts (напр. PT Sans)" maxlength="48" style="flex:1; min-width:0; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
+                <div id="newThemeStoryCustomRow" style="display:none; flex-direction:column; gap:5px; padding:4px; border-radius:8px; border:1px dashed transparent; transition:border-color 0.15s ease, background-color 0.15s ease;">
+                  <div style="display:flex; align-items:center; gap:5px;">
+                    <input type="text" id="newThemeStoryCustomFontInput" placeholder="Имя или перетащите .woff2 / .ttf" maxlength="48" style="flex:1; min-width:0; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
+                    <button type="button" id="uploadStoryCustomFontBtn" class="panel-online-btn" style="padding:4px 7px; font-size:11.5px; flex-shrink:0;" title="Выбрать или перетащить файл шрифта (.woff2, .ttf, .otf)">📎</button>
+                    <input type="file" id="storyCustomFontFileInput" accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf" style="display:none;">
                     <button type="button" id="applyStoryCustomFontBtn" class="panel-online-btn" style="padding:4px 9px; font-size:11.5px; flex-shrink:0;">ОК</button>
                   </div>
                   <div id="newThemeStoryCustomStatus" style="display:none; font-size:11px; line-height:1.35;"></div>
                 </div>
+
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:5px; border-top:1px dashed var(--border-light);">
 
                   <span style="font-size:12px; color:var(--muted);">Размер:</span>
@@ -25459,12 +25515,16 @@ if (text) {
       const newThemeTitleFontSelect = wrap.querySelector('#newThemeTitleFontSelect');
       const newThemeTitleCustomRow = wrap.querySelector('#newThemeTitleCustomRow');
       const newThemeTitleCustomFontInput = wrap.querySelector('#newThemeTitleCustomFontInput');
+      const uploadTitleCustomFontBtn = wrap.querySelector('#uploadTitleCustomFontBtn');
+      const titleCustomFontFileInput = wrap.querySelector('#titleCustomFontFileInput');
       const applyTitleCustomFontBtn = wrap.querySelector('#applyTitleCustomFontBtn');
       const newThemeTitleCustomStatus = wrap.querySelector('#newThemeTitleCustomStatus');
       const newThemeTitleSizeInput = wrap.querySelector('#newThemeTitleSizeInput');
       const newThemeStoryFontSelect = wrap.querySelector('#newThemeStoryFontSelect');
       const newThemeStoryCustomRow = wrap.querySelector('#newThemeStoryCustomRow');
       const newThemeStoryCustomFontInput = wrap.querySelector('#newThemeStoryCustomFontInput');
+      const uploadStoryCustomFontBtn = wrap.querySelector('#uploadStoryCustomFontBtn');
+      const storyCustomFontFileInput = wrap.querySelector('#storyCustomFontFileInput');
       const applyStoryCustomFontBtn = wrap.querySelector('#applyStoryCustomFontBtn');
       const newThemeStoryCustomStatus = wrap.querySelector('#newThemeStoryCustomStatus');
       const newThemeStorySizeInput = wrap.querySelector('#newThemeStorySizeInput');
@@ -25585,14 +25645,214 @@ if (text) {
         'Bad Script', 'Bitter', 'Bellota Text'
       ];
 
+      const registerPanelFbFontFace = (famName, dataUrl) => {
+        if (!famName || !dataUrl) return;
+        const safeKey = famName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        const styleId = 'tgThemeFbFont_' + safeKey;
+        let stEl = document.getElementById(styleId);
+        if (!stEl) {
+          stEl = document.createElement('style');
+          stEl.id = styleId;
+          document.head.appendChild(stEl);
+        }
+        stEl.textContent = `@font-face { font-family: "${famName}"; src: url("${dataUrl}"); font-weight: 100 900; font-display: swap; }`;
+      };
+
+      const showFontAppliedFeedback = (cleanName, inpEl, statusEl, extraPrefix = '✓ Применён') => {
+        if (inpEl) {
+          inpEl.value = cleanName;
+          const memKey = inpEl === newThemeTitleCustomFontInput ? CUSTOM_TITLE_FONT_MEM_KEY : CUSTOM_STORY_FONT_MEM_KEY;
+          localStorage.setItem(memKey, cleanName);
+        }
+        updateLiveThemePreview();
+        if (statusEl) {
+          if (statusEl._hideTimer) clearTimeout(statusEl._hideTimer);
+          statusEl.style.display = 'block';
+          statusEl.style.color = '#28a745';
+          statusEl.innerHTML = `${escapeHtml(extraPrefix)}: <b style="font-family:'${escapeHtml(cleanName)}', sans-serif; font-size:12.5px;">${escapeHtml(cleanName)}</b>`;
+          statusEl._hideTimer = setTimeout(() => {
+            statusEl._hideTimer = null;
+            if (inpEl && !inpEl.value.trim()) {
+              const memKey = inpEl === newThemeTitleCustomFontInput ? CUSTOM_TITLE_FONT_MEM_KEY : CUSTOM_STORY_FONT_MEM_KEY;
+              syncCustomFontIdleStatus(inpEl, statusEl, memKey);
+            } else {
+              statusEl.style.display = 'none';
+            }
+          }, 5000);
+        }
+      };
+
+      const isSupportedFontFile = (f) => Boolean(f && /\.(woff2?|ttf|otf)$/i.test(String(f.name || '')));
+
+      const handleAdminUploadFontToFirebase = async (file, isTitle) => {
+        const inpEl = isTitle ? newThemeTitleCustomFontInput : newThemeStoryCustomFontInput;
+        const statusEl = isTitle ? newThemeTitleCustomStatus : newThemeStoryCustomStatus;
+        const upBtn = isTitle ? uploadTitleCustomFontBtn : uploadStoryCustomFontBtn;
+        if (!file || !db) return;
+        if (!isSupportedFontFile(file)) {
+          if (statusEl) {
+            statusEl.style.display = 'block';
+            statusEl.style.color = '#d9534f';
+            statusEl.textContent = '✕ Поддерживаются только файлы .woff2, .woff, .ttf, .otf';
+          }
+          return;
+        }
+        if (file.size > 600 * 1024) {
+          if (statusEl) {
+            statusEl.style.display = 'block';
+            statusEl.style.color = '#d9534f';
+            statusEl.textContent = `✕ Файл слишком большой (${Math.round(file.size / 1024)} КБ). Максимум: 600 КБ (рекомендуется .woff2)`;
+          }
+          return;
+        }
+        if (upBtn) upBtn.disabled = true;
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          statusEl.style.color = 'var(--muted)';
+          statusEl.textContent = 'Загрузка шрифта в Firebase...';
+        }
+        try {
+          const dataUrl = await new Promise((res, rej) => {
+            const r = new FileReader();
+            r.onload = ev => res(ev.target.result);
+            r.onerror = rej;
+            r.readAsDataURL(file);
+          });
+          const rawFileName = String(file.name || 'CustomFont').replace(/\.(woff2?|ttf|otf)$/i, '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48) || 'CustomFont';
+          const typedName = String(inpEl?.value || '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
+          const fontName = typedName || rawFileName;
+          const safeKey = fontName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+
+          await db.collection('custom_fonts').doc(safeKey).set({
+            name: fontName,
+            dataUrl: dataUrl,
+            bytes: Number(file.size || 0),
+            uploadedAt: Date.now()
+          });
+
+          const curSavedList = Array.isArray(liveState.cfg.uploadedFontNames) ? [...liveState.cfg.uploadedFontNames] : [];
+          if (!curSavedList.some(n => String(n).toLowerCase() === fontName.toLowerCase())) {
+            curSavedList.push(fontName);
+            await db.collection('settings').doc('global').set({ uploadedFontNames: curSavedList }, { merge: true });
+            liveState.cfg.uploadedFontNames = curSavedList;
+          }
+
+          try { localStorage.setItem('tgtype_fb_font_data_' + safeKey, dataUrl); } catch (e) {}
+          registerPanelFbFontFace(fontName, dataUrl);
+          if (document.fonts && document.fonts.load) {
+            await document.fonts.load(`16px "${fontName}"`).catch(() => {});
+          }
+
+          const adminActor = getLoginName(currentUser);
+          const kbSize = Math.max(1, Math.round(file.size / 1024));
+          writeSiteLog(adminActor
+            ? `${adminActor}: Загружен шрифт «${fontName}» (${kbSize} КБ) в Firebase`
+            : `Загружен шрифт «${fontName}» (${kbSize} КБ) в Firebase`);
+
+          showFontAppliedFeedback(fontName, inpEl, statusEl, `✓ Загружен в Firebase (${kbSize} КБ)`);
+        } catch (err) {
+          if (statusEl) {
+            statusEl.style.display = 'block';
+            statusEl.style.color = '#d9534f';
+            statusEl.textContent = '✕ Ошибка загрузки: ' + (err?.message || 'проверьте права Firestore');
+          }
+        } finally {
+          if (upBtn) upBtn.disabled = false;
+        }
+      };
+
+      const bindFontCardDropZone = (cardEl, selEl, isTitle) => {
+        if (!cardEl) return;
+        cardEl.addEventListener('dragover', e => {
+          const types = e.dataTransfer ? Array.from(e.dataTransfer.types || []) : [];
+          if (!types.includes('Files')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          cardEl.style.borderColor = '#58a6ff';
+          cardEl.style.background = 'rgba(88, 166, 255, 0.08)';
+        });
+        cardEl.addEventListener('dragleave', e => {
+          if (!cardEl.contains(e.relatedTarget)) {
+            cardEl.style.borderColor = '';
+            cardEl.style.background = '';
+          }
+        });
+        cardEl.addEventListener('drop', e => {
+          const files = Array.from(e.dataTransfer?.files || []);
+          const fontFile = files.find(isSupportedFontFile) || files[0];
+          if (!fontFile) return;
+          e.preventDefault();
+          e.stopPropagation();
+          cardEl.style.borderColor = '';
+          cardEl.style.background = '';
+          if (selEl && selEl.value !== 'custom') {
+            selEl.value = 'custom';
+            syncCustomFontInputsVisibility();
+          }
+          handleAdminUploadFontToFirebase(fontFile, isTitle);
+        });
+      };
+
+      bindFontCardDropZone(newThemeTitleFontSelect?.closest('.theme-palette-item'), newThemeTitleFontSelect, true);
+      bindFontCardDropZone(newThemeStoryFontSelect?.closest('.theme-palette-item'), newThemeStoryFontSelect, false);
+
+      uploadTitleCustomFontBtn?.addEventListener('click', () => {
+        if (titleCustomFontFileInput) {
+          titleCustomFontFileInput.value = '';
+          titleCustomFontFileInput.click();
+        }
+      });
+      titleCustomFontFileInput?.addEventListener('change', e => {
+        const f = e.target.files && e.target.files[0];
+        if (f) handleAdminUploadFontToFirebase(f, true);
+      });
+
+      uploadStoryCustomFontBtn?.addEventListener('click', () => {
+        if (storyCustomFontFileInput) {
+          storyCustomFontFileInput.value = '';
+          storyCustomFontFileInput.click();
+        }
+      });
+      storyCustomFontFileInput?.addEventListener('change', e => {
+        const f = e.target.files && e.target.files[0];
+        if (f) handleAdminUploadFontToFirebase(f, false);
+      });
+
       const loadAndApplyExactGoogleFont = async (fontName, inpEl, statusEl) => {
         const cleanName = String(fontName || '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
         if (!cleanName) return false;
+        const safeKey = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+
+        try {
+          const cachedFb = localStorage.getItem('tgtype_fb_font_data_' + safeKey) || '';
+          if (cachedFb && cachedFb.startsWith('data:')) {
+            registerPanelFbFontFace(cleanName, cachedFb);
+            if (document.fonts && document.fonts.load) {
+              await document.fonts.load(`16px "${cleanName}"`).catch(() => {});
+            }
+            showFontAppliedFeedback(cleanName, inpEl, statusEl, '✓ Применён (Firebase)');
+            return true;
+          }
+          if (db) {
+            const fbSnap = await db.collection('custom_fonts').doc(safeKey).get().catch(() => null);
+            if (fbSnap && fbSnap.exists && fbSnap.data()?.dataUrl) {
+              const fbData = String(fbSnap.data().dataUrl || '');
+              try { localStorage.setItem('tgtype_fb_font_data_' + safeKey, fbData); } catch (e) {}
+              registerPanelFbFontFace(cleanName, fbData);
+              if (document.fonts && document.fonts.load) {
+                await document.fonts.load(`16px "${cleanName}"`).catch(() => {});
+              }
+              showFontAppliedFeedback(cleanName, inpEl, statusEl, '✓ Применён (Firebase)');
+              return true;
+            }
+          }
+        } catch (e) {}
+
         const cssUrl = `https://${['fonts', 'googleapis', 'com'].join('.')}/css2?family=${encodeURIComponent(cleanName).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
         try {
           const res = await fetch(cssUrl);
           if (!res.ok) return false;
-          const linkId = 'tgThemeCustomGF_' + cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+          const linkId = 'tgThemeCustomGF_' + safeKey;
           if (!document.getElementById(linkId)) {
             const gf = document.createElement('link');
             gf.id = linkId;
@@ -25601,57 +25861,38 @@ if (text) {
             document.head.appendChild(gf);
           }
           if (document.fonts && document.fonts.load) {
-            await document.fonts.load(`16px "${cleanName}"`).catch(() => {});
-          }
-                    if (inpEl) {
-            inpEl.value = cleanName;
-            const memKey = inpEl === newThemeTitleCustomFontInput ? CUSTOM_TITLE_FONT_MEM_KEY : CUSTOM_STORY_FONT_MEM_KEY;
-            localStorage.setItem(memKey, cleanName);
-          }
-          updateLiveThemePreview();
-          if (statusEl) {
-            if (statusEl._hideTimer) clearTimeout(statusEl._hideTimer);
-            statusEl.style.display = 'block';
-            statusEl.style.color = '#28a745';
-            statusEl.innerHTML = `✓ Применён: <b style="font-family:'${escapeHtml(cleanName)}', sans-serif; font-size:12.5px;">${escapeHtml(cleanName)}</b>`;
-                        statusEl._hideTimer = setTimeout(() => {
-              statusEl._hideTimer = null;
-              if (inpEl && !inpEl.value.trim()) {
-                const memKey = inpEl === newThemeTitleCustomFontInput ? CUSTOM_TITLE_FONT_MEM_KEY : CUSTOM_STORY_FONT_MEM_KEY;
-                syncCustomFontIdleStatus(inpEl, statusEl, memKey);
-              } else {
-                statusEl.style.display = 'none';
-              }
-            }, 5000);
-          }
-          return true;
-        } catch (e) {
-          return false;
+        await document.fonts.load(16px "${cleanName}").catch(() => {});
         }
-      };
-
-      const verifyAndApplyGoogleFont = async (inpEl, btnEl, statusEl) => {
-        const raw = String(inpEl?.value || '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
+        showFontAppliedFeedback(cleanName, inpEl, statusEl, '✓ Применён');
+        return true;
+        } catch (e) {
+        return false;
+        }
+        };
+        const verifyAndApplyGoogleFont = async (inpEl, btnEl, statusEl) => {
+        const raw = String(inpEl?.value || '').replace(/[^a-zA-Z0-9\s-_]/g, '').trim().slice(0, 48);
         if (!raw) {
-          if (statusEl) {
-            statusEl.style.display = 'block';
-            statusEl.style.color = '#d9534f';
-            statusEl.textContent = 'Введите начало названия шрифта (например: mon)';
-          }
-          inpEl?.focus();
-          return;
+        if (statusEl) {
+        statusEl.style.display = 'block';
+        statusEl.style.color = '#d9534f';
+        statusEl.textContent = 'Введите начало названия шрифта (например: mon)';
+        }
+        inpEl?.focus();
+        return;
         }
         if (btnEl) btnEl.disabled = true;
         if (statusEl) {
-          statusEl.style.display = 'block';
-          statusEl.style.color = 'var(--muted)';
-          statusEl.textContent = 'Поиск на Google Fonts...';
+        statusEl.style.display = 'block';
+        statusEl.style.color = 'var(--muted)';
+        statusEl.textContent = 'Поиск шрифта...';
         }
         try {
-          const qLow = raw.toLowerCase();
-          const startsMatches = GOOGLE_FONTS_CATALOG.filter(f => f.toLowerCase().startsWith(qLow));
-          const containsMatches = GOOGLE_FONTS_CATALOG.filter(f => !f.toLowerCase().startsWith(qLow) && f.toLowerCase().includes(qLow));
-          const candidates = [...startsMatches, ...containsMatches];
+        const qLow = raw.toLowerCase();
+        const uploadedList = Array.isArray(liveState.cfg.uploadedFontNames) ? liveState.cfg.uploadedFontNames : [];
+        const combinedCatalog = Array.from(new Set([...uploadedList, ...GOOGLE_FONTS_CATALOG]));
+        const startsMatches = combinedCatalog.filter(f => f.toLowerCase().startsWith(qLow));
+        const containsMatches = combinedCatalog.filter(f => !f.toLowerCase().startsWith(qLow) && f.toLowerCase().includes(qLow));
+        const candidates = [...startsMatches, ...containsMatches];
 
           const exactCatalogMatch = candidates.find(f => f.toLowerCase() === qLow);
           if (exactCatalogMatch) {
