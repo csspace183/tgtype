@@ -11235,16 +11235,81 @@
         e.stopPropagation();
         headingPopover?.classList.remove('open');
         const mode = opt.dataset.heading;
-        if (mode === 'BOLD_TEXT') {
+               if (mode === 'BOLD_TEXT') {
+          storyEl.focus({ preventScroll: true });
           const sel = window.getSelection();
-          const node = sel?.anchorNode;
-          const el = node?.nodeType === 3 ? node.parentElement : node;
+          if (!sel || !sel.rangeCount) return;
+          const node = sel.anchorNode;
+          if (!node || !storyEl.contains(node)) return;
+          const el = node.nodeType === 3 ? node.parentElement : node;
+
           const existingH = el?.closest('h2, h3');
           if (existingH && storyEl.contains(existingH)) {
             applyHeadingOrQuoteBlock(existingH.tagName);
           }
-          storyEl.focus({ preventScroll: true });
-          document.execCommand('bold', false, null);
+
+          pushStoryUndoState();
+          const curSel = window.getSelection();
+          if (curSel && curSel.rangeCount && curSel.isCollapsed) {
+            const origRange = curSel.getRangeAt(0).cloneRange();
+            const lineBlock = (origRange.startContainer.nodeType === 3
+              ? origRange.startContainer.parentElement
+              : origRange.startContainer)?.closest('p, div, li, blockquote');
+
+            if (lineBlock && lineBlock !== storyEl && storyEl.contains(lineBlock) && lineBlock.innerText.trim()) {
+              const pre = document.createRange();
+              pre.selectNodeContents(lineBlock);
+              pre.setEnd(origRange.startContainer, origRange.startOffset);
+              const offset = pre.toString().length;
+
+              const fullRange = document.createRange();
+              fullRange.selectNodeContents(lineBlock);
+              curSel.removeAllRanges();
+              curSel.addRange(fullRange);
+              document.execCommand('bold', false, null);
+
+              let passed = 0;
+              const walker = document.createTreeWalker(lineBlock, NodeFilter.SHOW_TEXT, null);
+              let txtNode;
+              while ((txtNode = walker.nextNode())) {
+                const len = txtNode.nodeValue.length;
+                if (passed + len >= offset) {
+                  const r = document.createRange();
+                  r.setStart(txtNode, Math.max(0, offset - passed));
+                  r.collapse(true);
+                  curSel.removeAllRanges();
+                  curSel.addRange(r);
+                  break;
+                }
+                passed += len;
+              }
+            } else if (typeof curSel.modify === 'function') {
+              curSel.modify('move', 'backward', 'lineboundary');
+              const startR = curSel.getRangeAt(0).cloneRange();
+              const pre = document.createRange();
+              pre.setStart(startR.startContainer, startR.startOffset);
+              pre.setEnd(origRange.startContainer, origRange.startOffset);
+              const offset = pre.toString().length;
+
+              curSel.modify('extend', 'forward', 'lineboundary');
+              if (curSel.toString().trim()) {
+                document.execCommand('bold', false, null);
+                curSel.collapseToStart();
+                for (let i = 0; i < offset; i++) {
+                  curSel.modify('move', 'forward', 'character');
+                }
+              } else {
+                curSel.removeAllRanges();
+                curSel.addRange(origRange);
+                document.execCommand('bold', false, null);
+              }
+            } else {
+              document.execCommand('bold', false, null);
+            }
+          } else {
+            document.execCommand('bold', false, null);
+          }
+
           updateActiveFormatButtons();
           updatePublishState();
           saveDraftToLocal();
@@ -14009,10 +14074,7 @@ document.addEventListener('click', e => {
               applyHeadingOrQuoteBlock(activeHeading.tagName);
             } else if (isBoldActive) {
               headingPopover?.classList.remove('open');
-              document.execCommand('bold', false, null);
-              updateActiveFormatButtons();
-              updatePublishState();
-              saveDraftToLocal();
+              document.querySelector('.heading-opt[data-heading="BOLD_TEXT"]')?.click();
             } else {
               headingBtn?.click();
             }
