@@ -27241,12 +27241,12 @@ if (text) {
         grid.className = 'theme-cards-grid';
         grid.style.marginTop = '4px';
         combinedList.forEach(t => {
-          const isEditingCard = editingThemeId === t.id;
-          const isCurrentApplied = t.isTempPreview
-            ? isTempThemeApplied
-            : (t.isBuiltin
+                    const isEditingCard = editingThemeId === t.id;
+          const isCurrentApplied = !isTempThemeApplied && !editingThemeId && (
+            t.isBuiltin
               ? (!activeCustomId && ((t.id === '__builtin_dark__' && isDarkNow) || (t.id === '__builtin_light__' && !isDarkNow)))
-              : (activeCustomId === t.id));
+              : (activeCustomId === t.id)
+          );
           const card = document.createElement('button');
           card.type = 'button';
           card.className = 'theme-choice-card'
@@ -27324,7 +27324,16 @@ if (text) {
               resetThemeEditorForm();
               return;
             }
+                        isTempThemeApplied = false;
+            try { localStorage.removeItem('tgtype_temp_preview_theme_v1'); } catch (e) {}
             if (t.isBuiltin) {
+              const mode = t.id === '__builtin_light__' ? 'light' : 'dark';
+              try {
+                localStorage.setItem('tgtype_theme', mode);
+                localStorage.removeItem('tgtype_custom_theme_id');
+              } catch (e) {}
+              applyCustomThemeById('', liveState.cfg.customThemes || []);
+              document.documentElement.classList.toggle('dark', mode === 'dark');
               loadThemeIntoFormFields(t, t.id);
               const premLabelBox = newThemePremiumOnlyCheck?.closest('label');
               if (premLabelBox) premLabelBox.style.display = 'none';
@@ -27335,9 +27344,13 @@ if (text) {
               newThemeImageControls.style.display = isImg ? 'flex' : 'none';
               updateLiveThemePreview();
             } else {
-
+              try {
+                localStorage.setItem('tgtype_custom_theme_id', t.id);
+              } catch (e) {}
+              applyCustomThemeById(t.id, liveState.cfg.customThemes || []);
               startEditingTheme(t);
             }
+
           });
           grid.appendChild(card);
         });
