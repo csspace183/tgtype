@@ -1834,14 +1834,20 @@
     .lightbox-overlay.open img {
       transform: scale(1);
     }
-    #story a, #story a:visited { color: var(--link); text-decoration: underline; cursor: pointer; }
+        #story a, #story a:visited { color: var(--link); text-decoration: underline; cursor: pointer; }
     #story a font[color], #story a span[style*="color"], #story font[color] a, #story span[style*="color"] a {
       color: inherit;
     }
+    html.dark #story a:not([style*="color"]),
     html.dark #story a:not([style*="color"]) span[style*="rgb(228, 228, 228)"],
     html.dark #story a:not([style*="color"]) span[style*="#e4e4e4"],
+    html.dark #story span[style*="rgb(228, 228, 228)"] a:not([style*="color"]),
+    html.dark #story span[style*="#e4e4e4"] a:not([style*="color"]),
+    html:not(.dark) #story a:not([style*="color"]),
     html:not(.dark) #story a:not([style*="color"]) span[style*="rgb(34, 34, 34)"],
-    html:not(.dark) #story a:not([style*="color"]) span[style*="#222"] {
+    html:not(.dark) #story a:not([style*="color"]) span[style*="#222"],
+    html:not(.dark) #story span[style*="rgb(34, 34, 34)"] a:not([style*="color"]),
+    html:not(.dark) #story span[style*="#222"] a:not([style*="color"]) {
       color: var(--link) !important;
     }
 
@@ -8326,14 +8332,24 @@
     const authModal = document.getElementById('authModal');
     const loginInput = document.getElementById('loginInput');
     const passInput = document.getElementById('passInput');
-        // Переключение тёмной / светлой темы
+           // Переключение тёмной / светлой темы
     themeBtn.addEventListener('click', () => {
       localStorage.removeItem('tgtype_temp_preview_theme_v1');
       localStorage.removeItem('tgtype_custom_theme_id');
       applyCustomThemeById('');
-
       const isDark = document.documentElement.classList.toggle('dark');
       localStorage.setItem('tgtype_theme', isDark ? 'dark' : 'light');
+      if (pathSlug === 'panel') {
+        const gridEl = document.querySelector('#panelCustomThemesList .theme-cards-grid');
+        if (gridEl) {
+          const cards = gridEl.querySelectorAll('.theme-choice-card');
+          cards.forEach((c, idx) => {
+            if (idx === 0) c.classList.toggle('is-selected', !isDark && !c.classList.contains('is-editing-theme'));
+            else if (idx === 1) c.classList.toggle('is-selected', isDark && !c.classList.contains('is-editing-theme'));
+            else c.classList.remove('is-selected');
+          });
+        }
+      }
     });
 
     // Лёгкий падающий снег и управление кнопкой снежинки
@@ -9407,12 +9423,16 @@
         linkA.rel = 'noopener noreferrer';
         linkA.textContent = `/${slugPart}`;
         const afterSpace = document.createTextNode(' ');
-
         if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
           const range = sel.getRangeAt(0);
           range.deleteContents();
-          range.insertNode(afterSpace);
-          range.insertNode(linkA);
+          const hostColorSpan = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('span[style*="color"], font[color]');
+          if (hostColorSpan && storyEl.contains(hostColorSpan) && !hostColorSpan.textContent.trim()) {
+            hostColorSpan.replaceWith(linkA, afterSpace);
+          } else {
+            range.insertNode(afterSpace);
+            range.insertNode(linkA);
+          }
           const nr = document.createRange();
           nr.setStartAfter(afterSpace);
           nr.collapse(true);
@@ -25643,7 +25663,13 @@ if (text) {
         newThemeNameInput.select();
         showToast(`Создана копия во временной теме: ${copyName}`);
       });
-      cancelEditThemeBtn?.addEventListener('click', resetThemeEditorForm);
+            cancelEditThemeBtn?.addEventListener('click', resetThemeEditorForm);
+      const themeConstructorCard = panelCustomThemesList?.closest('.panel-section');
+      themeConstructorCard?.addEventListener('click', e => {
+        if (!editingThemeId && !hasUnsavedThemeDeletions) return;
+        if (e.target.closest('input, select, button, label, .theme-choice-card, .theme-palette-item, .theme-live-preview-stage')) return;
+        resetThemeEditorForm();
+      });
       newThemeTypeSelect?.addEventListener('change', syncThemeTypeUI);
 
       pickThemeImageBtn?.addEventListener('click', () => newThemeImageFileInput?.click());
@@ -25713,6 +25739,8 @@ if (text) {
             if (rawTemp) tempThemeObj = JSON.parse(rawTemp);
           } catch (e) {}
         }
+        const activeCustomId = isTempThemeApplied ? '__temp_preview__' : (localStorage.getItem('tgtype_custom_theme_id') || '');
+        const isDarkNow = document.documentElement.classList.contains('dark');
 
         const combinedList = [
           ...BUILTIN_PANEL_THEMES,
@@ -25723,10 +25751,17 @@ if (text) {
         grid.className = 'theme-cards-grid';
         grid.style.marginTop = '4px';
         combinedList.forEach(t => {
-          const isSelectedCard = editingThemeId === t.id;
+          const isEditingCard = editingThemeId === t.id;
+          const isCurrentApplied = t.isTempPreview
+            ? isTempThemeApplied
+            : (t.isBuiltin
+              ? (!activeCustomId && ((t.id === '__builtin_dark__' && isDarkNow) || (t.id === '__builtin_light__' && !isDarkNow)))
+              : (activeCustomId === t.id));
           const card = document.createElement('button');
           card.type = 'button';
-          card.className = 'theme-choice-card' + (isSelectedCard ? ' is-editing-theme' : '') + (t.isTempPreview && !isSelectedCard ? ' is-selected' : '');
+          card.className = 'theme-choice-card'
+            + (isEditingCard ? ' is-editing-theme' : '')
+            + (isCurrentApplied && !isEditingCard ? ' is-selected' : '');
           card.title = t.isTempPreview
             ? `${t.name || 'Временная'} (активная временная тема — нажмите, чтобы продолжить настройку)`
             : (t.isBuiltin
