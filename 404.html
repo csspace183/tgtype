@@ -11368,7 +11368,35 @@
       customTextColorBtn?.classList.toggle('locked', !canUseCustomColor);
       colorPopover.classList.toggle('open');
     });
-        function applyTextColorValue(color) {
+            function isNeutralBaseTextColor(colVal) {
+      const s = String(colVal || '').trim().toLowerCase();
+      if (!s || s === 'inherit' || s === 'initial' || s === 'transparent') return true;
+      let r = null, g = null, b = null;
+      if (s.startsWith('#')) {
+        const hex = s.slice(1);
+        if (hex.length === 3) {
+          r = parseInt(hex[0] + hex[0], 16);
+          g = parseInt(hex[1] + hex[1], 16);
+          b = parseInt(hex[2] + hex[2], 16);
+        } else if (hex.length >= 6) {
+          r = parseInt(hex.slice(0, 2), 16);
+          g = parseInt(hex.slice(2, 4), 16);
+          b = parseInt(hex.slice(4, 6), 16);
+        }
+      } else {
+        const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+        if (m) {
+          r = Number(m[1]);
+          g = Number(m[2]);
+          b = Number(m[3]);
+        }
+      }
+      if (r === null || Number.isNaN(r)) return false;
+      const diff = Math.max(r, g, b) - Math.min(r, g, b);
+      return diff <= 25;
+    }
+
+    function applyTextColorValue(color) {
       if (!color) return;
       const activeSel = window.getSelection();
       const tagNode = activeSel?.anchorNode?.parentElement?.closest('.tg-code-tag') || activeSel?.focusNode?.parentElement?.closest('.tg-code-tag');
@@ -11495,7 +11523,7 @@
           else anchor.removeAttribute('data-theme-color');
         }
       }
-            if (!color || color === '#222222') {
+                  if (isNeutralBaseTextColor(color)) {
         colorBar.style.backgroundColor = 'transparent';
         colorBar.style.backgroundImage = DEFAULT_RAINBOW;
       } else {
@@ -11869,12 +11897,7 @@
             }
             cur = cur.parentElement;
           }
-          const isBaseColor = !detectedColor
-            || detectedColor.toLowerCase() === '#222222'
-            || detectedColor.replace(/\s+/g, '') === 'rgb(34,34,34)'
-            || detectedColor.toLowerCase() === 'inherit';
-
-          if (isBaseColor) {
+                   if (isNeutralBaseTextColor(detectedColor)) {
             colorBar.style.backgroundColor = 'transparent';
             colorBar.style.backgroundImage = DEFAULT_RAINBOW;
           } else {
