@@ -25755,21 +25755,19 @@ if (text) {
             if (addCustomThemeBtn) addCustomThemeBtn.textContent = 'Создать';
           }
         } catch (e) {}
-            } else if (!localStorage.getItem('tgtype_custom_theme_id')) {
-        const initBuiltin = document.documentElement.classList.contains('dark')
-          ? BUILTIN_PANEL_THEMES[1]
-          : BUILTIN_PANEL_THEMES[0];
-        if (initBuiltin) {
-          loadThemeIntoFormFields(initBuiltin, '');
+                  } else {
+        const initBaseThm = getCurrentActiveBaseTheme();
+        if (initBaseThm) {
+          loadThemeIntoFormFields(initBaseThm, '');
           newThemeNameInput.value = '';
+          if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
           const premLabelInit = newThemePremiumOnlyCheck?.closest('label');
-          if (premLabelInit) premLabelInit.style.display = 'none';
+          if (premLabelInit) premLabelInit.style.display = 'inline-flex';
           if (addCustomThemeBtn) {
             addCustomThemeBtn.textContent = 'Создать';
             addCustomThemeBtn.style.display = 'inline-flex';
           }
           if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-          if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'none';
         }
       }
       const restoreRealUserTheme = () => {
@@ -25984,45 +25982,28 @@ if (text) {
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
         updateLiveThemePreview();
       };
-            const resetThemeEditorForm = () => {
+      const getCurrentActiveBaseTheme = () => {
+        const savedCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
+        if (savedCustomId && Array.isArray(liveState.cfg.customThemes)) {
+          const activeCustom = liveState.cfg.customThemes.find(t => t && t.id === savedCustomId);
+          if (activeCustom) return activeCustom;
+        }
+        return document.documentElement.classList.contains('dark')
+          ? BUILTIN_PANEL_THEMES[1]
+          : BUILTIN_PANEL_THEMES[0];
+      };
+
+      const resetThemeEditorForm = () => {
         if (isTempThemeApplied) restoreRealUserTheme();
         workingCustomThemes = null;
         hasUnsavedThemeDeletions = false;
         deletedThemeNames = [];
         editingThemeId = '';
         editingThemeOriginalSnapshot = '';
+        const baseThm = getCurrentActiveBaseTheme() || BUILTIN_PANEL_THEMES[1];
+        loadThemeIntoFormFields(baseThm, '');
         newThemeNameInput.value = '';
-        newThemeTypeSelect.value = 'color';
         if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
-        setPickerHexVal(newThemeColorPicker, newThemeColorHexInput, '#000000', '#000000');
-        setPickerHexVal(newThemeSurfacePicker, newThemeSurfaceHexInput, '#121212', '#121212');
-        setPickerHexVal(newThemeBorderPicker, newThemeBorderHexInput, '#262626', '#262626');
-        setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, '#E4E4E4', '#E4E4E4');
-        setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, '#0D0F12', '#0D0F12');
-        setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, '#9E86FF', '#9E86FF');
-        setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, '#6EB5FF', '#6EB5FF');
-        themeColorBaselines = {
-          color: '#000000',
-          surface: '#121212',
-          border: '#262626',
-          text: '#E4E4E4',
-          code: '#0D0F12',
-          accent: '#9E86FF',
-          link: '#6EB5FF'
-        };
-        syncColorResetButtons();
-        if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = 'system';
-        if (newThemeTitleCustomFontInput) newThemeTitleCustomFontInput.value = '';
-        if (newThemeTitleSizeInput) newThemeTitleSizeInput.value = '32';
-        if (newThemeStoryFontSelect) newThemeStoryFontSelect.value = 'system';
-        if (newThemeStoryCustomFontInput) newThemeStoryCustomFontInput.value = '';
-        if (newThemeStorySizeInput) newThemeStorySizeInput.value = '17.5';
-        syncCustomFontInputsVisibility();
-        if (newThemeSurfaceOpacityRange) newThemeSurfaceOpacityRange.value = '75';
-        if (newThemeSurfaceOpacityVal) newThemeSurfaceOpacityVal.textContent = '75%';
-        pendingThemeImageUrl = '';
-        newThemeImageStatus.style.color = 'var(--muted)';
-        newThemeImageStatus.textContent = 'Файл не выбран';
         const premLabelBoxReset = newThemePremiumOnlyCheck?.closest('label');
         if (premLabelBoxReset) premLabelBoxReset.style.display = 'inline-flex';
         addCustomThemeBtn.textContent = 'Создать';
