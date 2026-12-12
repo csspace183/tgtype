@@ -25515,30 +25515,40 @@ if (text) {
           newThemeStoryCustomRow.style.display = newThemeStoryFontSelect?.value === 'custom' ? 'flex' : 'none';
         }
       };
+      const GOOGLE_FONTS_CATALOG = [
+        'Montserrat', 'Montserrat Alternates', 'Mona Sans', 'Monoton', 'MonoLisa',
+        'Roboto', 'Roboto Condensed', 'Roboto Mono', 'Roboto Slab',
+        'Open Sans', 'Oswald', 'Onest', 'Outfit', 'Overpass',
+        'PT Sans', 'PT Serif', 'PT Mono', 'Playfair Display', 'Poppins', 'Plus Jakarta Sans',
+        'Nunito', 'Nunito Sans', 'Noto Sans', 'Noto Serif',
+        'Raleway', 'Rubik', 'Russo One', 'Red Hat Display',
+        'Ubuntu', 'Ubuntu Mono', 'Unbounded',
+        'Merriweather', 'Mulish', 'Maven Pro',
+        'Lato', 'Lexend', 'Libre Baskerville', 'Lobster',
+        'Fira Sans', 'Fira Code', 'Source Sans 3', 'Source Code Pro', 'Space Grotesk', 'Space Mono',
+        'Comfortaa', 'Cormorant Garamond', 'Cuprum', 'Cabin',
+        'Exo 2', 'EB Garamond', 'El Messiri',
+        'Jost', 'Jura', 'Josefin Sans',
+        'Karla', 'Kanit', 'Kurale',
+        'DM Sans', 'DM Mono', 'Didact Gothic',
+        'Geologica', 'Golos Text', 'Geist', 'Geist Mono',
+        'IBM Plex Sans', 'IBM Plex Mono', 'IBM Plex Serif',
+        'Tinos', 'Tenor Sans', 'Titillium Web',
+        'Varela Round', 'Vollkorn', 'Victor Mono',
+        'Work Sans', 'Wix Madefor Display',
+        'Yanone Kaffeesatz', 'Ysabeau',
+        'Arimo', 'Alegreya', 'Anonymous Pro', 'Anton', 'Archivo',
+        'Bad Script', 'Bitter', 'Bellota Text'
+      ];
 
-      const verifyAndApplyGoogleFont = async (inpEl, btnEl, statusEl) => {
-        const raw = String(inpEl?.value || '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
-        if (!raw) {
-          if (statusEl) {
-            statusEl.style.display = 'block';
-            statusEl.style.color = '#d9534f';
-            statusEl.textContent = 'Введите название шрифта (например: Montserrat)';
-          }
-          inpEl?.focus();
-          return;
-        }
-        inpEl.value = raw;
-        if (btnEl) btnEl.disabled = true;
-        if (statusEl) {
-          statusEl.style.display = 'block';
-          statusEl.style.color = 'var(--muted)';
-          statusEl.textContent = 'Поиск на Google Fonts...';
-        }
-        const cssUrl = `https://${['fonts', 'googleapis', 'com'].join('.')}/css2?family=${encodeURIComponent(raw).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
+      const loadAndApplyExactGoogleFont = async (fontName, inpEl, statusEl) => {
+        const cleanName = String(fontName || '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
+        if (!cleanName) return false;
+        const cssUrl = `https://${['fonts', 'googleapis', 'com'].join('.')}/css2?family=${encodeURIComponent(cleanName).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
         try {
           const res = await fetch(cssUrl);
-          if (!res.ok) throw new Error('not found');
-          const linkId = 'tgThemeCustomGF_' + raw.toLowerCase().replace(/[^a-z0-9]/g, '_');
+          if (!res.ok) return false;
+          const linkId = 'tgThemeCustomGF_' + cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_');
           if (!document.getElementById(linkId)) {
             const gf = document.createElement('link');
             gf.id = linkId;
@@ -25547,20 +25557,77 @@ if (text) {
             document.head.appendChild(gf);
           }
           if (document.fonts && document.fonts.load) {
-            await document.fonts.load(`16px "${raw}"`).catch(() => {});
+            await document.fonts.load(`16px "${cleanName}"`).catch(() => {});
           }
+          if (inpEl) inpEl.value = cleanName;
           updateLiveThemePreview();
           if (statusEl) {
             statusEl.style.display = 'block';
             statusEl.style.color = '#28a745';
-            statusEl.innerHTML = `✓ Найден: <b style="font-family:'${escapeHtml(raw)}', sans-serif; font-size:12.5px;">${escapeHtml(raw)}</b> (применён)`;
+            statusEl.innerHTML = `✓ Применён: <b style="font-family:'${escapeHtml(cleanName)}', sans-serif; font-size:12.5px;">${escapeHtml(cleanName)}</b>`;
           }
-          showToast(`Шрифт «${raw}» применён`);
-        } catch (err) {
+          showToast(`Шрифт «${cleanName}» применён`);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      };
+
+      const verifyAndApplyGoogleFont = async (inpEl, btnEl, statusEl) => {
+        const raw = String(inpEl?.value || '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
+        if (!raw) {
           if (statusEl) {
             statusEl.style.display = 'block';
             statusEl.style.color = '#d9534f';
-            statusEl.textContent = `✕ Шрифт «${raw}» не найден на Google Fonts`;
+            statusEl.textContent = 'Введите начало названия шрифта (например: mon)';
+          }
+          inpEl?.focus();
+          return;
+        }
+        if (btnEl) btnEl.disabled = true;
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          statusEl.style.color = 'var(--muted)';
+          statusEl.textContent = 'Поиск на Google Fonts...';
+        }
+        try {
+          const qLow = raw.toLowerCase();
+          const startsMatches = GOOGLE_FONTS_CATALOG.filter(f => f.toLowerCase().startsWith(qLow));
+          const containsMatches = GOOGLE_FONTS_CATALOG.filter(f => !f.toLowerCase().startsWith(qLow) && f.toLowerCase().includes(qLow));
+          const candidates = [...startsMatches, ...containsMatches];
+
+          const exactCatalogMatch = candidates.find(f => f.toLowerCase() === qLow);
+          if (exactCatalogMatch) {
+            await loadAndApplyExactGoogleFont(exactCatalogMatch, inpEl, statusEl);
+            return;
+          }
+
+          if (candidates.length === 0) {
+            const directOk = await loadAndApplyExactGoogleFont(raw, inpEl, statusEl);
+            if (!directOk && statusEl) {
+              statusEl.style.display = 'block';
+              statusEl.style.color = '#d9534f';
+              statusEl.textContent = `✕ По запросу «${raw}» ничего не найдено`;
+            }
+            return;
+          }
+
+          if (statusEl) {
+            statusEl.style.display = 'block';
+            statusEl.style.color = 'var(--muted)';
+            statusEl.innerHTML = `<div style="margin-bottom:5px;">Найдено (${candidates.length}) — выберите:</div><div class="gf-found-chips" style="display:flex; flex-wrap:wrap; gap:5px;"></div>`;
+            const chipsBox = statusEl.querySelector('.gf-found-chips');
+            candidates.slice(0, 12).forEach(fontName => {
+              const chip = document.createElement('button');
+              chip.type = 'button';
+              chip.className = 'panel-online-btn';
+              chip.style.cssText = 'padding:3px 9px; font-size:11.5px; border-radius:999px;';
+              chip.textContent = fontName;
+              chip.addEventListener('click', () => {
+                loadAndApplyExactGoogleFont(fontName, inpEl, statusEl);
+              });
+              chipsBox.appendChild(chip);
+            });
           }
         } finally {
           if (btnEl) btnEl.disabled = false;
