@@ -26337,13 +26337,11 @@ if (text) {
           addCustomThemeBtn.textContent = 'Сохранить';
           addCustomThemeBtn.style.display = isModified ? 'inline-flex' : 'none';
         }
-        const curDraft = buildDraftThemeObject();
-        const isUniqueSettings = !isDraftMatchingAnyExistingTheme(curDraft);
+               const curDraft = buildDraftThemeObject();
+        const hasTypedNewName = Boolean((newThemeNameInput?.value || '').trim()) && (!editingThemeId || editingThemeId === '__temp_preview__' || editingThemeId.startsWith('__builtin_'));
+        const isUniqueSettings = !isDraftMatchingAnyExistingTheme(curDraft) || hasTypedNewName;
         if (isUniqueSettings) {
           isTempThemeApplied = true;
-          if (newThemePremiumOnlyCheck && editingThemeId === '__temp_preview__') {
-            newThemePremiumOnlyCheck.checked = false;
-          }
           try {
             localStorage.setItem('tgtype_temp_preview_theme_v1', JSON.stringify(curDraft));
           } catch (e) {}
@@ -26351,6 +26349,7 @@ if (text) {
         } else if (isTempThemeApplied) {
           applyTempDraftToWholePage();
         }
+
         renderAdminCustomThemesList();
 
         if (!isThemePreviewOpen || !themeLivePreviewStage) return;
@@ -26491,17 +26490,26 @@ if (text) {
           }
         }
       });
-           newThemeNameInput?.addEventListener('input', () => {
+                 newThemeNameInput?.addEventListener('input', () => {
         const lines = String(newThemeNameInput.value || '').replace(/\r\n/g, '\n').split('\n');
         if (lines.length > 3) {
           newThemeNameInput.value = lines.slice(0, 3).join('\n');
         }
-                        syncThemeNameTextareaHeight();
-        if (isTempThemeApplied || editingThemeId) {
-          updateLiveThemePreview();
-        } else {
-          renderAdminCustomThemesList();
+        syncThemeNameTextareaHeight();
+        const typedNameNow = (newThemeNameInput.value || '').trim();
+        const isCustomSavedEditing = Boolean(editingThemeId && !editingThemeId.startsWith('__builtin_') && editingThemeId !== '__temp_preview__');
+        if (!isCustomSavedEditing && typedNameNow) {
+          editingThemeId = '__temp_preview__';
+          isTempThemeApplied = true;
+          const premLabelBox = newThemePremiumOnlyCheck?.closest('label');
+          if (premLabelBox) premLabelBox.style.display = 'inline-flex';
+          if (addCustomThemeBtn) {
+            addCustomThemeBtn.textContent = 'Создать';
+            addCustomThemeBtn.style.display = 'inline-flex';
+          }
+          if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
         }
+        updateLiveThemePreview();
       });
 
       newThemePremiumOnlyCheck?.addEventListener('change', updateLiveThemePreview);
