@@ -2014,9 +2014,28 @@
     .color-swatch-custom.locked svg {
       filter: none;
     }
-    .color-swatch-custom.locked:hover {
+           .color-swatch-custom.locked:hover {
       transform: none;
       opacity: 0.55;
+    }
+    .color-swatch-theme {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent, #58a6ff);
+      flex-shrink: 0;
+    }
+    .color-swatch-theme::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+    }
+        #story [data-theme-color="accent"] {
+      color: var(--accent) !important;
     }
     .color-swatch-custom input[type="color"] {
       position: absolute;
@@ -6969,7 +6988,9 @@
                 <button type="button" class="color-swatch" data-color="#58a6ff" style="background:#58a6ff;" title="Синий"></button>
                 <button type="button" class="color-swatch" data-color="#e8a8d0" style="background:#e8a8d0;" title="Розовый"></button>
                 <button type="button" class="color-swatch" data-color="#bc8cff" style="background:#bc8cff;" title="Пурпурный"></button>
+                <button type="button" class="color-swatch color-swatch-theme" data-color="var(--accent)" title="Цвет темы"></button>
                 <button type="button" class="color-swatch color-swatch-custom" id="customTextColorBtn" title="Свой цвет (Премиум)">
+
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>
                 </button>
               </div>
@@ -11420,10 +11441,31 @@
           }
         }
       }
+      const isThemeAccent = color === 'var(--accent)';
+      const execColorVal = isThemeAccent ? '#123456' : color;
 
       document.execCommand('styleWithCSS', false, true);
-      document.execCommand('foreColor', false, color);
+
+      document.execCommand('foreColor', false, execColorVal);
       document.execCommand('styleWithCSS', false, false);
+
+      storyEl.querySelectorAll('[style*="18, 52, 86"], [style*="#123456" i], font[color="#123456" i]').forEach(el => {
+        if (isThemeAccent) {
+          el.style.color = 'var(--accent)';
+          el.setAttribute('data-theme-color', 'accent');
+          if (el.tagName === 'FONT') el.removeAttribute('color');
+        }
+      });
+      if (!isThemeAccent) {
+        const curS = window.getSelection();
+        if (curS && curS.rangeCount) {
+          const r = curS.getRangeAt(0);
+          const common = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
+          common?.querySelectorAll('[data-theme-color="accent"]').forEach(el => {
+            if (r.intersectsNode(el)) el.removeAttribute('data-theme-color');
+          });
+        }
+      }
 
       const sel = window.getSelection();
       if (lineRangeToColor && sel && sel.rangeCount) {
@@ -11432,7 +11474,11 @@
           const r = sel.getRangeAt(0);
           const common = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
           common?.querySelectorAll('a').forEach(a => {
-            if (r.intersectsNode(a)) a.style.color = color === '#222222' ? '' : color;
+            if (r.intersectsNode(a)) {
+              a.style.color = color === '#222222' ? '' : color;
+              if (isThemeAccent) a.setAttribute('data-theme-color', 'accent');
+              else a.removeAttribute('data-theme-color');
+            }
           });
         }
         if (savedCaret) {
@@ -11448,9 +11494,10 @@
         const anchor = sel?.anchorNode?.parentElement?.closest('a') || sel?.focusNode?.parentElement?.closest('a');
         if (anchor && storyEl.contains(anchor)) {
           anchor.style.color = color === '#222222' ? '' : color;
+          if (isThemeAccent) anchor.setAttribute('data-theme-color', 'accent');
+          else anchor.removeAttribute('data-theme-color');
         }
       }
-
       colorBar.style.backgroundColor = 'transparent';
       colorBar.style.backgroundImage = DEFAULT_RAINBOW;
       colorPopover.classList.remove('open');
@@ -15113,11 +15160,13 @@ document.addEventListener('click', e => {
             el.style.textAlign = align.toLowerCase();
           }
         }
-
-        const textColor = (node.style && node.style.color) || node.getAttribute('color');
+        const isAccentNode = node.getAttribute?.('data-theme-color') === 'accent' || /var\(--accent\)/i.test(node.style?.color || '');
+        const textColor = isAccentNode ? 'var(--accent)' : ((node.style && node.style.color) || node.getAttribute('color'));
         if (textColor) {
           el.style.color = textColor;
+          if (isAccentNode) el.setAttribute('data-theme-color', 'accent');
         }
+
                 if (tag === 'A') {
           const href = node.getAttribute('href');
           if (href && /^https?:\/\//i.test(href.trim())) {
