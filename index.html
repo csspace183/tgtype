@@ -25176,13 +25176,45 @@ if (text) {
           ...(isImg && pendingThemeImageUrl ? { imageUrl: pendingThemeImageUrl } : {})
         };
       };
-      const syncTempApplyBtnUI = () => {
+            const syncTempApplyBtnUI = () => {
         if (!toggleTempApplyThemeBtn) return;
         toggleTempApplyThemeBtn.textContent = isTempThemeApplied ? 'Отключить для себя' : 'Применить для себя';
         toggleTempApplyThemeBtn.style.borderColor = isTempThemeApplied ? '#28a745' : '';
         toggleTempApplyThemeBtn.style.color = isTempThemeApplied ? '#28a745' : '';
       };
       syncTempApplyBtnUI();
+
+      if (isTempThemeApplied) {
+        try {
+          const savedTemp = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
+          if (savedTemp) {
+            if (newThemeNameInput && savedTemp.name && savedTemp.name !== 'Черновик темы') {
+              newThemeNameInput.value = savedTemp.name;
+            }
+            if (newThemeTypeSelect) {
+              newThemeTypeSelect.value = savedTemp.type === 'image' ? 'image' : 'color';
+            }
+            setPickerHexVal(newThemeColorPicker, newThemeColorHexInput, savedTemp.color, '#000000');
+            setPickerHexVal(newThemeSurfacePicker, newThemeSurfaceHexInput, savedTemp.surfaceColor, '#121212');
+            setPickerHexVal(newThemeBorderPicker, newThemeBorderHexInput, savedTemp.borderColor, '#262626');
+            setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, savedTemp.textColor, '#E4E4E4');
+            setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, savedTemp.codeColor, '#0D0F12');
+            if (savedTemp.surfaceOpacity !== undefined) {
+              const opVal = Math.min(100, Math.max(10, Number(savedTemp.surfaceOpacity)));
+              if (newThemeSurfaceOpacityRange) newThemeSurfaceOpacityRange.value = String(opVal);
+              if (newThemeSurfaceOpacityVal) newThemeSurfaceOpacityVal.textContent = `${opVal}%`;
+            }
+            if (savedTemp.type === 'image' && savedTemp.imageUrl) {
+              pendingThemeImageUrl = savedTemp.imageUrl;
+              if (newThemeImageStatus) {
+                newThemeImageStatus.style.color = '#28a745';
+                newThemeImageStatus.textContent = 'Временная фоновая картинка загружена';
+              }
+            }
+            syncThemeTypeUI();
+          }
+        } catch (e) {}
+      }
 
       const restoreRealUserTheme = () => {
         isTempThemeApplied = false;
