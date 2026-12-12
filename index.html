@@ -79,7 +79,7 @@
 
   <link rel="preconnect" href="https://googleapis.com" crossorigin>
     <script>
-        function applyCustomThemeById(themeId, customList = null) {
+            function applyCustomThemeById(themeId, customList = null) {
       const root = document.documentElement;
       const cleanId = String(themeId || '').trim();
       let list = Array.isArray(customList) ? customList : null;
@@ -88,7 +88,13 @@
           list = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]') || [];
         } catch (e) { list = []; }
       }
-      const found = cleanId ? list.find(t => t && t.id === cleanId) : null;
+      let found = cleanId ? list.find(t => t && t.id === cleanId) : null;
+      if (!found && cleanId === '__temp_preview__') {
+        try {
+          found = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
+        } catch (e) { found = null; }
+      }
+
       const clearCustomProps = () => {
         root.classList.remove('has-custom-theme', 'has-glass-surfaces');
         [
@@ -215,9 +221,14 @@
           document.documentElement.classList.toggle('dark', mq.matches);
         }
       };
+            const tempPreviewRaw = localStorage.getItem('tgtype_temp_preview_theme_v1');
+      if (tempPreviewRaw && applyCustomThemeById('__temp_preview__')) {
+        return;
+      }
       if (savedCustomId && applyCustomThemeById(savedCustomId)) {
         return;
       }
+
       if (savedTheme === 'dark') {
         document.documentElement.classList.add('dark');
       } else if (!savedTheme) {
@@ -8243,10 +8254,12 @@
     const authModal = document.getElementById('authModal');
     const loginInput = document.getElementById('loginInput');
     const passInput = document.getElementById('passInput');
-    // Переключение тёмной / светлой темы
+        // Переключение тёмной / светлой темы
     themeBtn.addEventListener('click', () => {
+      localStorage.removeItem('tgtype_temp_preview_theme_v1');
       localStorage.removeItem('tgtype_custom_theme_id');
       applyCustomThemeById('');
+
       const isDark = document.documentElement.classList.toggle('dark');
       localStorage.setItem('tgtype_theme', isDark ? 'dark' : 'light');
     });
@@ -8704,11 +8717,23 @@
     if (tabSyncChannel) {
       tabSyncChannel.onmessage = e => handleIncomingLiveEdit(e.data);
     }
-    window.addEventListener('storage', e => {
+        window.addEventListener('storage', e => {
       if (e.key === 'tgtype_live_sync_evt' && e.newValue) {
         try { handleIncomingLiveEdit(JSON.parse(e.newValue)); } catch (err) {}
+      } else if (e.key === 'tgtype_temp_preview_theme_v1') {
+        if (e.newValue) {
+          applyCustomThemeById('__temp_preview__');
+        } else {
+          const savedCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
+          if (!savedCustomId || !applyCustomThemeById(savedCustomId)) {
+            applyCustomThemeById('');
+            const st = localStorage.getItem('tgtype_theme');
+            document.documentElement.classList.toggle('dark', st === 'dark');
+          }
+        }
       }
     });
+
     // Автосохранение и восстановление черновика для новой записи на /
     let draftSaveTimer = null;
     function saveDraftToLocal() {
@@ -20545,12 +20570,14 @@ if (text) {
             <div class="theme-choice-swatch" style="${swatchStyle}"></div>
             <div class="theme-choice-name">${escapeHtml(item.name || 'Тема')}</div>
           `;
-          card.addEventListener('click', () => {
+                    card.addEventListener('click', () => {
             if (isLocked) {
               showToast('Эта тема доступна только с подпиской Премиум', true);
               return;
             }
+            localStorage.removeItem('tgtype_temp_preview_theme_v1');
             if (item.isBuiltin) {
+
               localStorage.removeItem('tgtype_custom_theme_id');
               applyCustomThemeById('');
               const wantDark = item.id === '__dark__';
@@ -25113,8 +25140,7 @@ if (text) {
             let pendingThemeImageUrl = '';
       let editingThemeId = '';
       let isThemePreviewOpen = false;
-      let isTempThemeApplied = false;
-
+      let isTempThemeApplied = Boolean(localStorage.getItem('tgtype_temp_preview_theme_v1'));
       const buildDraftThemeObject = () => {
         const readValidHex = (inp, fb) => (/^#[0-9a-f]{6}$/i.test(String(inp?.value || '').trim()) ? inp.value.trim().toUpperCase() : fb);
         const isImg = newThemeTypeSelect?.value === 'image';
@@ -25131,14 +25157,18 @@ if (text) {
           ...(isImg && pendingThemeImageUrl ? { imageUrl: pendingThemeImageUrl } : {})
         };
       };
+      const syncTempApplyBtnUI = () => {
+        if (!toggleTempApplyThemeBtn) return;
+        toggleTempApplyThemeBtn.textContent = isTempThemeApplied ? 'Отключить для себя' : 'Применить для себя';
+        toggleTempApplyThemeBtn.style.borderColor = isTempThemeApplied ? '#28a745' : '';
+        toggleTempApplyThemeBtn.style.color = isTempThemeApplied ? '#28a745' : '';
+      };
+      syncTempApplyBtnUI();
 
       const restoreRealUserTheme = () => {
         isTempThemeApplied = false;
-        if (toggleTempApplyThemeBtn) {
-          toggleTempApplyThemeBtn.textContent = 'Применить для себя';
-          toggleTempApplyThemeBtn.style.borderColor = '';
-          toggleTempApplyThemeBtn.style.color = '';
-        }
+        localStorage.removeItem('tgtype_temp_preview_theme_v1');
+        syncTempApplyBtnUI();
         const savedCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
         if (savedCustomId && applyCustomThemeById(savedCustomId)) return;
         applyCustomThemeById('');
@@ -25155,6 +25185,9 @@ if (text) {
       const applyTempDraftToWholePage = () => {
         if (!isTempThemeApplied) return;
         const draftObj = buildDraftThemeObject();
+        try {
+          localStorage.setItem('tgtype_temp_preview_theme_v1', JSON.stringify(draftObj));
+        } catch (e) {}
         applyCustomThemeById('__temp_preview__', [draftObj]);
       };
 
@@ -25164,11 +25197,9 @@ if (text) {
           showToast('Временная тема отключена');
         } else {
           isTempThemeApplied = true;
-          toggleTempApplyThemeBtn.textContent = 'Отключить для себя';
-          toggleTempApplyThemeBtn.style.borderColor = '#28a745';
-          toggleTempApplyThemeBtn.style.color = '#28a745';
+          syncTempApplyBtnUI();
           applyTempDraftToWholePage();
-          showToast('Тема временно применена для вас');
+          showToast('Тема временно применена для вас на всех страницах');
         }
       });
 
