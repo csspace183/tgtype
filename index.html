@@ -25507,14 +25507,58 @@ if (text) {
         const clean = String(customInp?.value || '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
         return clean || 'system';
       };
-      const syncCustomFontInputsVisibility = () => {
-        if (newThemeTitleCustomRow) {
-          newThemeTitleCustomRow.style.display = newThemeTitleFontSelect?.value === 'custom' ? 'flex' : 'none';
-        }
-        if (newThemeStoryCustomRow) {
-          newThemeStoryCustomRow.style.display = newThemeStoryFontSelect?.value === 'custom' ? 'flex' : 'none';
+            const CUSTOM_TITLE_FONT_MEM_KEY = 'tgtype_last_custom_title_font';
+      const CUSTOM_STORY_FONT_MEM_KEY = 'tgtype_last_custom_story_font';
+
+      const syncCustomFontIdleStatus = (inpEl, statusEl, memKey) => {
+        if (!inpEl || !statusEl) return;
+        const typed = String(inpEl.value || '').trim();
+        const savedFont = (localStorage.getItem(memKey) || '').trim();
+        if (!typed && savedFont) {
+          if (statusEl._hideTimer) {
+            clearTimeout(statusEl._hideTimer);
+            statusEl._hideTimer = null;
+          }
+          statusEl.style.display = 'block';
+          statusEl.style.color = 'var(--muted)';
+          statusEl.innerHTML = `Сейчас: <b style="font-family:'${escapeHtml(savedFont)}', sans-serif;">${escapeHtml(savedFont)}</b>`;
+        } else if (!statusEl._hideTimer && statusEl.textContent.startsWith('Сейчас:')) {
+          statusEl.style.display = 'none';
+          statusEl.textContent = '';
         }
       };
+
+      const syncCustomFontInputsVisibility = () => {
+        if (newThemeTitleCustomRow) {
+          const isCustomTitle = newThemeTitleFontSelect?.value === 'custom';
+          newThemeTitleCustomRow.style.display = isCustomTitle ? 'flex' : 'none';
+          if (isCustomTitle) {
+            if (!newThemeTitleCustomFontInput.value.trim()) {
+              const savedT = (localStorage.getItem(CUSTOM_TITLE_FONT_MEM_KEY) || '').trim();
+              if (savedT) newThemeTitleCustomFontInput.value = savedT;
+            }
+            syncCustomFontIdleStatus(newThemeTitleCustomFontInput, newThemeTitleCustomStatus, CUSTOM_TITLE_FONT_MEM_KEY);
+          }
+        }
+        if (newThemeStoryCustomRow) {
+          const isCustomStory = newThemeStoryFontSelect?.value === 'custom';
+          newThemeStoryCustomRow.style.display = isCustomStory ? 'flex' : 'none';
+          if (isCustomStory) {
+            if (!newThemeStoryCustomFontInput.value.trim()) {
+              const savedS = (localStorage.getItem(CUSTOM_STORY_FONT_MEM_KEY) || '').trim();
+              if (savedS) newThemeStoryCustomFontInput.value = savedS;
+            }
+            syncCustomFontIdleStatus(newThemeStoryCustomFontInput, newThemeStoryCustomStatus, CUSTOM_STORY_FONT_MEM_KEY);
+          }
+        }
+      };
+
+      newThemeTitleCustomFontInput?.addEventListener('input', () => {
+        syncCustomFontIdleStatus(newThemeTitleCustomFontInput, newThemeTitleCustomStatus, CUSTOM_TITLE_FONT_MEM_KEY);
+      });
+      newThemeStoryCustomFontInput?.addEventListener('input', () => {
+        syncCustomFontIdleStatus(newThemeStoryCustomFontInput, newThemeStoryCustomStatus, CUSTOM_STORY_FONT_MEM_KEY);
+      });
       const GOOGLE_FONTS_CATALOG = [
         'Montserrat', 'Montserrat Alternates', 'Mona Sans', 'Monoton', 'MonoLisa',
         'Roboto', 'Roboto Condensed', 'Roboto Mono', 'Roboto Slab',
@@ -25559,12 +25603,26 @@ if (text) {
           if (document.fonts && document.fonts.load) {
             await document.fonts.load(`16px "${cleanName}"`).catch(() => {});
           }
-          if (inpEl) inpEl.value = cleanName;
+                    if (inpEl) {
+            inpEl.value = cleanName;
+            const memKey = inpEl === newThemeTitleCustomFontInput ? CUSTOM_TITLE_FONT_MEM_KEY : CUSTOM_STORY_FONT_MEM_KEY;
+            localStorage.setItem(memKey, cleanName);
+          }
           updateLiveThemePreview();
           if (statusEl) {
+            if (statusEl._hideTimer) clearTimeout(statusEl._hideTimer);
             statusEl.style.display = 'block';
             statusEl.style.color = '#28a745';
             statusEl.innerHTML = `✓ Применён: <b style="font-family:'${escapeHtml(cleanName)}', sans-serif; font-size:12.5px;">${escapeHtml(cleanName)}</b>`;
+            statusEl._hideTimer = setTimeout(() => {
+              statusEl._hideTimer = null;
+              if (inpEl && !inpEl.value.trim()) {
+                const memKey = inpEl === newThemeTitleCustomFontInput ? CUSTOM_TITLE_FONT_MEM_KEY : CUSTOM_STORY_FONT_MEM_KEY;
+                syncCustomFontIdleStatus(inpEl, statusEl, memKey);
+              } else {
+                statusEl.style.display = 'none';
+              }
+            }, 5000);
           }
           showToast(`Шрифт «${cleanName}» применён`);
           return true;
