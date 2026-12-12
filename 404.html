@@ -94,9 +94,9 @@
           found = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
         } catch (e) { found = null; }
       }
-           const clearCustomProps = () => {
-        root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent', 'has-head-card', 'has-editor-card');
-                              [
+        const clearCustomProps = () => {
+        root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent', 'has-head-card', 'has-editor-card', 'no-quote-bar');
+              [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
           '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-border', '--code-text',
           '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border',
@@ -228,11 +228,12 @@
         root.classList.remove('has-custom-accent');
         ['--accent', '--accent-soft', '--accent-soft-hover', '--accent-border'].forEach(p => root.style.removeProperty(p));
       }
-            if (rawQuoteHex) {
+                  if (rawQuoteHex) {
         root.style.setProperty('--quote-border', rawQuoteHex);
       } else {
         root.style.removeProperty('--quote-border');
       }
+      root.classList.toggle('no-quote-bar', found.quoteAccentBar === false);
       const THEME_FONT_STACKS = {
         system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
         inter: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
@@ -1997,10 +1998,15 @@
           background: var(--accent-soft, rgba(124, 93, 250, 0.08));
           color: var(--text);
         }
-        html.dark #story blockquote {
+                html.dark #story blockquote {
           border-color: var(--quote-border, transparent);
           border-left-color: var(--accent, #9e86ff);
           background: var(--accent-soft, rgba(124, 93, 250, 0.14));
+        }
+        html.no-quote-bar #story blockquote {
+          border-left-width: 1px;
+          border-left-color: var(--quote-border, transparent);
+          border-radius: 8px;
         }
 
         #story ul, #story ul ul { margin: 12px 0; padding-left: 24px; list-style-type: disc !important; }
@@ -23729,9 +23735,13 @@ if (text) {
                 </div>
               </div>
               <div class="theme-palette-item" style="flex-direction:column; align-items:stretch; gap:8px;" title="Цвет акцентов (скроллбар, звёздочка, активные элементы) и цвет обводки цитаты">
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
                   <span style="font-size:12px; color:var(--muted);">Акцентный цвет:</span>
                   <div class="theme-palette-item-controls">
+                    <label title="Боковая акцентная полоска слева у цитаты" style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--muted); cursor:pointer; user-select:none; margin-right:2px;">
+                      <input type="checkbox" id="newThemeQuoteBarCheck" checked style="margin:0; accent-color:#58a6ff; cursor:pointer;">
+                      <span>Полоска</span>
+                    </label>
                     <button type="button" class="theme-reset-dot-btn" data-reset-for="accent" title="Сбросить цвет">↺</button>
                     <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать акцентный цвет">
                       <input type="color" id="newThemeAccentPicker" value="#9e86ff">
@@ -25799,6 +25809,7 @@ if (text) {
       const newThemeTextHexInput = wrap.querySelector('#newThemeTextHexInput');
       const newThemeCodePicker = wrap.querySelector('#newThemeCodePicker');
       const newThemeCodeHexInput = wrap.querySelector('#newThemeCodeHexInput');
+      const newThemeQuoteBarCheck = wrap.querySelector('#newThemeQuoteBarCheck');
       const newThemeAccentPicker = wrap.querySelector('#newThemeAccentPicker');
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
       const newThemeQuotePicker = wrap.querySelector('#newThemeQuotePicker');
@@ -26330,6 +26341,7 @@ if (text) {
         textColor: String(newThemeTextHexInput?.value || '').trim().toUpperCase(),
         codeColor: String(newThemeCodeHexInput?.value || '').trim().toUpperCase(),
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
+        quoteAccentBar: newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true,
         quoteColor: String(newThemeQuoteHexInput?.value || '').trim().toUpperCase(),
         linkColor: String(newThemeLinkHexInput?.value || '').trim().toUpperCase(),
         headCardEnabled: Boolean(newThemeHeadCardEnabledCheck?.checked),
@@ -26372,6 +26384,7 @@ if (text) {
           textColor: '#222222',
           codeColor: '#FFFFFF',
           accentColor: '#7C5DFA',
+          quoteAccentBar: true,
           quoteColor: '#7C5DFA',
           linkColor: '#0066CC',
           headCardEnabled: false,
@@ -26394,6 +26407,7 @@ if (text) {
           textColor: '#E4E4E4',
           codeColor: '#1B1D21',
           accentColor: '#9E86FF',
+          quoteAccentBar: true,
           quoteColor: '#9E86FF',
           linkColor: '#6EB5FF',
           headCardEnabled: false,
@@ -26431,6 +26445,7 @@ if (text) {
           textColor: readValidHex(newThemeTextHexInput, '#E4E4E4'),
           codeColor: readValidHex(newThemeCodeHexInput, '#0D0F12'),
           accentColor: accVal,
+          quoteAccentBar: newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true,
           quoteColor: readValidHex(newThemeQuoteHexInput, accVal),
           linkColor: readValidHex(newThemeLinkHexInput, '#6EB5FF'),
           headCardEnabled: Boolean(newThemeHeadCardEnabledCheck?.checked),
@@ -26468,9 +26483,9 @@ if (text) {
           if (normHex(t.codeColor, '#0D0F12') !== draft.codeColor) return false;
           const tAcc = normHex(t.accentColor, '#9E86FF');
           if (tAcc !== draft.accentColor) return false;
+          if ((t.quoteAccentBar !== false) !== Boolean(draft.quoteAccentBar)) return false;
           if (normHex(t.quoteColor, tAcc) !== draft.quoteColor) return false;
           if (normHex(t.linkColor, '#6EB5FF') !== draft.linkColor) return false;
-
           if (Boolean(t.headCardEnabled) !== Boolean(draft.headCardEnabled)) return false;
           if (draft.headCardEnabled && normHex(t.headCardColor, '#FFFFFF') !== draft.headCardColor) return false;
           if (Boolean(t.cardEnabled) !== Boolean(draft.cardEnabled)) return false;
@@ -26579,6 +26594,7 @@ if (text) {
         const resolvedAcc = /^#[0-9a-f]{6}$/i.test(String(thm.accentColor || '').trim())
           ? String(thm.accentColor).trim().toUpperCase()
           : '#9E86FF';
+               if (newThemeQuoteBarCheck) newThemeQuoteBarCheck.checked = thm.quoteAccentBar !== false;
         setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, resolvedAcc, '#9E86FF');
         setPickerHexVal(newThemeQuotePicker, newThemeQuoteHexInput, thm.quoteColor, resolvedAcc);
         setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, thm.linkColor, '#6EB5FF');
@@ -26886,11 +26902,17 @@ if (text) {
           themePrevMiniTag.style.borderColor = hexRgba(accentHex, 0.45);
           themePrevMiniTag.style.background = hexRgba(accentHex, 0.16);
         }
+               const isQuoteBarOn = newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true;
         const quoteHex = readValidHex(newThemeQuoteHexInput, accentHex);
         if (themePrevMiniQuote) {
           themePrevMiniQuote.style.border = `1px solid ${quoteHex}`;
-          themePrevMiniQuote.style.borderLeft = `3px solid ${accentHex}`;
-          themePrevMiniQuote.style.borderRadius = '6px 8px 8px 6px';
+          if (isQuoteBarOn) {
+            themePrevMiniQuote.style.borderLeft = `3px solid ${accentHex}`;
+            themePrevMiniQuote.style.borderRadius = '6px 8px 8px 6px';
+          } else {
+            themePrevMiniQuote.style.borderLeft = `1px solid ${quoteHex}`;
+            themePrevMiniQuote.style.borderRadius = '8px';
+          }
           themePrevMiniQuote.style.background = hexRgba(accentHex, 0.14);
         }
         if (themePrevMiniScrollThumb) {
@@ -27230,8 +27252,12 @@ if (text) {
       bindColorPair(newThemeBorderPicker, newThemeBorderHexInput);
       bindColorPair(newThemeTextPicker, newThemeTextHexInput);
       bindColorPair(newThemeCodePicker, newThemeCodeHexInput);
-      bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
+            bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
       bindColorPair(newThemeQuotePicker, newThemeQuoteHexInput);
+      newThemeQuoteBarCheck?.addEventListener('change', () => {
+        newThemeQuoteBarCheck.blur();
+        updateLiveThemePreview();
+      });
       bindColorPair(newThemeLinkPicker, newThemeLinkHexInput);
       bindColorPair(newThemeHeadCardPicker, newThemeHeadCardHexInput);
       bindColorPair(newThemeCardPicker, newThemeCardHexInput);
@@ -27626,6 +27652,7 @@ if (text) {
         if (!codeColor) return;
         const accentColor = readHexField(newThemeAccentHexInput, 'Акцентный цвет');
         if (!accentColor) return;
+        const quoteAccentBar = newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true;
         const quoteColor = readHexField(newThemeQuoteHexInput, 'Цвет обводки цитаты');
         if (!quoteColor) return;
         const linkColor = readHexField(newThemeLinkHexInput, 'Цвет ссылок');
@@ -27663,6 +27690,7 @@ if (text) {
             textColor,
             codeColor,
             accentColor,
+            quoteAccentBar,
             quoteColor,
             linkColor,
             headCardEnabled,
