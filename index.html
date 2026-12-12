@@ -654,16 +654,17 @@
       border-color: var(--border);
       background: var(--surface);
     }
-
     .theme-choice-name {
       font-size: 11px;
       font-weight: 600;
       width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
-      white-space: nowrap;
+      white-space: pre-line;
+      word-break: break-word;
       line-height: 1.2;
     }
+
     .theme-color-circle-wrap {
       position: relative;
       width: 30px;
@@ -23393,10 +23394,10 @@ if (text) {
                 </div>
               </div>
             </div>
-
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <input type="text" id="newThemeNameInput" placeholder="Название темы (например: Чёрная)" maxlength="32" style="flex:1; min-width:170px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start;">
+              <textarea id="newThemeNameInput" rows="1" placeholder="Название темы (Shift+Enter — новая строка)" maxlength="48" style="flex:1; min-width:170px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-family:inherit; font-size:12.5px; line-height:1.35; resize:none; overflow:hidden; outline:none; box-sizing:border-box;"></textarea>
               <select id="newThemeTypeSelect" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+
                 <option value="color">Сплошной цвет</option>
                 <option value="image">Картинка с фоном</option>
               </select>
@@ -26203,10 +26204,11 @@ if (text) {
       });
 
       const syncTempApplyBtnUI = () => {};
-      const loadThemeIntoFormFields = (thm, targetEditId = '') => {
+            const loadThemeIntoFormFields = (thm, targetEditId = '') => {
         if (!thm) return;
         editingThemeId = targetEditId;
         newThemeNameInput.value = (thm.name && thm.name !== 'Временная' && thm.name !== 'Черновик темы') ? thm.name : '';
+        syncThemeNameTextareaHeight();
         newThemeTypeSelect.value = thm.type === 'image' ? 'image' : 'color';
         if (newThemePremiumOnlyCheck) {
           newThemePremiumOnlyCheck.checked = targetEditId === '__temp_preview__' ? false : Boolean(thm.premiumOnly);
@@ -26471,10 +26473,32 @@ if (text) {
         toggleThemePreviewBtn.style.color = isThemePreviewOpen ? '#58a6ff' : '';
         if (isThemePreviewOpen) updateLiveThemePreview();
       });
-
-      newThemeNameInput?.addEventListener('input', updateLiveThemePreview);
+      const syncThemeNameTextareaHeight = () => {
+        if (!newThemeNameInput) return;
+        newThemeNameInput.style.height = 'auto';
+        newThemeNameInput.style.height = Math.min(72, Math.max(30, newThemeNameInput.scrollHeight)) + 'px';
+      };
+      newThemeNameInput?.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          return;
+        }
+        if (e.key === 'Enter' && e.shiftKey) {
+          const curLines = (newThemeNameInput.value || '').split('\n').length;
+          if (curLines >= 3) {
+            e.preventDefault();
+          }
+        }
+      });
+      newThemeNameInput?.addEventListener('input', () => {
+        const lines = String(newThemeNameInput.value || '').replace(/\r\n/g, '\n').split('\n');
+        if (lines.length > 3) {
+          newThemeNameInput.value = lines.slice(0, 3).join('\n');
+        }
+        syncThemeNameTextareaHeight();
+        updateLiveThemePreview();
+      });
       newThemePremiumOnlyCheck?.addEventListener('change', updateLiveThemePreview);
-
       const bindColorPair = (pickerEl, hexEl) => {
         pickerEl?.addEventListener('input', () => {
           hexEl.value = pickerEl.value.toUpperCase();
@@ -26794,8 +26818,14 @@ if (text) {
         panelCustomThemesList.innerHTML = '';
         panelCustomThemesList.appendChild(grid);
       };
-      addCustomThemeBtn?.addEventListener('click', async () => {
-        const name = newThemeNameInput.value.trim();
+            addCustomThemeBtn?.addEventListener('click', async () => {
+        const name = String(newThemeNameInput.value || '')
+          .replace(/\r\n/g, '\n')
+          .split('\n')
+          .slice(0, 3)
+          .map(line => line.trim())
+          .filter(Boolean)
+          .join('\n');
         const type = newThemeTypeSelect.value === 'image' ? 'image' : 'color';
         const premiumOnly = Boolean(newThemePremiumOnlyCheck?.checked);
 
