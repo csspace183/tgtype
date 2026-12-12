@@ -79,14 +79,52 @@
 
   <link rel="preconnect" href="https://googleapis.com" crossorigin>
     <script>
+        function applyCustomThemeById(themeId, customList = null) {
+      const root = document.documentElement;
+      const cleanId = String(themeId || '').trim();
+      let list = Array.isArray(customList) ? customList : null;
+      if (!list) {
+        try {
+          list = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]') || [];
+        } catch (e) { list = []; }
+      }
+      const found = cleanId ? list.find(t => t && t.id === cleanId) : null;
+      if (!found) {
+        root.classList.remove('has-custom-theme');
+        root.style.removeProperty('--bg');
+        root.style.removeProperty('--custom-bg-image');
+        root.style.removeProperty('--custom-bg-overlay');
+        if (cleanId) localStorage.removeItem('tgtype_custom_theme_id');
+        return false;
+      }
+      const isDarkBase = found.base !== 'light';
+      root.classList.toggle('dark', isDarkBase);
+      root.classList.add('has-custom-theme');
+      if (found.type === 'image' && found.imageUrl) {
+        root.style.setProperty('--bg', isDarkBase ? '#121212' : '#ffffff');
+        root.style.setProperty('--custom-bg-image', `url("${String(found.imageUrl).replace(/"/g, '\\"')}")`);
+        root.style.setProperty('--custom-bg-overlay', isDarkBase ? 'rgba(10, 10, 12, 0.58)' : 'rgba(255, 255, 255, 0.72)');
+      } else {
+        const hex = /^#[0-9a-f]{6}$/i.test(String(found.color || '')) ? found.color : '#000000';
+        root.style.setProperty('--bg', hex);
+        root.style.removeProperty('--custom-bg-image');
+        root.style.removeProperty('--custom-bg-overlay');
+      }
+      return true;
+    }
+
     (function () {
       const savedTheme = localStorage.getItem('tgtype_theme');
+      const savedCustomId = localStorage.getItem('tgtype_custom_theme_id');
       const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
       const syncSystemTheme = () => {
-        if (!localStorage.getItem('tgtype_theme') && mq) {
+        if (!localStorage.getItem('tgtype_theme') && !localStorage.getItem('tgtype_custom_theme_id') && mq) {
           document.documentElement.classList.toggle('dark', mq.matches);
         }
       };
+      if (savedCustomId && applyCustomThemeById(savedCustomId)) {
+        return;
+      }
       if (savedTheme === 'dark') {
         document.documentElement.classList.add('dark');
       } else if (!savedTheme) {
@@ -146,14 +184,67 @@
       --hl-tag: #7ee787;
       --hl-num: #f78c6c;
     }
-
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       margin: 0;
       padding: 40px 20px 80px;
       color: var(--text);
-      background: var(--bg);
+      background-color: var(--bg);
+      background-image: linear-gradient(var(--custom-bg-overlay, transparent), var(--custom-bg-overlay, transparent)), var(--custom-bg-image, none);
+      background-size: cover;
+      background-position: center center;
+      background-attachment: fixed;
+      background-repeat: no-repeat;
       transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    html.has-custom-theme .editor-header:not(.is-fixed) {
+      background: transparent;
+    }
+    .theme-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+      gap: 9px;
+      margin-top: 10px;
+    }
+    .theme-choice-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s ease, transform 0.12s ease;
+    }
+    .theme-choice-card:hover {
+      border-color: var(--muted);
+      transform: translateY(-1px);
+    }
+    .theme-choice-card.is-selected {
+      border-color: #28a745;
+      box-shadow: 0 0 0 1px #28a745;
+    }
+    .theme-choice-swatch {
+      width: 100%;
+      height: 36px;
+      border-radius: 6px;
+      border: 1px solid rgba(128, 128, 128, 0.28);
+      background-size: cover;
+      background-position: center;
+      box-sizing: border-box;
+    }
+    .theme-choice-name {
+      font-size: 12px;
+      font-weight: 600;
+      width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .container { max-width: 730px; margin: 0 auto; position: relative; }
     .top-bar {
@@ -7868,12 +7959,14 @@
     const authModal = document.getElementById('authModal');
     const loginInput = document.getElementById('loginInput');
     const passInput = document.getElementById('passInput');
-
     // Переключение тёмной / светлой темы
     themeBtn.addEventListener('click', () => {
+      localStorage.removeItem('tgtype_custom_theme_id');
+      applyCustomThemeById('');
       const isDark = document.documentElement.classList.toggle('dark');
       localStorage.setItem('tgtype_theme', isDark ? 'dark' : 'light');
     });
+
     // Лёгкий падающий снег и управление кнопкой снежинки
     let snowAnimId = null;
     let snowFlakes = [];
@@ -17031,10 +17124,17 @@ if (text) {
         db.collection('settings').doc('global').onSnapshot(doc => {
           if (doc.exists) recordFirestoreOps(1, 0);
           const cfg = doc.exists ? doc.data() : {};
+          const incomingThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes : [];
+          localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(incomingThemes));
+          const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
+          if (activeCustomThemeId) {
+            applyCustomThemeById(activeCustomThemeId, incomingThemes);
+          }
 
           const showBuildAll = Boolean(cfg.showBuildForAll);
           localStorage.setItem('tgtype_show_build_all', showBuildAll ? '1' : '0');
           document.body.classList.toggle('show-ver-for-all', showBuildAll);
+
                     switchFeatureEnabled = cfg.switchAccountEnabled !== false;
           localStorage.setItem('tgtype_switch_btn_enabled', switchFeatureEnabled ? '1' : '0');
           updateSwitchAccButtonVisibility();
@@ -19796,8 +19896,17 @@ if (text) {
         </div>
         <div class="panel-section">
           <h4 class="panel-section-title">Личные настройки</h4>
+        <div class="panel-section">
+          <h4 class="panel-section-title">Личные настройки</h4>
 
           <ul class="panel-toggle-list">
+            <li class="panel-toggle-item" style="flex-direction:column; align-items:stretch; gap:4px;">
+              <div>
+                <div class="panel-toggle-title">Оформление сайта</div>
+                <div class="panel-toggle-desc">Выберите стандартную или добавленную тему оформления</div>
+              </div>
+              <div class="theme-cards-grid" id="settingsThemesGrid"></div>
+            </li>
             <li class="panel-toggle-item">
               <div>
                 <div class="panel-toggle-title">Автовоспроизведение аудио</div>
@@ -19810,7 +19919,6 @@ if (text) {
             </li>
           </ul>
         </div>
-
         <div class="panel-section">
           <h4 class="panel-section-title">Приватность</h4>
 
@@ -20112,6 +20220,64 @@ if (text) {
           }
         });
       }
+           // 1.8. Выбор темы оформления в /settings
+      const themesGridEl = wrap.querySelector('#settingsThemesGrid');
+      const renderSettingsThemeCards = (customThemesList = []) => {
+        if (!themesGridEl) return;
+        const activeCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
+        const isDarkNow = document.documentElement.classList.contains('dark');
+        const allOptions = [
+          { id: '__light__', name: 'Светлая', type: 'color', color: '#ffffff', isBuiltin: true },
+          { id: '__dark__', name: 'Тёмная', type: 'color', color: '#1e1e1e', isBuiltin: true },
+          ...customThemesList
+        ];
+        themesGridEl.innerHTML = '';
+        allOptions.forEach(item => {
+          const isSelected = item.isBuiltin
+            ? (!activeCustomId && ((item.id === '__dark__' && isDarkNow) || (item.id === '__light__' && !isDarkNow)))
+            : (activeCustomId === item.id);
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = 'theme-choice-card' + (isSelected ? ' is-selected' : '');
+          const swatchStyle = (item.type === 'image' && item.imageUrl)
+            ? `background-image:url("${escapeHtml(item.imageUrl)}");`
+            : `background:${escapeHtml(item.color || '#000000')};`;
+          card.innerHTML = `
+            <div class="theme-choice-swatch" style="${swatchStyle}"></div>
+            <div class="theme-choice-name">${escapeHtml(item.name || 'Тема')}</div>
+          `;
+          card.addEventListener('click', () => {
+            if (item.isBuiltin) {
+              localStorage.removeItem('tgtype_custom_theme_id');
+              applyCustomThemeById('');
+              const wantDark = item.id === '__dark__';
+              document.documentElement.classList.toggle('dark', wantDark);
+              localStorage.setItem('tgtype_theme', wantDark ? 'dark' : 'light');
+            } else {
+              localStorage.setItem('tgtype_custom_theme_id', item.id);
+              localStorage.setItem('tgtype_theme', item.base === 'light' ? 'light' : 'dark');
+              applyCustomThemeById(item.id, customThemesList);
+            }
+            renderSettingsThemeCards(customThemesList);
+            showToast(`Тема применена: ${item.name}`);
+          });
+          themesGridEl.appendChild(card);
+        });
+      };
+
+      let cachedCustomThemes = [];
+      try { cachedCustomThemes = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]') || []; } catch (e) {}
+      renderSettingsThemeCards(cachedCustomThemes);
+      if (db) {
+        db.collection('settings').doc('global').get().then(gDoc => {
+          if (gDoc && gDoc.exists && Array.isArray(gDoc.data()?.customThemes)) {
+            cachedCustomThemes = gDoc.data().customThemes;
+            localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(cachedCustomThemes));
+            renderSettingsThemeCards(cachedCustomThemes);
+          }
+        }).catch(() => {});
+      }
+
       // 2. Переключатель автовоспроизведения аудио (синхронно с плеером)
       const autoAudioToggle = wrap.querySelector('#settingsAutoAudioToggle');
 
@@ -22563,9 +22729,53 @@ if (text) {
       wrap.style.display = 'none';
 
       wrap.innerHTML = `
+               <div class="panel-section">
+          <div class="panel-section-head">
+            <h4 class="panel-section-title" id="customThemesSectionTitle">Темы оформления сайта (0)</h4>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px; background:var(--bg); border:1px solid var(--border-light); border-radius:10px; padding:12px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <input type="text" id="newThemeNameInput" placeholder="Название темы (например: Чёрная)" maxlength="32" style="flex:1; min-width:170px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+              <select id="newThemeTypeSelect" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                <option value="color">Сплошной цвет</option>
+                <option value="image">Картинка с фоном</option>
+              </select>
+              <select id="newThemeBaseSelect" title="Базовая палитра текста и карточек" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
+                <option value="dark">Текст: Светлый (для тёмного фона)</option>
+                <option value="light">Текст: Тёмный (для светлого фона)</option>
+              </select>
+            </div>
+
+            <div id="newThemeColorControls" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <label style="display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:var(--muted); cursor:pointer;">
+                <span>Цвет фона:</span>
+                <input type="color" id="newThemeColorPicker" value="#000000" style="width:38px; height:28px; border:1px solid var(--border); border-radius:6px; background:none; cursor:pointer; padding:0;">
+              </label>
+              <input type="text" id="newThemeColorHexInput" value="#000000" maxlength="7" style="width:86px; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-family:monospace; font-size:12.5px; text-align:center; outline:none;">
+            </div>
+
+            <div id="newThemeImageControls" style="display:none; flex-direction:column; gap:6px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="pickThemeImageBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px;">Выбрать фоновую картинку</button>
+                <input type="file" id="newThemeImageFileInput" accept="image/jpeg,image/png,image/webp" style="display:none;">
+                <span id="newThemeImageStatus" style="font-size:12px; color:var(--muted);">Файл не выбран</span>
+              </div>
+              <div style="font-size:11.5px; color:var(--muted); line-height:1.4;">
+                Рекомендуемый размер картинки: <b>1920×1080 px</b> (Full HD, соотношение сторон <b>16:9</b>, альбомная ориентация, JPG/WebP до 5 МБ). Изображение автоматически оптимизируется до 1920 px по ширине и фиксируется по центру экрана без растяжения текста.
+              </div>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end;">
+              <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-color:#28a745; color:#28a745;">Добавить тему</button>
+            </div>
+          </div>
+          <div id="panelCustomThemesList" style="margin-top:10px;"></div>
+        </div>
+
         <div class="panel-section">
           <div class="panel-section-head">
-            <h4 class="panel-section-title">Статистика сайта</h4>
+            <h4 class="panel-section-title" id="reportsSectionTitle">Жалобы на публикации</h4>
+
                        <div class="panel-live-time" title="Автоматическое обновление в реальном времени">
               <span class="panel-live-dot" id="panelLiveDot"></span>
               <span id="panelLastSyncText">Обновлено: —</span>
@@ -24490,7 +24700,181 @@ if (text) {
       });
 
 
+                  // Конструктор пользовательских тем в /panel
+      const customThemesSectionTitle = wrap.querySelector('#customThemesSectionTitle');
+      const newThemeNameInput = wrap.querySelector('#newThemeNameInput');
+      const newThemeTypeSelect = wrap.querySelector('#newThemeTypeSelect');
+      const newThemeBaseSelect = wrap.querySelector('#newThemeBaseSelect');
+      const newThemeColorControls = wrap.querySelector('#newThemeColorControls');
+      const newThemeColorPicker = wrap.querySelector('#newThemeColorPicker');
+      const newThemeColorHexInput = wrap.querySelector('#newThemeColorHexInput');
+      const newThemeImageControls = wrap.querySelector('#newThemeImageControls');
+      const pickThemeImageBtn = wrap.querySelector('#pickThemeImageBtn');
+      const newThemeImageFileInput = wrap.querySelector('#newThemeImageFileInput');
+      const newThemeImageStatus = wrap.querySelector('#newThemeImageStatus');
+      const addCustomThemeBtn = wrap.querySelector('#addCustomThemeBtn');
+      const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
+      let pendingThemeImageUrl = '';
+
+      newThemeTypeSelect?.addEventListener('change', () => {
+        const isImg = newThemeTypeSelect.value === 'image';
+        newThemeColorControls.style.display = isImg ? 'none' : 'flex';
+        newThemeImageControls.style.display = isImg ? 'flex' : 'none';
+      });
+      newThemeColorPicker?.addEventListener('input', () => {
+        newThemeColorHexInput.value = newThemeColorPicker.value.toUpperCase();
+      });
+      newThemeColorHexInput?.addEventListener('input', () => {
+        const v = newThemeColorHexInput.value.trim();
+        if (/^#[0-9a-f]{6}$/i.test(v)) newThemeColorPicker.value = v;
+      });
+      pickThemeImageBtn?.addEventListener('click', () => newThemeImageFileInput?.click());
+      newThemeImageFileInput?.addEventListener('change', async e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        pickThemeImageBtn.disabled = true;
+        newThemeImageStatus.textContent = 'Оптимизация изображения...';
+        try {
+          const rawUrl = await new Promise((res, rej) => {
+            const r = new FileReader();
+            r.onload = ev => res(ev.target.result);
+            r.onerror = rej;
+            r.readAsDataURL(file);
+          });
+          const optimizedDataUrl = await new Promise(resolve => {
+            const img = new Image();
+            img.onload = () => {
+              const MAX_W = 1920;
+              let w = img.width;
+              let h = img.height;
+              if (w > MAX_W) {
+                h = Math.round(h * MAX_W / w);
+                w = MAX_W;
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', 0.82));
+            };
+            img.onerror = () => resolve(rawUrl);
+            img.src = rawUrl;
+          });
+          await ensureImgbbConfigReady();
+          let finalBgUrl = optimizedDataUrl;
+          if (imgbbApiKey && imgbbUploadEnabled) {
+            const cdn = await uploadDataUrlToImgbb(optimizedDataUrl);
+            if (cdn) finalBgUrl = cdn;
+          }
+          if (finalBgUrl.startsWith('data:image/') && finalBgUrl.length > 650000) {
+            throw new Error('Картинка слишком тяжёлая для базы (подключите ImgBB или выберите файл легче)');
+          }
+          pendingThemeImageUrl = finalBgUrl;
+          newThemeImageStatus.style.color = '#28a745';
+          newThemeImageStatus.textContent = `Готово: ${file.name}`;
+        } catch (err) {
+          pendingThemeImageUrl = '';
+          newThemeImageStatus.style.color = '#d9534f';
+          newThemeImageStatus.textContent = 'Ошибка: ' + err.message;
+        } finally {
+          pickThemeImageBtn.disabled = false;
+          newThemeImageFileInput.value = '';
+        }
+      });
+
+      const renderAdminCustomThemesList = () => {
+        if (!panelCustomThemesList) return;
+        const list = Array.isArray(liveState.cfg.customThemes) ? liveState.cfg.customThemes : [];
+        if (customThemesSectionTitle) {
+          customThemesSectionTitle.textContent = `Темы оформления сайта (${list.length})`;
+        }
+        if (list.length === 0) {
+          panelCustomThemesList.innerHTML = '<div style="font-size:12.5px; color:var(--muted);">Пользовательских тем пока нет.</div>';
+          return;
+        }
+        const ul = document.createElement('ul');
+        ul.className = 'ban-list';
+        list.forEach(t => {
+          const li = document.createElement('li');
+          li.className = 'ban-item';
+          const previewStyle = (t.type === 'image' && t.imageUrl)
+            ? `background-image:url("${escapeHtml(t.imageUrl)}"); background-size:cover; background-position:center;`
+            : `background:${escapeHtml(t.color || '#000000')};`;
+          const descStr = t.type === 'image' ? 'Фоновое изображение' : `Цвет: ${escapeHtml(t.color || '#000000')}`;
+          li.innerHTML = `
+            <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+              <span style="width:28px; height:28px; border-radius:7px; border:1px solid var(--border); flex-shrink:0; ${previewStyle}"></span>
+              <div style="min-width:0;">
+                <div class="ban-title">${escapeHtml(t.name || 'Без названия')}</div>
+                <div class="ban-meta">${descStr} • Текст: ${t.base === 'light' ? 'тёмный' : 'светлый'}</div>
+              </div>
+            </div>
+            <button type="button" class="mini-btn del del-theme-btn">Удалить</button>
+          `;
+          li.querySelector('.del-theme-btn')?.addEventListener('click', async () => {
+            const nextList = list.filter(x => x.id !== t.id);
+            await db.collection('settings').doc('global').set({ customThemes: nextList }, { merge: true });
+            const adminActor = getLoginName(currentUser);
+            writeSiteLog(adminActor ? `${adminActor}: Удалена тема оформления «${t.name}»` : `Удалена тема оформления «${t.name}»`);
+            showToast(`Тема «${t.name}» удалена`, true);
+          });
+          ul.appendChild(li);
+        });
+        panelCustomThemesList.innerHTML = '';
+        panelCustomThemesList.appendChild(ul);
+      };
+
+      addCustomThemeBtn?.addEventListener('click', async () => {
+        const name = newThemeNameInput.value.trim();
+        const type = newThemeTypeSelect.value === 'image' ? 'image' : 'color';
+        const base = newThemeBaseSelect.value === 'light' ? 'light' : 'dark';
+        if (!name) {
+          showToast('Введите название темы', true);
+          newThemeNameInput.focus();
+          return;
+        }
+        let colorHex = newThemeColorHexInput.value.trim();
+        if (type === 'color') {
+          if (!/^#[0-9a-f]{6}$/i.test(colorHex)) {
+            showToast('Укажите корректный HEX-цвет (например #000000)', true);
+            newThemeColorHexInput.focus();
+            return;
+          }
+          colorHex = colorHex.toUpperCase();
+        } else if (!pendingThemeImageUrl) {
+          showToast('Сначала выберите фоновую картинку', true);
+          return;
+        }
+
+        addCustomThemeBtn.disabled = true;
+        try {
+          const curList = Array.isArray(liveState.cfg.customThemes) ? [...liveState.cfg.customThemes] : [];
+          const newThemeObj = {
+            id: 'thm_' + Date.now().toString(36),
+            name,
+            type,
+            base,
+            ...(type === 'image' ? { imageUrl: pendingThemeImageUrl } : { color: colorHex })
+          };
+          curList.push(newThemeObj);
+          await db.collection('settings').doc('global').set({ customThemes: curList }, { merge: true });
+          newThemeNameInput.value = '';
+          pendingThemeImageUrl = '';
+          newThemeImageStatus.style.color = 'var(--muted)';
+          newThemeImageStatus.textContent = 'Файл не выбран';
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor ? `${adminActor}: Добавлена тема оформления «${name}»` : `Добавлена тема оформления «${name}»`);
+          showToast(`Тема «${name}» добавлена`);
+        } catch (err) {
+          showToast('Ошибка добавления темы: ' + err.message, true);
+        } finally {
+          addCustomThemeBtn.disabled = false;
+        }
+      });
+
             const reportsContainer = wrap.querySelector('#reportsContainer');
+
       const reportsSectionTitle = wrap.querySelector('#reportsSectionTitle');
       const clearReportsBtn = wrap.querySelector('#clearReportsBtn');
       clearReportsBtn.addEventListener('click', async () => {
@@ -27003,7 +27387,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           }
         }
 
-                // 4.2. Жалобы на публикации (всегда развёрнуто, новые сверху)
+               renderAdminCustomThemesList();
+        // 4.2. Жалобы на публикации (всегда развёрнуто, новые сверху)
+
         const sortedReports = [...liveState.reports].sort((a, b) => (b.at || 0) - (a.at || 0));
         reportsSectionTitle.textContent = sortedReports.length > 0 ? `Жалобы на публикации (${sortedReports.length})` : 'Жалобы на публикации';
         clearReportsBtn.style.display = sortedReports.length > 0 ? 'inline-block' : 'none';
