@@ -17507,10 +17507,11 @@ if (text) {
                    const incomingThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes : [];
           localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(incomingThemes));
           const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
-          if (activeCustomThemeId) {
+                    if (activeCustomThemeId) {
             const targetThm = incomingThemes.find(t => t && t.id === activeCustomThemeId);
-            const viewerCanPrem = Boolean(currentUser && (isAdmin(currentUser) || isLoginPremiumNow(getLoginName(currentUser))));
-            if (targetThm && targetThm.premiumOnly && !viewerCanPrem) {
+            const isViewerAdm = Boolean(currentUser && isAdmin(currentUser));
+            const viewerCanPrem = Boolean(isViewerAdm || (currentUser && isLoginPremiumNow(getLoginName(currentUser))));
+            if (!targetThm || (!targetThm.premiumOnly && !isViewerAdm) || (targetThm.premiumOnly && !viewerCanPrem)) {
               localStorage.removeItem('tgtype_custom_theme_id');
               applyCustomThemeById('');
             } else {
@@ -20618,7 +20619,7 @@ if (text) {
         const activeCustomId = hasTempActive ? '__temp_preview__' : (localStorage.getItem('tgtype_custom_theme_id') || '');
         const isDarkNow = document.documentElement.classList.contains('dark');
         const hasPremAccess = Boolean(isSettingsAdmin || isSettingsPremium);
-        const visibleCustom = customThemesList.filter(Boolean);
+        const visibleCustom = customThemesList.filter(t => t && Boolean(t.premiumOnly));
         const allOptions = [
           { id: '__light__', name: 'Светлая', type: 'color', color: '#ffffff', isBuiltin: true },
           { id: '__dark__', name: 'Тёмная', type: 'color', color: '#1e1e1e', isBuiltin: true },
@@ -20627,7 +20628,7 @@ if (text) {
         ];
         themesGridEl.innerHTML = '';
         allOptions.forEach(item => {
-          const isLocked = Boolean(!item.isBuiltin && !item.isTempPreview && item.premiumOnly && !hasPremAccess);
+          const isLocked = Boolean(!item.isBuiltin && !item.isTempPreview && !hasPremAccess);
           const isSelected = !isLocked && (item.isBuiltin
             ? (!activeCustomId && ((item.id === '__dark__' && isDarkNow) || (item.id === '__light__' && !isDarkNow)))
             : (activeCustomId === item.id));
@@ -23268,10 +23269,9 @@ if (text) {
               </div>
             </div>
             <div id="panelCustomThemesList" style="border-top:1px dashed var(--border-light); padding-top:8px;"></div>
-            <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
+                       <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
               <button type="button" id="duplicateThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Создать копию</button>
               <button type="button" id="cancelEditThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Закрыть</button>
-              <button type="button" id="toggleTempApplyThemeBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px;" title="Временно сохранить и применить тему для себя без добавления для всех">Сохранить</button>
               <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-color:#28a745; color:#28a745;">Добавить тему</button>
             </div>
           </div>
@@ -25230,7 +25230,6 @@ if (text) {
       const cancelEditThemeBtn = wrap.querySelector('#cancelEditThemeBtn');
       const addCustomThemeBtn = wrap.querySelector('#addCustomThemeBtn');
       const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
-      const toggleTempApplyThemeBtn = wrap.querySelector('#toggleTempApplyThemeBtn');
       const toggleThemePreviewBtn = wrap.querySelector('#toggleThemePreviewBtn');
       const themeLivePreviewWrap = wrap.querySelector('#themeLivePreviewWrap');
       const themeLivePreviewStage = wrap.querySelector('#themeLivePreviewStage');
@@ -25316,19 +25315,15 @@ if (text) {
           return true;
         });
       };
-      const syncTempApplyBtnUI = () => {
-        if (!toggleTempApplyThemeBtn) return;
-        toggleTempApplyThemeBtn.textContent = isTempThemeApplied ? 'Отключить для себя' : 'Сохранить';
-        toggleTempApplyThemeBtn.style.borderColor = isTempThemeApplied ? '#28a745' : '';
-        toggleTempApplyThemeBtn.style.color = isTempThemeApplied ? '#28a745' : '';
-      };
-      syncTempApplyBtnUI();
+           const syncTempApplyBtnUI = () => {};
       const loadThemeIntoFormFields = (thm, targetEditId = '') => {
         if (!thm) return;
         editingThemeId = targetEditId;
         newThemeNameInput.value = (thm.name && thm.name !== 'Временная' && thm.name !== 'Черновик темы') ? thm.name : '';
         newThemeTypeSelect.value = thm.type === 'image' ? 'image' : 'color';
-        if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = Boolean(thm.premiumOnly);
+        if (newThemePremiumOnlyCheck) {
+          newThemePremiumOnlyCheck.checked = targetEditId === '__temp_preview__' ? false : Boolean(thm.premiumOnly);
+        }
         setPickerHexVal(newThemeColorPicker, newThemeColorHexInput, thm.color, '#000000');
         setPickerHexVal(newThemeSurfacePicker, newThemeSurfaceHexInput, thm.surfaceColor, '#121212');
         setPickerHexVal(newThemeBorderPicker, newThemeBorderHexInput, thm.borderColor, '#262626');
@@ -25380,29 +25375,13 @@ if (text) {
         } catch (e) {}
         applyCustomThemeById('__temp_preview__', [draftObj]);
       };
-
-      toggleTempApplyThemeBtn?.addEventListener('click', () => {
-        if (isTempThemeApplied) {
-          restoreRealUserTheme();
-          if (editingThemeId === '__temp_preview__') editingThemeId = '';
-          renderAdminCustomThemesList();
-          showToast('Временная тема отключена');
-        } else {
-          isTempThemeApplied = true;
-          syncTempApplyBtnUI();
-          applyTempDraftToWholePage();
-          renderAdminCustomThemesList();
-          showToast('Тема временно применена для вас на всех страницах');
-        }
-      });
-
       const updateLiveThemePreview = () => {
         const curDraft = buildDraftThemeObject();
         const isUniqueSettings = !isDraftMatchingAnyExistingTheme(curDraft);
         if (isUniqueSettings) {
-          if (!isTempThemeApplied) {
-            isTempThemeApplied = true;
-            syncTempApplyBtnUI();
+          isTempThemeApplied = true;
+          if (newThemePremiumOnlyCheck && editingThemeId === '__temp_preview__') {
+            newThemePremiumOnlyCheck.checked = false;
           }
           try {
             localStorage.setItem('tgtype_temp_preview_theme_v1', JSON.stringify(curDraft));
@@ -25412,6 +25391,7 @@ if (text) {
           applyTempDraftToWholePage();
         }
         renderAdminCustomThemesList();
+
         if (!isThemePreviewOpen || !themeLivePreviewStage) return;
 
         const readValidHex = (inp, fb) => (/^#[0-9a-f]{6}$/i.test(String(inp?.value || '').trim()) ? inp.value.trim().toUpperCase() : fb);
@@ -25603,13 +25583,14 @@ if (text) {
       };
 
       cancelEditThemeBtn?.addEventListener('click', resetThemeEditorForm);
-
       duplicateThemeBtn?.addEventListener('click', () => {
         const baseName = (newThemeNameInput?.value || '').trim() || 'Тема';
         const copyName = /\(копия\)$/i.test(baseName) ? baseName : `${baseName} (копия)`.slice(0, 32);
         newThemeNameInput.value = copyName;
         editingThemeId = '__temp_preview__';
+        if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
         addCustomThemeBtn.textContent = 'Добавить тему';
+
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
         if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
         isTempThemeApplied = true;
@@ -25710,9 +25691,13 @@ if (text) {
           const swatchStyle = (t.type === 'image' && t.imageUrl)
             ? `background-image:url("${escapeHtml(t.imageUrl)}");`
             : `background:${escapeHtml(t.color || '#000000')};`;
-                    const badgeHtml = t.isTempPreview
+                              const badgeHtml = t.isTempPreview
             ? '<span class="theme-prem-pill" style="color:#f5b014; border-color:rgba(245,176,20,0.65); background:rgba(245,176,20,0.14);">Временная</span>'
-            : ((!t.isBuiltin && t.premiumOnly) ? '<span class="theme-prem-pill">Премиум</span>' : '');
+            : (!t.isBuiltin
+              ? (t.premiumOnly
+                ? '<span class="theme-prem-pill">Премиум</span>'
+                : '<span class="theme-prem-pill" style="color:var(--muted); border-color:var(--border); background:var(--surface);">Скрыта</span>')
+              : '');
           const hoverActionsHtml = !t.isBuiltin
             ? `<span class="theme-card-hover-actions">
                 <span role="button" tabindex="0" class="theme-card-act-btn is-edit" title="Редактировать тему">
