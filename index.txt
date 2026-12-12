@@ -94,16 +94,15 @@
           found = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
         } catch (e) { found = null; }
       }
-      const clearCustomProps = () => {
-                root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent', 'has-editor-card');
+           const clearCustomProps = () => {
+        root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent', 'has-head-card', 'has-editor-card');
         [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
           '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-border', '--code-text',
           '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border',
           '--title-font', '--title-size', '--story-font', '--story-size',
-          '--custom-bg-image', '--custom-bg-overlay', '--custom-surface-blur', '--editor-card-bg'
+          '--custom-bg-image', '--custom-bg-overlay', '--custom-surface-blur', '--head-card-bg', '--editor-card-bg'
         ].forEach(p => root.style.removeProperty(p));
-
       };
 
       if (!found) {
@@ -330,6 +329,18 @@
 
       if (sFontRes.stack) root.style.setProperty('--story-font', sFontRes.stack);
       else root.style.removeProperty('--story-font');
+            if (found.headCardEnabled) {
+        const headCardHex = validHex(found.headCardColor, '') || rawSurfaceHex || (isDarkBase ? '#181a1f' : '#ffffff');
+        const finalHeadBg = (isImageTheme && opacityPct < 100)
+          ? hexToRgba(headCardHex, Number((opacityPct / 100).toFixed(2)))
+          : headCardHex;
+        root.classList.add('has-head-card');
+        root.style.setProperty('--head-card-bg', finalHeadBg);
+      } else {
+        root.classList.remove('has-head-card');
+        root.style.removeProperty('--head-card-bg');
+      }
+
       if (found.cardEnabled) {
         const cardHex = validHex(found.cardColor, '') || rawSurfaceHex || (isDarkBase ? '#181a1f' : '#ffffff');
         const finalCardBg = (isImageTheme && opacityPct < 100)
@@ -451,17 +462,36 @@
            html.has-custom-theme .editor-header:not(.is-fixed) {
       background: transparent;
     }
-        html.has-editor-card body:not(.is-panel-page):not(.is-settings-page):not(.is-blog-page) #story {
+            html.has-head-card body:not(.is-panel-page):not(.is-settings-page):not(.is-blog-page) .editor-header:not(.is-fixed) .editor-header-inner {
+      background: var(--head-card-bg, var(--surface));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 26px 18px;
+      box-sizing: border-box;
+      backdrop-filter: var(--custom-surface-blur, none);
+      -webkit-backdrop-filter: var(--custom-surface-blur, none);
+    }
+    html.has-head-card body:not(.is-panel-page):not(.is-settings-page):not(.is-blog-page) .editor-header:not(.is-fixed) .toolbar-row {
+      margin-bottom: 0;
+    }
+    html.has-head-card body:not(.is-panel-page):not(.is-settings-page):not(.is-blog-page) .editor-header:not(.is-fixed) #metaRowWrap:has(#metaInfo.no-toolbar) {
+      margin-bottom: 0;
+    }
+    html.has-editor-card body:not(.is-panel-page):not(.is-settings-page):not(.is-blog-page) #story {
       background: var(--editor-card-bg, var(--surface));
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 24px 26px 32px;
-      margin-top: 10px;
+      margin-top: 14px;
       box-sizing: border-box;
       backdrop-filter: var(--custom-surface-blur, none);
       -webkit-backdrop-filter: var(--custom-surface-blur, none);
     }
     @media (max-width: 640px) {
+      html.has-head-card body:not(.is-panel-page):not(.is-settings-page):not(.is-blog-page) .editor-header:not(.is-fixed) .editor-header-inner {
+        padding: 16px 16px 14px;
+        border-radius: 14px;
+      }
       html.has-editor-card body:not(.is-panel-page):not(.is-settings-page):not(.is-blog-page) #story {
         padding: 18px 16px 24px;
         border-radius: 14px;
@@ -23678,15 +23708,28 @@ if (text) {
                   <input type="text" id="newThemeLinkHexInput" class="theme-hex-mini" value="#6EB5FF" maxlength="7">
                 </div>
               </div>
+              <div class="theme-palette-item" title="Верхняя карточка-подложка вокруг заголовка и метаданных публикации">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none;">
+                  <input type="checkbox" id="newThemeHeadCardEnabledCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
+                  <span>Верхняя подложка:</span>
+                </label>
+                <div class="theme-palette-item-controls" id="newThemeHeadCardColorControls" style="opacity:0.45; pointer-events:none; transition:opacity 0.15s ease;">
+                  <button type="button" class="theme-reset-dot-btn" data-reset-for="headcard" title="Сбросить цвет">↺</button>
+                  <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет верхней подложки">
+                    <input type="color" id="newThemeHeadCardPicker" value="#ffffff">
+                  </span>
+                  <input type="text" id="newThemeHeadCardHexInput" class="theme-hex-mini" value="#FFFFFF" maxlength="7">
+                </div>
+              </div>
 
-              <div class="theme-palette-item" title="Карточка-подложка вокруг заголовка и поля ввода статьи">
+              <div class="theme-palette-item" title="Нижняя карточка-подложка вокруг поля ввода и текста статьи">
                 <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none;">
                   <input type="checkbox" id="newThemeCardEnabledCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
-                  <span>Подложка:</span>
+                  <span>Нижняя подложка:</span>
                 </label>
                 <div class="theme-palette-item-controls" id="newThemeCardColorControls" style="opacity:0.45; pointer-events:none; transition:opacity 0.15s ease;">
                   <button type="button" class="theme-reset-dot-btn" data-reset-for="card" title="Сбросить цвет">↺</button>
-                  <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет подложки">
+                  <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет нижней подложки">
                     <input type="color" id="newThemeCardPicker" value="#ffffff">
                   </span>
                   <input type="text" id="newThemeCardHexInput" class="theme-hex-mini" value="#FFFFFF" maxlength="7">
@@ -25707,6 +25750,10 @@ if (text) {
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
       const newThemeLinkPicker = wrap.querySelector('#newThemeLinkPicker');
       const newThemeLinkHexInput = wrap.querySelector('#newThemeLinkHexInput');
+      const newThemeHeadCardEnabledCheck = wrap.querySelector('#newThemeHeadCardEnabledCheck');
+      const newThemeHeadCardColorControls = wrap.querySelector('#newThemeHeadCardColorControls');
+      const newThemeHeadCardPicker = wrap.querySelector('#newThemeHeadCardPicker');
+      const newThemeHeadCardHexInput = wrap.querySelector('#newThemeHeadCardHexInput');
       const newThemeCardEnabledCheck = wrap.querySelector('#newThemeCardEnabledCheck');
       const newThemeCardColorControls = wrap.querySelector('#newThemeCardColorControls');
       const newThemeCardPicker = wrap.querySelector('#newThemeCardPicker');
@@ -26228,6 +26275,8 @@ if (text) {
         codeColor: String(newThemeCodeHexInput?.value || '').trim().toUpperCase(),
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
         linkColor: String(newThemeLinkHexInput?.value || '').trim().toUpperCase(),
+        headCardEnabled: Boolean(newThemeHeadCardEnabledCheck?.checked),
+        headCardColor: String(newThemeHeadCardHexInput?.value || '').trim().toUpperCase(),
         cardEnabled: Boolean(newThemeCardEnabledCheck?.checked),
         cardColor: String(newThemeCardHexInput?.value || '').trim().toUpperCase(),
         titleFont: readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput),
@@ -26267,6 +26316,8 @@ if (text) {
           codeColor: '#FFFFFF',
           accentColor: '#7C5DFA',
           linkColor: '#0066CC',
+          headCardEnabled: false,
+          headCardColor: '#FFFFFF',
           cardEnabled: false,
           cardColor: '#FFFFFF',
           titleFont: 'system',
@@ -26286,6 +26337,8 @@ if (text) {
           codeColor: '#1B1D21',
           accentColor: '#9E86FF',
           linkColor: '#6EB5FF',
+          headCardEnabled: false,
+          headCardColor: '#252525',
           cardEnabled: false,
           cardColor: '#252525',
           titleFont: 'system',
@@ -26319,6 +26372,8 @@ if (text) {
           codeColor: readValidHex(newThemeCodeHexInput, '#0D0F12'),
           accentColor: readValidHex(newThemeAccentHexInput, '#9E86FF'),
           linkColor: readValidHex(newThemeLinkHexInput, '#6EB5FF'),
+          headCardEnabled: Boolean(newThemeHeadCardEnabledCheck?.checked),
+          headCardColor: readValidHex(newThemeHeadCardHexInput, '#FFFFFF'),
           cardEnabled: Boolean(newThemeCardEnabledCheck?.checked),
           cardColor: readValidHex(newThemeCardHexInput, '#FFFFFF'),
           titleFont: readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput),
@@ -26352,6 +26407,8 @@ if (text) {
           if (normHex(t.codeColor, '#0D0F12') !== draft.codeColor) return false;
           if (normHex(t.accentColor, '#9E86FF') !== draft.accentColor) return false;
           if (normHex(t.linkColor, '#6EB5FF') !== draft.linkColor) return false;
+          if (Boolean(t.headCardEnabled) !== Boolean(draft.headCardEnabled)) return false;
+          if (draft.headCardEnabled && normHex(t.headCardColor, '#FFFFFF') !== draft.headCardColor) return false;
           if (Boolean(t.cardEnabled) !== Boolean(draft.cardEnabled)) return false;
           if (draft.cardEnabled && normHex(t.cardColor, '#FFFFFF') !== draft.cardColor) return false;
           if ((t.titleFont || 'system') !== draft.titleFont) return false;
@@ -26372,7 +26429,7 @@ if (text) {
         }
         if (hexEl) hexEl.value = clean;
       };
-      let themeColorBaselines = {
+            let themeColorBaselines = {
         color: '#000000',
         surface: '#121212',
         border: '#262626',
@@ -26380,6 +26437,7 @@ if (text) {
         code: '#0D0F12',
         accent: '#9E86FF',
         link: '#6EB5FF',
+        headcard: '#FFFFFF',
         card: '#FFFFFF'
       };
       const colorControlRefs = {
@@ -26390,9 +26448,15 @@ if (text) {
         code: [newThemeCodePicker, newThemeCodeHexInput],
         accent: [newThemeAccentPicker, newThemeAccentHexInput],
         link: [newThemeLinkPicker, newThemeLinkHexInput],
+        headcard: [newThemeHeadCardPicker, newThemeHeadCardHexInput],
         card: [newThemeCardPicker, newThemeCardHexInput]
       };
       const syncCardControlsState = () => {
+        const isHeadOn = Boolean(newThemeHeadCardEnabledCheck?.checked);
+        if (newThemeHeadCardColorControls) {
+          newThemeHeadCardColorControls.style.opacity = isHeadOn ? '1' : '0.45';
+          newThemeHeadCardColorControls.style.pointerEvents = isHeadOn ? 'auto' : 'none';
+        }
         const isCardOn = Boolean(newThemeCardEnabledCheck?.checked);
         if (newThemeCardColorControls) {
           newThemeCardColorControls.style.opacity = isCardOn ? '1' : '0.45';
@@ -26445,8 +26509,10 @@ if (text) {
         setPickerHexVal(newThemeBorderPicker, newThemeBorderHexInput, thm.borderColor, '#262626');
         setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, thm.textColor, '#E4E4E4');
         setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, thm.codeColor, '#0D0F12');
-                setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, thm.accentColor, '#9E86FF');
+        setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, thm.accentColor, '#9E86FF');
         setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, thm.linkColor, '#6EB5FF');
+        if (newThemeHeadCardEnabledCheck) newThemeHeadCardEnabledCheck.checked = Boolean(thm.headCardEnabled);
+        setPickerHexVal(newThemeHeadCardPicker, newThemeHeadCardHexInput, thm.headCardColor, '#FFFFFF');
         if (newThemeCardEnabledCheck) newThemeCardEnabledCheck.checked = Boolean(thm.cardEnabled);
         setPickerHexVal(newThemeCardPicker, newThemeCardHexInput, thm.cardColor, '#FFFFFF');
         syncCardControlsState();
@@ -26459,6 +26525,7 @@ if (text) {
             code: newThemeCodeHexInput.value,
             accent: newThemeAccentHexInput.value,
             link: newThemeLinkHexInput.value,
+            headcard: newThemeHeadCardHexInput.value,
             card: newThemeCardHexInput.value
           };
         }
@@ -27036,9 +27103,14 @@ if (text) {
       bindColorPair(newThemeBorderPicker, newThemeBorderHexInput);
       bindColorPair(newThemeTextPicker, newThemeTextHexInput);
       bindColorPair(newThemeCodePicker, newThemeCodeHexInput);
-            bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
+      bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
       bindColorPair(newThemeLinkPicker, newThemeLinkHexInput);
+      bindColorPair(newThemeHeadCardPicker, newThemeHeadCardHexInput);
       bindColorPair(newThemeCardPicker, newThemeCardHexInput);
+      newThemeHeadCardEnabledCheck?.addEventListener('change', () => {
+        syncCardControlsState();
+        updateLiveThemePreview();
+      });
       newThemeCardEnabledCheck?.addEventListener('change', () => {
         syncCardControlsState();
         updateLiveThemePreview();
@@ -27425,11 +27497,15 @@ if (text) {
         if (!codeColor) return;
         const accentColor = readHexField(newThemeAccentHexInput, 'Акцентный цвет');
         if (!accentColor) return;
-                        const linkColor = readHexField(newThemeLinkHexInput, 'Цвет ссылок');
+        const linkColor = readHexField(newThemeLinkHexInput, 'Цвет ссылок');
         if (!linkColor) return;
+        const headCardEnabled = Boolean(newThemeHeadCardEnabledCheck?.checked);
+        const headCardColor = readHexField(newThemeHeadCardHexInput, 'Верхняя подложка');
+        if (!headCardColor) return;
         const cardEnabled = Boolean(newThemeCardEnabledCheck?.checked);
-        const cardColor = readHexField(newThemeCardHexInput, 'Подложка');
+        const cardColor = readHexField(newThemeCardHexInput, 'Нижняя подложка');
         if (!cardColor) return;
+
         const titleFont = readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput);
 
         const titleSize = readValidTitleSize();
@@ -27457,6 +27533,8 @@ if (text) {
             codeColor,
             accentColor,
             linkColor,
+            headCardEnabled,
+            headCardColor,
             cardEnabled,
             cardColor,
             titleFont,
