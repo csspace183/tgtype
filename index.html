@@ -96,10 +96,11 @@
       }
            const clearCustomProps = () => {
         root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent', 'has-head-card', 'has-editor-card');
-        [
+                [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
           '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-border', '--code-text',
           '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border',
+          '--quote-border', '--quote-bg',
           '--title-font', '--title-size', '--story-font', '--story-size',
           '--custom-bg-image', '--custom-bg-overlay', '--custom-surface-blur', '--head-card-bg', '--editor-card-bg'
         ].forEach(p => root.style.removeProperty(p));
@@ -214,15 +215,23 @@
         ['--code-bg', '--code-header', '--code-inner-bg', '--code-border', '--code-text'].forEach(p => root.style.removeProperty(p));
       }
       const accentHex = validHex(found.accentColor, '');
-      if (accentHex) {
+            const rawQuoteHex = validHex(found.quoteColor, '') || rawAccentHex;
+      if (rawAccentHex) {
         root.classList.add('has-custom-accent');
-        root.style.setProperty('--accent', accentHex);
-        root.style.setProperty('--accent-soft', hexToRgba(accentHex, isDarkBase ? 0.16 : 0.11));
-        root.style.setProperty('--accent-soft-hover', hexToRgba(accentHex, isDarkBase ? 0.26 : 0.19));
-        root.style.setProperty('--accent-border', hexToRgba(accentHex, isDarkBase ? 0.48 : 0.42));
+        root.style.setProperty('--accent', rawAccentHex);
+        root.style.setProperty('--accent-soft', hexToRgba(rawAccentHex, isDarkBase ? 0.16 : 0.12));
+        root.style.setProperty('--accent-soft-hover', hexToRgba(rawAccentHex, isDarkBase ? 0.25 : 0.19));
+        root.style.setProperty('--accent-border', hexToRgba(rawAccentHex, 0.45));
       } else {
         root.classList.remove('has-custom-accent');
         ['--accent', '--accent-soft', '--accent-soft-hover', '--accent-border'].forEach(p => root.style.removeProperty(p));
+      }
+      if (rawQuoteHex) {
+        root.style.setProperty('--quote-border', rawQuoteHex);
+        root.style.setProperty('--quote-bg', hexToRgba(rawQuoteHex, isDarkBase ? 0.14 : 0.10));
+      } else {
+        root.style.removeProperty('--quote-border');
+        root.style.removeProperty('--quote-bg');
       }
 
       const THEME_FONT_STACKS = {
@@ -23717,15 +23726,26 @@ if (text) {
                   <input type="text" id="newThemeCodeHexInput" class="theme-hex-mini" value="#0d0f12" maxlength="7">
                 </div>
               </div>
-
-              <div class="theme-palette-item" title="Цвет цитат, хештегов, скроллбара и звёздочки">
-                <span style="font-size:12px; color:var(--muted);">Акцентный цвет:</span>
-                <div class="theme-palette-item-controls">
-                  <button type="button" class="theme-reset-dot-btn" data-reset-for="accent" title="Сбросить цвет">↺</button>
-                  <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать акцентный цвет (цитаты, хештеги, скролл, звёздочка)">
-                    <input type="color" id="newThemeAccentPicker" value="#9e86ff">
-                  </span>
-                  <input type="text" id="newThemeAccentHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
+              <div class="theme-palette-item" style="flex-direction:column; align-items:stretch; gap:8px;" title="Цвет акцентов (скроллбар, звёздочка, активные элементы) и цвет обводки цитаты">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                  <span style="font-size:12px; color:var(--muted);">Акцентный цвет:</span>
+                  <div class="theme-palette-item-controls">
+                    <button type="button" class="theme-reset-dot-btn" data-reset-for="accent" title="Сбросить цвет">↺</button>
+                    <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать акцентный цвет">
+                      <input type="color" id="newThemeAccentPicker" value="#9e86ff">
+                    </span>
+                    <input type="text" id="newThemeAccentHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
+                  <span style="font-size:12px; color:var(--muted);">Цвет обводки цитаты:</span>
+                  <div class="theme-palette-item-controls">
+                    <button type="button" class="theme-reset-dot-btn" data-reset-for="quote" title="Сбросить цвет">↺</button>
+                    <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет обводки цитаты">
+                      <input type="color" id="newThemeQuotePicker" value="#9e86ff">
+                    </span>
+                    <input type="text" id="newThemeQuoteHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
+                  </div>
                 </div>
               </div>
               <div class="theme-palette-item" title="Цвет обычных и посещённых ссылок в статьях и интерфейсе">
@@ -25779,6 +25799,8 @@ if (text) {
       const newThemeCodeHexInput = wrap.querySelector('#newThemeCodeHexInput');
       const newThemeAccentPicker = wrap.querySelector('#newThemeAccentPicker');
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
+      const newThemeQuotePicker = wrap.querySelector('#newThemeQuotePicker');
+      const newThemeQuoteHexInput = wrap.querySelector('#newThemeQuoteHexInput');
       const newThemeLinkPicker = wrap.querySelector('#newThemeLinkPicker');
       const newThemeLinkHexInput = wrap.querySelector('#newThemeLinkHexInput');
       const newThemeHeadCardEnabledCheck = wrap.querySelector('#newThemeHeadCardEnabledCheck');
@@ -26306,6 +26328,7 @@ if (text) {
         textColor: String(newThemeTextHexInput?.value || '').trim().toUpperCase(),
         codeColor: String(newThemeCodeHexInput?.value || '').trim().toUpperCase(),
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
+        quoteColor: String(newThemeQuoteHexInput?.value || '').trim().toUpperCase(),
         linkColor: String(newThemeLinkHexInput?.value || '').trim().toUpperCase(),
         headCardEnabled: Boolean(newThemeHeadCardEnabledCheck?.checked),
         headCardColor: String(newThemeHeadCardHexInput?.value || '').trim().toUpperCase(),
@@ -26347,6 +26370,7 @@ if (text) {
           textColor: '#222222',
           codeColor: '#FFFFFF',
           accentColor: '#7C5DFA',
+          quoteColor: '#7C5DFA',
           linkColor: '#0066CC',
           headCardEnabled: false,
           headCardColor: '#FFFFFF',
@@ -26368,6 +26392,7 @@ if (text) {
           textColor: '#E4E4E4',
           codeColor: '#1B1D21',
           accentColor: '#9E86FF',
+          quoteColor: '#9E86FF',
           linkColor: '#6EB5FF',
           headCardEnabled: false,
           headCardColor: '#252525',
@@ -26393,6 +26418,7 @@ if (text) {
       const buildDraftThemeObject = () => {
         const readValidHex = (inp, fb) => (/^#[0-9a-f]{6}$/i.test(String(inp?.value || '').trim()) ? inp.value.trim().toUpperCase() : fb);
         const isImg = newThemeTypeSelect?.value === 'image';
+        const accVal = readValidHex(newThemeAccentHexInput, '#9E86FF');
         return {
           id: '__temp_preview__',
           name: (newThemeNameInput?.value || '').trim() || 'Временная',
@@ -26402,7 +26428,8 @@ if (text) {
           borderColor: readValidHex(newThemeBorderHexInput, '#262626'),
           textColor: readValidHex(newThemeTextHexInput, '#E4E4E4'),
           codeColor: readValidHex(newThemeCodeHexInput, '#0D0F12'),
-          accentColor: readValidHex(newThemeAccentHexInput, '#9E86FF'),
+          accentColor: accVal,
+          quoteColor: readValidHex(newThemeQuoteHexInput, accVal),
           linkColor: readValidHex(newThemeLinkHexInput, '#6EB5FF'),
           headCardEnabled: Boolean(newThemeHeadCardEnabledCheck?.checked),
           headCardColor: readValidHex(newThemeHeadCardHexInput, '#FFFFFF'),
@@ -26437,8 +26464,11 @@ if (text) {
           if (normHex(t.borderColor, '#262626') !== draft.borderColor) return false;
           if (normHex(t.textColor, '#E4E4E4') !== draft.textColor) return false;
           if (normHex(t.codeColor, '#0D0F12') !== draft.codeColor) return false;
-          if (normHex(t.accentColor, '#9E86FF') !== draft.accentColor) return false;
+          const tAcc = normHex(t.accentColor, '#9E86FF');
+          if (tAcc !== draft.accentColor) return false;
+          if (normHex(t.quoteColor, tAcc) !== draft.quoteColor) return false;
           if (normHex(t.linkColor, '#6EB5FF') !== draft.linkColor) return false;
+
           if (Boolean(t.headCardEnabled) !== Boolean(draft.headCardEnabled)) return false;
           if (draft.headCardEnabled && normHex(t.headCardColor, '#FFFFFF') !== draft.headCardColor) return false;
           if (Boolean(t.cardEnabled) !== Boolean(draft.cardEnabled)) return false;
@@ -26466,8 +26496,9 @@ if (text) {
         surface: '#121212',
         border: '#262626',
         text: '#E4E4E4',
-        code: '#0D0F12',
+                code: '#0D0F12',
         accent: '#9E86FF',
+        quote: '#9E86FF',
         link: '#6EB5FF',
         headcard: '#FFFFFF',
         card: '#FFFFFF'
@@ -26479,10 +26510,12 @@ if (text) {
         text: [newThemeTextPicker, newThemeTextHexInput],
         code: [newThemeCodePicker, newThemeCodeHexInput],
         accent: [newThemeAccentPicker, newThemeAccentHexInput],
+        quote: [newThemeQuotePicker, newThemeQuoteHexInput],
         link: [newThemeLinkPicker, newThemeLinkHexInput],
         headcard: [newThemeHeadCardPicker, newThemeHeadCardHexInput],
         card: [newThemeCardPicker, newThemeCardHexInput]
       };
+
       const syncCardControlsState = () => {
         const isHeadOn = Boolean(newThemeHeadCardEnabledCheck?.checked);
         if (newThemeHeadCardColorControls) {
@@ -26541,7 +26574,11 @@ if (text) {
         setPickerHexVal(newThemeBorderPicker, newThemeBorderHexInput, thm.borderColor, '#262626');
         setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, thm.textColor, '#E4E4E4');
         setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, thm.codeColor, '#0D0F12');
-        setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, thm.accentColor, '#9E86FF');
+        const resolvedAcc = /^#[0-9a-f]{6}$/i.test(String(thm.accentColor || '').trim())
+          ? String(thm.accentColor).trim().toUpperCase()
+          : '#9E86FF';
+        setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, resolvedAcc, '#9E86FF');
+        setPickerHexVal(newThemeQuotePicker, newThemeQuoteHexInput, thm.quoteColor, resolvedAcc);
         setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, thm.linkColor, '#6EB5FF');
         if (newThemeHeadCardEnabledCheck) newThemeHeadCardEnabledCheck.checked = Boolean(thm.headCardEnabled);
         setPickerHexVal(newThemeHeadCardPicker, newThemeHeadCardHexInput, thm.headCardColor, '#FFFFFF');
@@ -26556,6 +26593,7 @@ if (text) {
             text: newThemeTextHexInput.value,
             code: newThemeCodeHexInput.value,
             accent: newThemeAccentHexInput.value,
+            quote: newThemeQuoteHexInput.value,
             link: newThemeLinkHexInput.value,
             headcard: newThemeHeadCardHexInput.value,
             card: newThemeCardHexInput.value
@@ -26846,9 +26884,10 @@ if (text) {
           themePrevMiniTag.style.borderColor = hexRgba(accentHex, 0.45);
           themePrevMiniTag.style.background = hexRgba(accentHex, 0.16);
         }
+               const quoteHex = readValidHex(newThemeQuoteHexInput, accentHex);
         if (themePrevMiniQuote) {
-          themePrevMiniQuote.style.borderLeftColor = accentHex;
-          themePrevMiniQuote.style.background = hexRgba(accentHex, 0.14);
+          themePrevMiniQuote.style.borderLeftColor = quoteHex;
+          themePrevMiniQuote.style.background = hexRgba(quoteHex, 0.14);
         }
         if (themePrevMiniScrollThumb) {
           themePrevMiniScrollThumb.style.background = accentHex;
@@ -27188,6 +27227,7 @@ if (text) {
       bindColorPair(newThemeTextPicker, newThemeTextHexInput);
       bindColorPair(newThemeCodePicker, newThemeCodeHexInput);
       bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
+      bindColorPair(newThemeQuotePicker, newThemeQuoteHexInput);
       bindColorPair(newThemeLinkPicker, newThemeLinkHexInput);
       bindColorPair(newThemeHeadCardPicker, newThemeHeadCardHexInput);
       bindColorPair(newThemeCardPicker, newThemeCardHexInput);
@@ -27582,6 +27622,8 @@ if (text) {
         if (!codeColor) return;
         const accentColor = readHexField(newThemeAccentHexInput, 'Акцентный цвет');
         if (!accentColor) return;
+        const quoteColor = readHexField(newThemeQuoteHexInput, 'Цвет обводки цитаты');
+        if (!quoteColor) return;
         const linkColor = readHexField(newThemeLinkHexInput, 'Цвет ссылок');
         if (!linkColor) return;
         const headCardEnabled = Boolean(newThemeHeadCardEnabledCheck?.checked);
@@ -27617,6 +27659,7 @@ if (text) {
             textColor,
             codeColor,
             accentColor,
+            quoteColor,
             linkColor,
             headCardEnabled,
             headCardColor,
