@@ -253,13 +253,13 @@
 
       const tFontRes = resolveCustomFontStack(found.titleFont);
       const sFontRes = resolveCustomFontStack(found.storyFont);
-
+            const gfCssBase = 'https://fonts.' + 'https://googleapis.com';
       if (tFontRes.customFamily === '__builtin_gf__' || sFontRes.customFamily === '__builtin_gf__') {
         if (!document.getElementById('tgThemeGoogleFonts')) {
           const gf = document.createElement('link');
           gf.id = 'tgThemeGoogleFonts';
           gf.rel = 'stylesheet';
-          gf.href = 'https://googleapis.com';
+          gf.href = gfCssBase + 'Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Lora:ital,wght@0,400;0,700;1,400&family=Manrope:wght@400;600;700&display=swap';
           document.head.appendChild(gf);
         }
       }
@@ -271,11 +271,10 @@
           const gf = document.createElement('link');
           gf.id = linkId;
           gf.rel = 'stylesheet';
-          gf.href = `https://googleapis.com{encodeURIComponent(fam).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
+          gf.href = `${gfCssBase}${encodeURIComponent(fam).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
           document.head.appendChild(gf);
         }
       });
-
       if (tFontRes.stack) root.style.setProperty('--title-font', tFontRes.stack);
       else root.style.removeProperty('--title-font');
 
@@ -25457,7 +25456,6 @@ if (text) {
       const newThemeImageFileInput = wrap.querySelector('#newThemeImageFileInput');
       const newThemeImageStatus = wrap.querySelector('#newThemeImageStatus');
       const duplicateThemeBtn = wrap.querySelector('#duplicateThemeBtn');
-      const cancelEditThemeBtn = wrap.querySelector('#cancelEditThemeBtn');
       const addCustomThemeBtn = wrap.querySelector('#addCustomThemeBtn');
       const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
       const toggleThemePreviewBtn = wrap.querySelector('#toggleThemePreviewBtn');
@@ -25526,12 +25524,12 @@ if (text) {
         serif: '"Lora", Georgia, "Times New Roman", serif',
         mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
       };
-      const ensurePanelFontsLoaded = () => {
+            const ensurePanelFontsLoaded = () => {
         if (!document.getElementById('tgThemeGoogleFonts')) {
           const gf = document.createElement('link');
           gf.id = 'tgThemeGoogleFonts';
           gf.rel = 'stylesheet';
-          gf.href = 'https://googleapis.com';
+          gf.href = 'https://fonts.' + 'https://googleapis.com';
           document.head.appendChild(gf);
         }
       };
@@ -25755,20 +25753,18 @@ if (text) {
           ? BUILTIN_PANEL_THEMES[1]
           : BUILTIN_PANEL_THEMES[0];
       };
-
       if (isTempThemeApplied) {
         try {
           const savedTemp = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
           if (savedTemp) {
             loadThemeIntoFormFields(savedTemp, '__temp_preview__');
             if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-            if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
             if (addCustomThemeBtn) addCustomThemeBtn.textContent = 'Создать';
           }
         } catch (e) {}
-                  } else {
+      } else {
         const initBaseThm = getCurrentActiveBaseTheme();
-{
+        if (initBaseThm) {
           loadThemeIntoFormFields(initBaseThm, '');
           newThemeNameInput.value = '';
           if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
@@ -25905,11 +25901,11 @@ if (text) {
         [tFontVal, sFontVal].forEach(fv => {
           if (fv && fv !== 'system' && !PANEL_FONT_STACKS[fv]) {
             const linkId = 'tgThemeCustomGF_' + fv.toLowerCase().replace(/[^a-z0-9]/g, '_');
-            if (!document.getElementById(linkId)) {
+                        if (!document.getElementById(linkId)) {
               const gf = document.createElement('link');
               gf.id = linkId;
               gf.rel = 'stylesheet';
-              gf.href = `https://googleapis.com{encodeURIComponent(fv).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
+              gf.href = `${'https://fonts.' + 'https://googleapis.com'}${encodeURIComponent(fv).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
               document.head.appendChild(gf);
             }
           }
@@ -26011,7 +26007,6 @@ if (text) {
         addCustomThemeBtn.textContent = 'Создать';
         addCustomThemeBtn.style.display = 'inline-flex';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-        cancelEditThemeBtn.style.display = 'none';
         const isImg = newThemeTypeSelect.value === 'image';
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
@@ -26074,9 +26069,7 @@ if (text) {
         addCustomThemeBtn.textContent = 'Создать';
         addCustomThemeBtn.style.display = 'inline-flex';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-        if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
         isTempThemeApplied = true;
-        syncTempApplyBtnUI();
         applyTempDraftToWholePage();
         renderAdminCustomThemesList();
         newThemeNameInput.focus();
@@ -26235,17 +26228,15 @@ if (text) {
             }
             addCustomThemeBtn.textContent = 'Сохранить';
             addCustomThemeBtn.style.display = 'inline-flex';
-            cancelEditThemeBtn.style.display = 'inline-flex';
             renderAdminCustomThemesList();
             showToast(`Тема «${delName}» удалена — нажмите «Сохранить» для подтверждения`, true);
           });
-          card.addEventListener('click', () => {
+                    card.addEventListener('click', () => {
             if (t.isTempPreview) {
               loadThemeIntoFormFields(t, '__temp_preview__');
               addCustomThemeBtn.textContent = 'Создать';
               addCustomThemeBtn.style.display = 'inline-flex';
               if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-              if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
               const isImg = newThemeTypeSelect.value === 'image';
               newThemeColorControls.style.display = isImg ? 'none' : 'flex';
               newThemeImageControls.style.display = isImg ? 'flex' : 'none';
@@ -26263,7 +26254,6 @@ if (text) {
               if (premLabelBox) premLabelBox.style.display = 'none';
               addCustomThemeBtn.style.display = 'none';
               if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
-              if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
               const isImg = newThemeTypeSelect.value === 'image';
               newThemeColorControls.style.display = isImg ? 'none' : 'flex';
               newThemeImageControls.style.display = isImg ? 'flex' : 'none';
