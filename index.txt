@@ -96,10 +96,10 @@
       }
 
       const clearCustomProps = () => {
-                root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent');
+        root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent');
         [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
-          '--text', '--code-bg', '--code-header', '--code-inner-bg', '--code-border', '--code-text',
+          '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-border', '--code-text',
           '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border',
           '--custom-bg-image', '--custom-bg-overlay', '--custom-surface-blur'
         ].forEach(p => root.style.removeProperty(p));
@@ -187,7 +187,6 @@
         root.style.removeProperty('--border');
         root.style.removeProperty('--border-light');
       }
-
       const textHex = validHex(found.textColor, '');
       if (textHex) {
         root.style.setProperty('--text', textHex);
@@ -195,6 +194,12 @@
         root.style.removeProperty('--text');
       }
 
+      const linkHex = validHex(found.linkColor, '');
+      if (linkHex) {
+        root.style.setProperty('--link', linkHex);
+      } else {
+        root.style.removeProperty('--link');
+      }
       const codeHex = validHex(found.codeColor, '');
       if (codeHex) {
         const codeHeadHex = shiftHex(codeHex, isDarkBase ? 10 : -8);
@@ -1829,7 +1834,7 @@
     .lightbox-overlay.open img {
       transform: scale(1);
     }
-    #story a { color: var(--link); text-decoration: underline; cursor: pointer; }
+    #story a, #story a:visited { color: var(--link); text-decoration: underline; cursor: pointer; }
     #story a font[color], #story a span[style*="color"], #story font[color] a, #story span[style*="color"] a {
       color: inherit;
     }
@@ -23167,8 +23172,8 @@ if (text) {
                     </div>
                     <span id="themePrevMiniPill" style="font-size:11px; font-weight:600; padding:2px 9px; border-radius:999px; border:1px solid #262626;">Кнопка</span>
                   </div>
-                  <div style="font-size:12px; opacity:0.78; line-height:1.4; margin-bottom:8px;">
-                    Так будут выглядеть карточки, текст и границы на выбранном фоне в реальном времени.
+                    <div style="font-size:12px; opacity:0.78; line-height:1.4; margin-bottom:8px;">
+                    Так будут выглядеть карточки, <span id="themePrevMiniLink" style="color:#6eb5ff; text-decoration:underline; font-weight:600;">ссылки</span> и границы на выбранном фоне в реальном времени.
                   </div>
                   <div id="themePrevMiniQuote" style="padding:6px 10px; border-left:3px solid #9e86ff; border-radius:3px 8px 8px 3px; background:rgba(158,134,255,0.14); font-size:11.5px; line-height:1.35;">
                     Пример блока цитаты с акцентной полоской и подложкой
@@ -23257,7 +23262,6 @@ if (text) {
                   <input type="text" id="newThemeCodeHexInput" class="theme-hex-mini" value="#0d0f12" maxlength="7">
                 </div>
               </div>
-
               <div class="theme-palette-item" title="Цвет цитат, хештегов, скроллбара и звёздочки">
                 <span style="font-size:12px; color:var(--muted);">Акцентный цвет:</span>
                 <div class="theme-palette-item-controls">
@@ -23265,6 +23269,15 @@ if (text) {
                     <input type="color" id="newThemeAccentPicker" value="#9e86ff">
                   </span>
                   <input type="text" id="newThemeAccentHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
+                </div>
+              </div>
+              <div class="theme-palette-item" title="Цвет обычных и посещённых ссылок в статьях и интерфейсе">
+                <span style="font-size:12px; color:var(--muted);">Цвет ссылок:</span>
+                <div class="theme-palette-item-controls">
+                  <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет ссылок">
+                    <input type="color" id="newThemeLinkPicker" value="#6eb5ff">
+                  </span>
+                  <input type="text" id="newThemeLinkHexInput" class="theme-hex-mini" value="#6EB5FF" maxlength="7">
                 </div>
               </div>
             </div>
@@ -25220,6 +25233,8 @@ if (text) {
       const newThemeCodeHexInput = wrap.querySelector('#newThemeCodeHexInput');
       const newThemeAccentPicker = wrap.querySelector('#newThemeAccentPicker');
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
+      const newThemeLinkPicker = wrap.querySelector('#newThemeLinkPicker');
+      const newThemeLinkHexInput = wrap.querySelector('#newThemeLinkHexInput');
       const newThemeSurfaceOpacityRange = wrap.querySelector('#newThemeSurfaceOpacityRange');
       const newThemeSurfaceOpacityVal = wrap.querySelector('#newThemeSurfaceOpacityVal');
       const newThemeImageControls = wrap.querySelector('#newThemeImageControls');
@@ -25236,6 +25251,7 @@ if (text) {
       const themePrevBadgeLabel = wrap.querySelector('#themePrevBadgeLabel');
       const themePrevMiniCard = wrap.querySelector('#themePrevMiniCard');
       const themePrevMiniPill = wrap.querySelector('#themePrevMiniPill');
+      const themePrevMiniLink = wrap.querySelector('#themePrevMiniLink');
       const themePrevMiniStar = wrap.querySelector('#themePrevMiniStar');
       const themePrevMiniTag = wrap.querySelector('#themePrevMiniTag');
       const themePrevMiniQuote = wrap.querySelector('#themePrevMiniQuote');
@@ -25246,7 +25262,7 @@ if (text) {
       let editingThemeId = '';
       let isThemePreviewOpen = false;
       let isTempThemeApplied = Boolean(localStorage.getItem('tgtype_temp_preview_theme_v1'));
-      const BUILTIN_PANEL_THEMES = [
+            const BUILTIN_PANEL_THEMES = [
         {
           id: '__builtin_light__',
           name: 'Светлая',
@@ -25257,6 +25273,7 @@ if (text) {
           textColor: '#222222',
           codeColor: '#FFFFFF',
           accentColor: '#7C5DFA',
+          linkColor: '#0066CC',
           isBuiltin: true
         },
         {
@@ -25269,6 +25286,7 @@ if (text) {
           textColor: '#E4E4E4',
           codeColor: '#1B1D21',
           accentColor: '#9E86FF',
+          linkColor: '#6EB5FF',
           isBuiltin: true
         }
       ];
@@ -25286,6 +25304,7 @@ if (text) {
           textColor: readValidHex(newThemeTextHexInput, '#E4E4E4'),
           codeColor: readValidHex(newThemeCodeHexInput, '#0D0F12'),
           accentColor: readValidHex(newThemeAccentHexInput, '#9E86FF'),
+          linkColor: readValidHex(newThemeLinkHexInput, '#6EB5FF'),
           surfaceOpacity: isImg ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75))) : 100,
           ...(isImg && pendingThemeImageUrl ? { imageUrl: pendingThemeImageUrl } : {})
         };
@@ -25312,6 +25331,7 @@ if (text) {
           if (normHex(t.textColor, '#E4E4E4') !== draft.textColor) return false;
           if (normHex(t.codeColor, '#0D0F12') !== draft.codeColor) return false;
           if (normHex(t.accentColor, '#9E86FF') !== draft.accentColor) return false;
+          if (normHex(t.linkColor, '#6EB5FF') !== draft.linkColor) return false;
           return true;
         });
       };
@@ -25330,6 +25350,7 @@ if (text) {
         setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, thm.textColor, '#E4E4E4');
         setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, thm.codeColor, '#0D0F12');
         setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, thm.accentColor, '#9E86FF');
+        setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, thm.linkColor, '#6EB5FF');
         const op = thm.surfaceOpacity !== undefined ? Math.min(100, Math.max(10, Number(thm.surfaceOpacity))) : 75;
         if (newThemeSurfaceOpacityRange) newThemeSurfaceOpacityRange.value = String(op);
         if (newThemeSurfaceOpacityVal) newThemeSurfaceOpacityVal.textContent = `${op}%`;
@@ -25412,6 +25433,7 @@ if (text) {
         const txtHex = readValidHex(newThemeTextHexInput, '#E4E4E4');
         const codeHex = readValidHex(newThemeCodeHexInput, '#0D0F12');
         const accentHex = readValidHex(newThemeAccentHexInput, '#9E86FF');
+        const linkHex = readValidHex(newThemeLinkHexInput, '#6EB5FF');
         const opPct = isImg ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75))) : 100;
         themeLivePreviewStage.style.color = txtHex;
         themeLivePreviewStage.style.borderColor = bordHex;
@@ -25439,8 +25461,11 @@ if (text) {
             themePrevMiniCard.style.webkitBackdropFilter = '';
           }
         }
-               if (themePrevMiniPill) {
+       if (themePrevMiniPill) {
           themePrevMiniPill.style.borderColor = bordHex;
+        }
+        if (themePrevMiniLink) {
+          themePrevMiniLink.style.color = linkHex;
         }
         if (themePrevMiniStar) {
           themePrevMiniStar.style.textShadow = `0 0 0 ${accentHex}`;
@@ -25494,6 +25519,7 @@ if (text) {
       bindColorPair(newThemeTextPicker, newThemeTextHexInput);
       bindColorPair(newThemeCodePicker, newThemeCodeHexInput);
       bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
+      bindColorPair(newThemeLinkPicker, newThemeLinkHexInput);
       newThemeSurfaceOpacityRange?.addEventListener('input', () => {
         if (newThemeSurfaceOpacityVal) {
           newThemeSurfaceOpacityVal.textContent = `${newThemeSurfaceOpacityRange.value}%`;
@@ -25526,6 +25552,7 @@ if (text) {
         setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, '#E4E4E4', '#E4E4E4');
         setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, '#0D0F12', '#0D0F12');
         setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, '#9E86FF', '#9E86FF');
+        setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, '#6EB5FF', '#6EB5FF');
         if (newThemeSurfaceOpacityRange) newThemeSurfaceOpacityRange.value = '75';
         if (newThemeSurfaceOpacityVal) newThemeSurfaceOpacityVal.textContent = '75%';
         pendingThemeImageUrl = '';
@@ -25550,6 +25577,7 @@ if (text) {
             themePrevMiniCard.style.backdropFilter = '';
           }
           if (themePrevMiniPill) themePrevMiniPill.style.borderColor = '#262626';
+          if (themePrevMiniLink) themePrevMiniLink.style.color = '#6EB5FF';
           if (themePrevMiniStar) themePrevMiniStar.style.textShadow = '0 0 0 #9E86FF';
           if (themePrevMiniTag) {
             themePrevMiniTag.style.color = '#9E86FF';
@@ -25823,6 +25851,8 @@ if (text) {
         if (!codeColor) return;
         const accentColor = readHexField(newThemeAccentHexInput, 'Акцентный цвет');
         if (!accentColor) return;
+        const linkColor = readHexField(newThemeLinkHexInput, 'Цвет ссылок');
+        if (!linkColor) return;
         const surfaceOpacity = type === 'image'
           ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75)))
           : 100;
@@ -25843,10 +25873,10 @@ if (text) {
             textColor,
             codeColor,
             accentColor,
+            linkColor,
             surfaceOpacity,
             ...(type === 'image' ? { imageUrl: pendingThemeImageUrl } : { color: colorHex })
           };
-
         if (isEditing) {
         const idx = curList.findIndex(x => x.id === editingThemeId);
         if (idx > -1) curList[idx] = themePayload;
