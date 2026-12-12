@@ -11687,8 +11687,9 @@
         }
       }
     });
-
-        let resetAfterBlockBreak = false;
+      
+    let resetAfterBlockBreak = false;
+    let resetItalicOnNewPara = false;
     // Единый стек истории отмен (Ctrl+Z / Ctrl+Y) для всего контента редактора
     const storyUndoStack = [];
     const storyRedoStack = [];
@@ -12759,9 +12760,14 @@
       }
     });
 
-    storyEl.addEventListener('beforeinput', e => {
+        storyEl.addEventListener('beforeinput', e => {
       if (e.defaultPrevented) return;
       if (e.target.closest('.tg-code-block code')) return;
+      if (e.inputType === 'insertParagraph') {
+        if (document.queryCommandState('italic')) {
+          resetItalicOnNewPara = true;
+        }
+      }
       if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
         const block = getActiveStoryBlock();
         if (block && storyEl.contains(block)) {
@@ -12839,6 +12845,32 @@
       autoLinkifyTrailingWordInEditor();
       wrapStandaloneImagesInEditor();
       ensureLeadingParagraphBeforeMedia();
+      if (resetItalicOnNewPara) {
+        resetItalicOnNewPara = false;
+        if (document.queryCommandState('italic')) {
+          document.execCommand('italic', false, null);
+        }
+        const curNodeIt = window.getSelection()?.anchorNode;
+        const curElIt = curNodeIt?.nodeType === 3 ? curNodeIt.parentElement : curNodeIt;
+        const iTag = curElIt?.closest('i, em');
+        if (iTag && storyEl.contains(iTag) && iTag.textContent.trim() === '') {
+          const p = document.createElement('p');
+          p.innerHTML = '<br>';
+          const hostBlock = iTag.closest('p, div');
+          if (hostBlock && hostBlock !== storyEl && hostBlock.textContent.trim() === '') {
+            hostBlock.replaceWith(p);
+          } else {
+            iTag.replaceWith(p);
+          }
+          const range = document.createRange();
+          range.setStart(p, 0);
+          range.collapse(true);
+          const s = window.getSelection();
+          s.removeAllRanges();
+          s.addRange(range);
+        }
+        updateActiveFormatButtons();
+      }
 
       if (resetAfterBlockBreak) {
 
@@ -12870,6 +12902,7 @@
           s.addRange(range);
         }
       }
+
       updateSlashMenuFromCaret();
       updatePublishState();
       saveDraftToLocal();
@@ -14365,7 +14398,7 @@ if (text) {
       const aW = parseInt(targetImg.getAttribute('width') || '0', 10);
       const aH = parseInt(targetImg.getAttribute('height') || '0', 10);
       if (nw === 180 && nh === 180 && !(aW === 180 && aH === 180)) {
-        return 'Файл удалён с ImgBB (180×180)';
+        return 'Файл временно недоступен (180×180)';
       }
       if (nw > 0 && nh > 0 && nw === nh && !(aW > 0 && aW === aH && aW === nw)) {
         try {
@@ -14539,7 +14572,7 @@ if (text) {
           const aW = parseInt(targetImg.getAttribute('width') || '0', 10);
           const aH = parseInt(targetImg.getAttribute('height') || '0', 10);
           if (nw === 180 && nh === 180 && !(aW === 180 && aH === 180)) {
-            return 'Файл удалён с ImgBB (180×180)';
+            return 'Файл временно недоступен (180×180)';
           }
           if (nw > 0 && nh > 0 && nw === nh && !(aW > 0 && aW === aH && aW === nw)) {
             try {
@@ -15178,7 +15211,7 @@ if (text) {
             const failedMirrorsCount = mirrorSteps.filter(s => !s.ok).length;
             const isHostDown = mediaEl.dataset.tgImgbbHostDown === '1' || allSteps.some(s =>
               String(s.status).includes('service unavailable') ||
-              String(s.status).startsWith('Файл удалён')
+              String(s.status).startsWith('Файл временно недоступен')
             ) || (isImgbbUrl && mirrorSteps.length >= 2 && failedMirrorsCount === mirrorSteps.length);
 
             const failTitle = isHostDown
@@ -15298,7 +15331,7 @@ if (text) {
                   !(parseInt(mediaEl.getAttribute('width') || '0', 10) === 180 && parseInt(mediaEl.getAttribute('height') || '0', 10) === 180);
                 if (probeImg.naturalWidth <= 0 || is180Stub) {
                   stepObj.ok = false;
-                  stepObj.status = is180Stub ? 'Файл удалён (180×180)' : 'Пустое изображение';
+                  stepObj.status = is180Stub ? 'Файл временно недоступен (180×180)' : 'Пустое изображение';
                   stepObj.ms = stepMs;
                   if (activeProbes.length === candidateUrls.length && activeProbes.every(p => p.done)) {
                     finishWithFailure();
