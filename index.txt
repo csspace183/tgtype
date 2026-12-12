@@ -521,7 +521,7 @@
       background: none;
       cursor: pointer;
     }
-        .theme-prem-pill {
+            .theme-prem-pill {
       position: absolute;
       top: -11px;
       left: 50%;
@@ -538,6 +538,44 @@
       pointer-events: none;
       z-index: 2;
     }
+    .theme-card-hover-actions {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      z-index: 5;
+      display: none;
+      align-items: center;
+      gap: 3px;
+    }
+    .theme-choice-card:hover .theme-card-hover-actions {
+      display: inline-flex;
+    }
+    .theme-card-act-btn {
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--popover-bg);
+      color: var(--text);
+      box-shadow: 0 2px 7px var(--shadow);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .theme-card-act-btn.is-edit:hover {
+      border-color: #58a6ff;
+      color: #58a6ff;
+      transform: scale(1.12);
+    }
+    .theme-card-act-btn.is-del:hover {
+      border-color: #d9534f;
+      color: #d9534f;
+      transform: scale(1.12);
+    }
+
     html:not(.dark) .theme-prem-pill {
       background: #eef6ff;
     }
@@ -25614,15 +25652,62 @@ if (text) {
           const swatchStyle = (t.type === 'image' && t.imageUrl)
             ? `background-image:url("${escapeHtml(t.imageUrl)}");`
             : `background:${escapeHtml(t.color || '#000000')};`;
-          const badgeHtml = t.isTempPreview
+                    const badgeHtml = t.isTempPreview
             ? '<span class="theme-prem-pill" style="color:#f5b014; border-color:rgba(245,176,20,0.65); background:rgba(245,176,20,0.14);">Временная</span>'
             : ((!t.isBuiltin && t.premiumOnly) ? '<span class="theme-prem-pill">Премиум</span>' : '');
+          const hoverActionsHtml = !t.isBuiltin
+            ? `<span class="theme-card-hover-actions">
+                <span role="button" tabindex="0" class="theme-card-act-btn is-edit" title="Редактировать тему">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                </span>
+                <span role="button" tabindex="0" class="theme-card-act-btn is-del" title="${t.isTempPreview ? 'Отключить и удалить временную тему' : 'Удалить тему'}">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </span>
+              </span>`
+            : '';
           card.innerHTML = `
             ${badgeHtml}
+            ${hoverActionsHtml}
             <div class="theme-choice-swatch" style="${swatchStyle}"></div>
             <div class="theme-choice-name">${escapeHtml(t.name || 'Тема')}</div>
           `;
+
+          card.querySelector('.theme-card-act-btn.is-edit')?.addEventListener('click', ev => {
+            ev.stopPropagation();
+            if (t.isTempPreview) {
+              loadThemeIntoFormFields(t, '__temp_preview__');
+              addCustomThemeBtn.textContent = 'Добавить тему';
+              if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+              if (deleteEditingThemeBtn) deleteEditingThemeBtn.style.display = 'none';
+              if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
+              const isImg = newThemeTypeSelect.value === 'image';
+              newThemeColorControls.style.display = isImg ? 'none' : 'flex';
+              newThemeImageControls.style.display = isImg ? 'flex' : 'none';
+              renderAdminCustomThemesList();
+              newThemeNameInput.focus();
+            } else {
+              startEditingTheme(t);
+            }
+          });
+
+          card.querySelector('.theme-card-act-btn.is-del')?.addEventListener('click', async ev => {
+            ev.stopPropagation();
+            if (t.isTempPreview) {
+              resetThemeEditorForm();
+              showToast('Временная тема отключена');
+              return;
+            }
+            const nextList = list.filter(x => x.id !== t.id);
+            await db.collection('settings').doc('global').set({ customThemes: nextList }, { merge: true });
+            const adminActor = getLoginName(currentUser);
+            const delName = t.name || t.id;
+            writeSiteLog(adminActor ? `${adminActor}: Удалена тема оформления «${delName}»` : `Удалена тема оформления «${delName}»`);
+            if (editingThemeId === t.id) resetThemeEditorForm();
+            showToast(`Тема «${delName}» удалена`, true);
+          });
+
           card.addEventListener('click', () => {
+
             if (t.isTempPreview) {
               loadThemeIntoFormFields(t, '__temp_preview__');
               addCustomThemeBtn.textContent = 'Добавить тему';
