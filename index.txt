@@ -334,7 +334,7 @@
       gap: 6px;
       flex-shrink: 0;
     }
-    .theme-hex-mini {
+        .theme-hex-mini {
       width: 74px;
       padding: 4px 6px;
       border: 1px solid var(--border);
@@ -346,7 +346,50 @@
       text-align: center;
       outline: none;
     }
-
+    .theme-live-preview-stage {
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      padding: 14px 16px;
+      background-color: #000000;
+      background-size: cover;
+      background-position: center;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .theme-prev-mini-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      opacity: 0.72;
+      margin-bottom: 10px;
+    }
+    .theme-prev-mini-card {
+      border-radius: 10px;
+      border: 1px solid #262626;
+      background: #121212;
+      padding: 11px 13px;
+      margin-bottom: 10px;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .theme-prev-mini-code {
+      border-radius: 9px;
+      border: 1px solid #262626;
+      background: #0d0f12;
+      overflow: hidden;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+    }
+    .theme-prev-mini-code-head {
+      padding: 5px 10px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      border-bottom: 1px solid #262626;
+    }
+    .theme-prev-mini-code-body {
+      padding: 8px 10px;
+      line-height: 1.45;
+    }
     .theme-cards-grid {
       display: flex;
       flex-wrap: wrap;
@@ -22986,11 +23029,34 @@ if (text) {
       wrap.style.display = 'none';
 
       wrap.innerHTML = `
-        <div class="panel-section">
+               <div class="panel-section">
           <div class="panel-section-head">
             <h4 class="panel-section-title" id="customThemesSectionTitle">Темы оформления сайта (0)</h4>
+            <button type="button" id="toggleThemePreviewBtn" class="panel-online-btn" style="padding:4px 11px; font-size:11.5px;">Включить предпросмотр</button>
           </div>
           <div style="display:flex; flex-direction:column; gap:10px; background:var(--bg); border:1px solid var(--border-light); border-radius:10px; padding:12px;">
+            <div id="themeLivePreviewWrap" style="display:none;">
+              <div id="themeLivePreviewStage" class="theme-live-preview-stage">
+                <div class="theme-prev-mini-nav">
+                  <span>+ Новая запись &nbsp;&nbsp; Блог</span>
+                  <span id="themePrevBadgeLabel" style="font-weight:700;">Предпросмотр темы</span>
+                </div>
+                <div id="themePrevMiniCard" class="theme-prev-mini-card">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:5px;">
+                    <span style="font-size:13.5px; font-weight:700;">Пример заголовка окна</span>
+                    <span id="themePrevMiniPill" style="font-size:11px; font-weight:600; padding:2px 9px; border-radius:999px; border:1px solid #262626;">Кнопка</span>
+                  </div>
+                  <div style="font-size:12px; opacity:0.78; line-height:1.4;">
+                    Так будут выглядеть карточки, текст и границы на выбранном фоне в реальном времени.
+                  </div>
+                </div>
+                <div id="themePrevMiniCode" class="theme-prev-mini-code">
+                  <div id="themePrevMiniCodeHead" class="theme-prev-mini-code-head">JavaScript</div>
+                  <div class="theme-prev-mini-code-body"><span style="color:#c792ea;">const</span> theme = <span style="color:#a5d6ff;">"live-preview"</span>;</div>
+                </div>
+              </div>
+            </div>
+
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <input type="text" id="newThemeNameInput" placeholder="Название темы (например: Чёрная)" maxlength="32" style="flex:1; min-width:170px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
               <select id="newThemeTypeSelect" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
@@ -25030,17 +25096,98 @@ if (text) {
       const cancelEditThemeBtn = wrap.querySelector('#cancelEditThemeBtn');
       const deleteEditingThemeBtn = wrap.querySelector('#deleteEditingThemeBtn');
       const addCustomThemeBtn = wrap.querySelector('#addCustomThemeBtn');
-      const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
+            const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
+      const toggleThemePreviewBtn = wrap.querySelector('#toggleThemePreviewBtn');
+      const themeLivePreviewWrap = wrap.querySelector('#themeLivePreviewWrap');
+      const themeLivePreviewStage = wrap.querySelector('#themeLivePreviewStage');
+      const themePrevBadgeLabel = wrap.querySelector('#themePrevBadgeLabel');
+      const themePrevMiniCard = wrap.querySelector('#themePrevMiniCard');
+      const themePrevMiniPill = wrap.querySelector('#themePrevMiniPill');
+      const themePrevMiniCode = wrap.querySelector('#themePrevMiniCode');
+      const themePrevMiniCodeHead = wrap.querySelector('#themePrevMiniCodeHead');
       let pendingThemeImageUrl = '';
       let editingThemeId = '';
+      let isThemePreviewOpen = false;
+
+      const updateLiveThemePreview = () => {
+        if (!isThemePreviewOpen || !themeLivePreviewStage) return;
+        const readValidHex = (inp, fb) => (/^#[0-9a-f]{6}$/i.test(String(inp?.value || '').trim()) ? inp.value.trim().toUpperCase() : fb);
+        const hexRgba = (hex, a) => {
+          const c = hex.replace('#', '');
+          return `rgba(${parseInt(c.slice(0, 2), 16)}, ${parseInt(c.slice(2, 4), 16)}, ${parseInt(c.slice(4, 6), 16)}, ${a})`;
+        };
+        const shiftColor = (hex, d) => {
+          const c = hex.replace('#', '');
+          const cl = v => Math.max(0, Math.min(255, v));
+          return '#' + [0, 2, 4].map(i => cl(parseInt(c.slice(i, i + 2), 16) + d).toString(16).padStart(2, '0')).join('');
+        };
+
+        const isImg = newThemeTypeSelect?.value === 'image';
+        const bgHex = readValidHex(newThemeColorHexInput, '#000000');
+        const surfHex = readValidHex(newThemeSurfaceHexInput, '#121212');
+        const bordHex = readValidHex(newThemeBorderHexInput, '#262626');
+        const txtHex = readValidHex(newThemeTextHexInput, '#E4E4E4');
+        const codeHex = readValidHex(newThemeCodeHexInput, '#0D0F12');
+        const opPct = isImg ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75))) : 100;
+
+        themeLivePreviewStage.style.color = txtHex;
+        themeLivePreviewStage.style.borderColor = bordHex;
+        if (isImg && pendingThemeImageUrl) {
+          themeLivePreviewStage.style.backgroundColor = '#121212';
+          themeLivePreviewStage.style.backgroundImage = `linear-gradient(rgba(10,10,12,0.45), rgba(10,10,12,0.45)), url("${pendingThemeImageUrl.replace(/"/g, '\\"')}")`;
+        } else {
+          themeLivePreviewStage.style.backgroundImage = 'none';
+          themeLivePreviewStage.style.backgroundColor = isImg ? '#181a1f' : bgHex;
+        }
+
+        if (themePrevBadgeLabel) {
+          const titleVal = (newThemeNameInput?.value || '').trim();
+          themePrevBadgeLabel.textContent = titleVal || 'Предпросмотр темы';
+        }
+        if (themePrevMiniCard) {
+          themePrevMiniCard.style.borderColor = bordHex;
+          if (isImg && opPct < 100) {
+            themePrevMiniCard.style.background = hexRgba(surfHex, Number((opPct / 100).toFixed(2)));
+            themePrevMiniCard.style.backdropFilter = 'blur(12px)';
+            themePrevMiniCard.style.webkitBackdropFilter = 'blur(12px)';
+          } else {
+            themePrevMiniCard.style.background = surfHex;
+            themePrevMiniCard.style.backdropFilter = '';
+            themePrevMiniCard.style.webkitBackdropFilter = '';
+          }
+        }
+        if (themePrevMiniPill) {
+          themePrevMiniPill.style.borderColor = bordHex;
+        }
+        if (themePrevMiniCode && themePrevMiniCodeHead) {
+          const headHex = shiftColor(codeHex, 10);
+          themePrevMiniCode.style.background = codeHex;
+          themePrevMiniCode.style.borderColor = bordHex;
+          themePrevMiniCodeHead.style.background = headHex;
+          themePrevMiniCodeHead.style.borderBottomColor = bordHex;
+        }
+      };
+
+      toggleThemePreviewBtn?.addEventListener('click', () => {
+        isThemePreviewOpen = !isThemePreviewOpen;
+        if (themeLivePreviewWrap) themeLivePreviewWrap.style.display = isThemePreviewOpen ? 'block' : 'none';
+        toggleThemePreviewBtn.textContent = isThemePreviewOpen ? 'Выключить предпросмотр' : 'Включить предпросмотр';
+        toggleThemePreviewBtn.style.borderColor = isThemePreviewOpen ? '#58a6ff' : '';
+        toggleThemePreviewBtn.style.color = isThemePreviewOpen ? '#58a6ff' : '';
+        if (isThemePreviewOpen) updateLiveThemePreview();
+      });
+
+      newThemeNameInput?.addEventListener('input', updateLiveThemePreview);
 
       const bindColorPair = (pickerEl, hexEl) => {
         pickerEl?.addEventListener('input', () => {
           hexEl.value = pickerEl.value.toUpperCase();
+          updateLiveThemePreview();
         });
         hexEl?.addEventListener('input', () => {
           const v = hexEl.value.trim();
           if (/^#[0-9a-f]{6}$/i.test(v)) pickerEl.value = v;
+          updateLiveThemePreview();
         });
       };
       bindColorPair(newThemeColorPicker, newThemeColorHexInput);
@@ -25053,6 +25200,7 @@ if (text) {
         if (newThemeSurfaceOpacityVal) {
           newThemeSurfaceOpacityVal.textContent = `${newThemeSurfaceOpacityRange.value}%`;
         }
+        updateLiveThemePreview();
       });
 
       const setPickerHexVal = (pickerEl, hexEl, rawVal, fallbackHex) => {
@@ -25062,13 +25210,12 @@ if (text) {
         if (pickerEl) pickerEl.value = clean;
         if (hexEl) hexEl.value = clean;
       };
-
       const syncThemeTypeUI = () => {
         const isImg = newThemeTypeSelect.value === 'image';
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
+        updateLiveThemePreview();
       };
-
       const resetThemeEditorForm = () => {
         editingThemeId = '';
         newThemeNameInput.value = '';
@@ -25177,6 +25324,7 @@ if (text) {
           pendingThemeImageUrl = finalBgUrl;
           newThemeImageStatus.style.color = '#28a745';
           newThemeImageStatus.textContent = `Готово: ${file.name}`;
+          updateLiveThemePreview();
         } catch (err) {
           pendingThemeImageUrl = '';
           newThemeImageStatus.style.color = '#d9534f';
