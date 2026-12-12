@@ -11446,8 +11446,17 @@
     const customTextColorBtn = document.getElementById('customTextColorBtn');
     const customTextColorInput = document.getElementById('customTextColorInput');
     let savedCustomColorRange = null;
-
     if (customTextColorBtn && customTextColorInput) {
+      const restoreSavedColorSelection = () => {
+        if (savedCustomColorRange) {
+          storyEl.focus({ preventScroll: true });
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(savedCustomColorRange);
+          savedCustomColorRange = null;
+        }
+      };
+
       customTextColorBtn.addEventListener('mousedown', () => {
         const sel = window.getSelection();
         if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
@@ -11456,28 +11465,37 @@
           savedCustomColorRange = null;
         }
       });
-      customTextColorInput.addEventListener('click', e => {
+
+      customTextColorInput.addEventListener('click', async e => {
         e.stopPropagation();
         const canUseCustomColor = Boolean(currentUser && (isAdmin(currentUser) || isLoginPremiumNow(getLoginName(currentUser))));
         if (!canUseCustomColor) {
           e.preventDefault();
           colorPopover.classList.remove('open');
           showToast('Свой цвет текста доступен только с подпиской Премиум', true);
+          return;
+        }
+
+        if ('EyeDropper' in window) {
+          e.preventDefault();
+          colorPopover.classList.remove('open');
+          try {
+            const ed = new window.EyeDropper();
+            const picked = await ed.open();
+            if (picked?.sRGBHex) {
+              restoreSavedColorSelection();
+              applyTextColorValue(picked.sRGBHex);
+            }
+          } catch (err) {}
         }
       });
+
       customTextColorInput.addEventListener('change', e => {
         e.stopPropagation();
-        if (savedCustomColorRange) {
-          storyEl.focus({ preventScroll: true });
-          const sel = window.getSelection();
-          sel.removeAllRanges();
-          sel.addRange(savedCustomColorRange);
-          savedCustomColorRange = null;
-        }
+        restoreSavedColorSelection();
         applyTextColorValue(e.target.value);
       });
     }
-
     document.querySelectorAll('.color-swatch[data-color]').forEach(swatch => {
       swatch.addEventListener('mousedown', e => e.preventDefault());
       swatch.addEventListener('click', e => {
