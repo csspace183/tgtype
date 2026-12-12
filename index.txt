@@ -206,7 +206,7 @@
       if (codeHex) {
         const codeHeadHex = validHex(found.codeHeaderColor, '') || shiftHex(codeHex, isDarkBase ? 10 : -8);
         const codeGutterHex = validHex(found.codeGutterColor, '') || codeHex;
-        const codeBorderHex = borderHex || shiftHex(codeHex, isDarkBase ? 22 : -18);
+        const codeBorderHex = validHex(found.codeBorderColor, '') || borderHex || shiftHex(codeHex, isDarkBase ? 22 : -18);
         root.style.setProperty('--code-bg', codeHeadHex);
         root.style.setProperty('--code-header', codeHeadHex);
         root.style.setProperty('--code-inner-bg', codeHex);
@@ -2350,11 +2350,11 @@
     #story .tg-ymusic-embed.is-edge-caret iframe {
       border-radius: 10px;
     }
-        #story .tg-code-block {
+      #story .tg-code-block {
       position: relative;
       margin: 18px 0;
       border-radius: 12px;
-      border: 1px solid var(--border, var(--code-border));
+      border: 1px solid var(--code-border, var(--border));
       background: var(--code-bg);
       overflow: hidden;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
@@ -23782,7 +23782,7 @@ if (text) {
                     <input type="text" id="newThemeCodeHexInput" class="theme-hex-mini" value="#0D0F12" maxlength="7">
                   </div>
                 </div>
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
+                                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
                   <span style="font-size:12px; color:var(--muted);">Нумерация строк:</span>
                   <div class="theme-palette-item-controls">
                     <button type="button" class="theme-reset-dot-btn" data-reset-for="codegutter" title="Сбросить цвет">↺</button>
@@ -23790,6 +23790,16 @@ if (text) {
                       <input type="color" id="newThemeCodeGutterPicker" value="#0d0f12">
                     </span>
                     <input type="text" id="newThemeCodeGutterHexInput" class="theme-hex-mini" value="#0D0F12" maxlength="7">
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
+                  <span style="font-size:12px; color:var(--muted);">Цвет обводки блока кода:</span>
+                  <div class="theme-palette-item-controls">
+                    <button type="button" class="theme-reset-dot-btn" data-reset-for="codeborder" title="Сбросить цвет">↺</button>
+                    <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Цвет внешней и внутренней обводки блока кода">
+                      <input type="color" id="newThemeCodeBorderPicker" value="#262626">
+                    </span>
+                    <input type="text" id="newThemeCodeBorderHexInput" class="theme-hex-mini" value="#262626" maxlength="7">
                   </div>
                 </div>
               </div>
@@ -25879,6 +25889,8 @@ if (text) {
       const newThemeCodeHexInput = wrap.querySelector('#newThemeCodeHexInput');
       const newThemeCodeGutterPicker = wrap.querySelector('#newThemeCodeGutterPicker');
       const newThemeCodeGutterHexInput = wrap.querySelector('#newThemeCodeGutterHexInput');
+      const newThemeCodeBorderPicker = wrap.querySelector('#newThemeCodeBorderPicker');
+      const newThemeCodeBorderHexInput = wrap.querySelector('#newThemeCodeBorderHexInput');
       const newThemeQuoteBarCheck = wrap.querySelector('#newThemeQuoteBarCheck');
       const newThemeAccentPicker = wrap.querySelector('#newThemeAccentPicker');
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
@@ -26415,6 +26427,7 @@ if (text) {
         codeHeaderColor: String(newThemeCodeHeaderHexInput?.value || '').trim().toUpperCase(),
         codeColor: String(newThemeCodeHexInput?.value || '').trim().toUpperCase(),
         codeGutterColor: String(newThemeCodeGutterHexInput?.value || '').trim().toUpperCase(),
+        codeBorderColor: String(newThemeCodeBorderHexInput?.value || '').trim().toUpperCase(),
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
         quoteAccentBar: newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true,
         quoteBorderEnabled: Boolean(newThemeQuoteBorderCheck?.checked),
@@ -26462,6 +26475,7 @@ if (text) {
           codeHeaderColor: '#EEF1F5',
           codeColor: '#FFFFFF',
           codeGutterColor: '#FFFFFF',
+          codeBorderColor: '#E0E0E0',
           accentColor: '#7C5DFA',
           quoteAccentBar: true,
           quoteBorderEnabled: false,
@@ -26489,6 +26503,7 @@ if (text) {
           codeHeaderColor: '#252629',
           codeColor: '#1B1D21',
           codeGutterColor: '#1B1D21',
+          codeBorderColor: '#363636',
           accentColor: '#9E86FF',
           quoteAccentBar: true,
           quoteBorderEnabled: false,
@@ -26520,18 +26535,20 @@ if (text) {
         const isImg = newThemeTypeSelect?.value === 'image';
         const accVal = readValidHex(newThemeAccentHexInput, '#9E86FF');
         const codeBodyVal = readValidHex(newThemeCodeHexInput, '#0D0F12');
+        const mainBordVal = readValidHex(newThemeBorderHexInput, '#262626');
         return {
           id: '__temp_preview__',
           name: (newThemeNameInput?.value || '').trim() || 'Временная',
           type: isImg ? 'image' : 'color',
           color: readValidHex(newThemeColorHexInput, '#000000'),
           surfaceColor: readValidHex(newThemeSurfaceHexInput, '#121212'),
-          borderColor: readValidHex(newThemeBorderHexInput, '#262626'),
+          borderColor: mainBordVal,
           textColor: readValidHex(newThemeTextHexInput, '#E4E4E4'),
           codeInnerLines: newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true,
           codeHeaderColor: readValidHex(newThemeCodeHeaderHexInput, codeBodyVal),
           codeColor: codeBodyVal,
           codeGutterColor: readValidHex(newThemeCodeGutterHexInput, codeBodyVal),
+          codeBorderColor: readValidHex(newThemeCodeBorderHexInput, mainBordVal),
           accentColor: accVal,
           quoteAccentBar: newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true,
           quoteBorderEnabled: Boolean(newThemeQuoteBorderCheck?.checked),
@@ -26567,13 +26584,15 @@ if (text) {
             if (normHex(t.color, '#000000') !== draft.color) return false;
           }
           if (normHex(t.surfaceColor, '#121212') !== draft.surfaceColor) return false;
-          if (normHex(t.borderColor, '#262626') !== draft.borderColor) return false;
+          const tMainBord = normHex(t.borderColor, '#262626');
+          if (tMainBord !== draft.borderColor) return false;
           if (normHex(t.textColor, '#E4E4E4') !== draft.textColor) return false;
           const tCodeBody = normHex(t.codeColor, '#0D0F12');
           if ((t.codeInnerLines !== false) !== Boolean(draft.codeInnerLines)) return false;
           if (normHex(t.codeHeaderColor, tCodeBody) !== draft.codeHeaderColor) return false;
           if (tCodeBody !== draft.codeColor) return false;
           if (normHex(t.codeGutterColor, tCodeBody) !== draft.codeGutterColor) return false;
+          if (normHex(t.codeBorderColor, tMainBord) !== draft.codeBorderColor) return false;
           const tAcc = normHex(t.accentColor, '#9E86FF');
           if (tAcc !== draft.accentColor) return false;
           if ((t.quoteAccentBar !== false) !== Boolean(draft.quoteAccentBar)) return false;
@@ -26610,6 +26629,7 @@ if (text) {
         codeheader: '#181B20',
         code: '#0D0F12',
         codegutter: '#0D0F12',
+        codeborder: '#262626',
         accent: '#9E86FF',
         quote: '#9E86FF',
         link: '#6EB5FF',
@@ -26624,6 +26644,7 @@ if (text) {
         codeheader: [newThemeCodeHeaderPicker, newThemeCodeHeaderHexInput],
         code: [newThemeCodePicker, newThemeCodeHexInput],
         codegutter: [newThemeCodeGutterPicker, newThemeCodeGutterHexInput],
+        codeborder: [newThemeCodeBorderPicker, newThemeCodeBorderHexInput],
         accent: [newThemeAccentPicker, newThemeAccentHexInput],
         quote: [newThemeQuotePicker, newThemeQuoteHexInput],
         link: [newThemeLinkPicker, newThemeLinkHexInput],
@@ -26696,9 +26717,13 @@ if (text) {
         const resolvedCodeBody = /^#[0-9a-f]{6}$/i.test(String(thm.codeColor || '').trim())
           ? String(thm.codeColor).trim().toUpperCase()
           : '#0D0F12';
+        const resolvedMainBord = /^#[0-9a-f]{6}$/i.test(String(thm.borderColor || '').trim())
+          ? String(thm.borderColor).trim().toUpperCase()
+          : '#262626';
         setPickerHexVal(newThemeCodeHeaderPicker, newThemeCodeHeaderHexInput, thm.codeHeaderColor, resolvedCodeBody);
         setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, resolvedCodeBody, '#0D0F12');
         setPickerHexVal(newThemeCodeGutterPicker, newThemeCodeGutterHexInput, thm.codeGutterColor, resolvedCodeBody);
+        setPickerHexVal(newThemeCodeBorderPicker, newThemeCodeBorderHexInput, thm.codeBorderColor, resolvedMainBord);
         const resolvedAcc = /^#[0-9a-f]{6}$/i.test(String(thm.accentColor || '').trim())
           ? String(thm.accentColor).trim().toUpperCase()
           : '#9E86FF';
@@ -26721,6 +26746,7 @@ if (text) {
             codeheader: newThemeCodeHeaderHexInput.value,
             code: newThemeCodeHexInput.value,
             codegutter: newThemeCodeGutterHexInput.value,
+            codeborder: newThemeCodeBorderHexInput.value,
             accent: newThemeAccentHexInput.value,
             quote: newThemeQuoteHexInput.value,
             link: newThemeLinkHexInput.value,
@@ -27031,12 +27057,13 @@ if (text) {
         if (themePrevMiniScrollThumb) {
           themePrevMiniScrollThumb.style.background = accentHex;
         }
-                        const isCodeLinesOn = newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true;
+                                const isCodeLinesOn = newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true;
         const codeHeadHex = readValidHex(newThemeCodeHeaderHexInput, codeHex);
         const codeGutterHex = readValidHex(newThemeCodeGutterHexInput, codeHex);
+        const codeBordHex = readValidHex(newThemeCodeBorderHexInput, bordHex);
         if (themePrevMiniCode && themePrevMiniCodeHead) {
           themePrevMiniCode.style.background = codeHeadHex;
-          themePrevMiniCode.style.borderColor = bordHex;
+          themePrevMiniCode.style.border = `1px solid ${codeBordHex}`;
           themePrevMiniCodeHead.style.background = codeHeadHex;
           themePrevMiniCodeHead.style.color = txtHex;
           const prevCodeBodyEl = wrap.querySelector('#themePrevMiniCodeBody');
@@ -27044,11 +27071,11 @@ if (text) {
           const prevPreEl = wrap.querySelector('#themePrevMiniCodePre');
           if (prevCodeBodyEl) {
             prevCodeBodyEl.style.background = codeHex;
-            prevCodeBodyEl.style.border = isCodeLinesOn ? `1px solid ${bordHex}` : 'none';
+            prevCodeBodyEl.style.border = isCodeLinesOn ? `1px solid ${codeBordHex}` : 'none';
           }
           if (prevGutterEl) {
             prevGutterEl.style.background = codeGutterHex;
-            prevGutterEl.style.borderRight = isCodeLinesOn ? `1px solid ${bordHex}` : 'none';
+            prevGutterEl.style.borderRight = isCodeLinesOn ? `1px solid ${codeBordHex}` : 'none';
           }
           if (prevPreEl) {
             prevPreEl.style.background = codeHex;
@@ -27384,6 +27411,7 @@ if (text) {
       bindColorPair(newThemeCodeHeaderPicker, newThemeCodeHeaderHexInput);
       bindColorPair(newThemeCodePicker, newThemeCodeHexInput);
       bindColorPair(newThemeCodeGutterPicker, newThemeCodeGutterHexInput);
+      bindColorPair(newThemeCodeBorderPicker, newThemeCodeBorderHexInput);
       newThemeCodeInnerLinesCheck?.addEventListener('change', () => {
         newThemeCodeInnerLinesCheck.blur();
         updateLiveThemePreview();
@@ -27797,6 +27825,8 @@ if (text) {
         if (!codeColor) return;
         const codeGutterColor = readHexField(newThemeCodeGutterHexInput, 'Нумерация строк блока кода');
         if (!codeGutterColor) return;
+        const codeBorderColor = readHexField(newThemeCodeBorderHexInput, 'Цвет обводки блока кода');
+        if (!codeBorderColor) return;
         const accentColor = readHexField(newThemeAccentHexInput, 'Акцентный цвет');
         if (!accentColor) return;
         const quoteAccentBar = newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true;
@@ -27840,6 +27870,7 @@ if (text) {
             codeHeaderColor,
             codeColor,
             codeGutterColor,
+            codeBorderColor,
             accentColor,
             quoteAccentBar,
             quoteBorderEnabled,
