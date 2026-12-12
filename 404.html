@@ -96,13 +96,15 @@
       }
 
       const clearCustomProps = () => {
-        root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent');
+                root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent');
         [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
           '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-border', '--code-text',
           '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border',
+          '--title-font', '--title-size', '--story-font', '--story-size',
           '--custom-bg-image', '--custom-bg-overlay', '--custom-surface-blur'
         ].forEach(p => root.style.removeProperty(p));
+
       };
 
       if (!found) {
@@ -213,7 +215,6 @@
             } else {
         ['--code-bg', '--code-header', '--code-inner-bg', '--code-border', '--code-text'].forEach(p => root.style.removeProperty(p));
       }
-
       const accentHex = validHex(found.accentColor, '');
       if (accentHex) {
         root.classList.add('has-custom-accent');
@@ -225,6 +226,45 @@
         root.classList.remove('has-custom-accent');
         ['--accent', '--accent-soft', '--accent-soft-hover', '--accent-border'].forEach(p => root.style.removeProperty(p));
       }
+
+      const THEME_FONT_STACKS = {
+        system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+        inter: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        manrope: '"Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        serif: '"Lora", Georgia, "Times New Roman", serif',
+        mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+      };
+      const tFontId = THEME_FONT_STACKS[found.titleFont] ? found.titleFont : 'system';
+      const sFontId = THEME_FONT_STACKS[found.storyFont] ? found.storyFont : 'system';
+      if ([tFontId, sFontId].some(id => ['inter', 'manrope', 'serif', 'mono'].includes(id))) {
+        if (!document.getElementById('tgThemeGoogleFonts')) {
+          const gf = document.createElement('link');
+          gf.id = 'tgThemeGoogleFonts';
+          gf.rel = 'stylesheet';
+          gf.href = 'https://googleapis.com';
+          document.head.appendChild(gf);
+        }
+      }
+      if (tFontId !== 'system') root.style.setProperty('--title-font', THEME_FONT_STACKS[tFontId]);
+      else root.style.removeProperty('--title-font');
+
+      if (sFontId !== 'system') root.style.setProperty('--story-font', THEME_FONT_STACKS[sFontId]);
+      else root.style.removeProperty('--story-font');
+
+      const rawTitleSz = Number(found.titleSize);
+      if (!isNaN(rawTitleSz) && rawTitleSz >= 20 && rawTitleSz <= 56 && rawTitleSz !== 32) {
+        root.style.setProperty('--title-size', `${Math.round(rawTitleSz)}px`);
+      } else {
+        root.style.removeProperty('--title-size');
+      }
+
+      const rawStorySz = Number(found.storySize);
+      if (!isNaN(rawStorySz) && rawStorySz >= 13 && rawStorySz <= 26 && rawStorySz !== 17.5) {
+        root.style.setProperty('--story-size', `${rawStorySz}px`);
+      } else {
+        root.style.removeProperty('--story-size');
+      }
+
       return true;
     }
 
@@ -1094,9 +1134,9 @@
       position: relative;
       margin-bottom: 10px;
     }
-    #title {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 32px;
+       #title {
+      font-family: var(--title-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
+      font-size: var(--title-size, 32px);
       font-weight: 700;
       line-height: 1.2;
     }
@@ -1595,18 +1635,18 @@
       transition: transform 0.12s ease;
     }
     .color-swatch:hover { transform: scale(1.18); }
-        #story {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 17.5px;
+           #story {
+      font-family: var(--story-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
+      font-size: var(--story-size, 17.5px);
       line-height: 1.58;
       min-height: 350px;
     }
-        #story p, #story div { margin: 0; line-height: 1.58; }
+    #story p, #story div { margin: 0; line-height: 1.58; }
     #story h3 { margin: 0 !important; }
 
     #story p:last-child, #story div:last-child { margin-bottom: 0; }
     #story h3 {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: var(--title-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
       font-size: 24px;
       font-weight: 700;
       line-height: 1.3;
@@ -23211,16 +23251,16 @@ if (text) {
                   <span id="themePrevBadgeLabel" style="font-weight:700;">Предпросмотр темы</span>
                 </div>
                 <div id="themePrevMiniCard" class="theme-prev-mini-card">
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+                                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
                     <div style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                      <span style="font-size:13.5px; font-weight:700;">Автор</span>
+                      <span id="themePrevMiniTitle" style="font-size:16px; font-weight:700; line-height:1.2;">Заголовок статьи</span>
                       <span id="themePrevMiniStar" style="color:transparent; text-shadow:0 0 0 #9e86ff; font-size:13.5px; line-height:1; user-select:none;">⭐️</span>
                       <span id="themePrevMiniTag" style="display:inline-flex; align-items:center; padding:1px 8px; border-radius:999px; border:1px solid rgba(158,134,255,0.45); background:rgba(158,134,255,0.16); color:#9e86ff; font-size:11px; font-weight:600;">#хештег</span>
                     </div>
                     <span id="themePrevMiniPill" style="font-size:11px; font-weight:600; padding:2px 9px; border-radius:999px; border:1px solid #262626;">Кнопка</span>
                   </div>
-                    <div style="font-size:12px; opacity:0.78; line-height:1.4; margin-bottom:8px;">
-                    Так будут выглядеть карточки, <span id="themePrevMiniLink" style="color:#6eb5ff; text-decoration:underline; font-weight:600;">ссылки</span> и границы на выбранном фоне в реальном времени.
+                  <div id="themePrevMiniStory" style="font-size:12.5px; opacity:0.84; line-height:1.45; margin-bottom:8px;">
+                    Так будут выглядеть карточки, <span id="themePrevMiniLink" style="color:#6eb5ff; text-decoration:underline; font-weight:600;">ссылки</span> и текст на выбранном фоне в реальном времени.
                   </div>
                   <div id="themePrevMiniQuote" style="padding:6px 10px; border-left:3px solid #9e86ff; border-radius:3px 8px 8px 3px; background:rgba(158,134,255,0.14); font-size:11.5px; line-height:1.35;">
                     Пример блока цитаты с акцентной полоской и подложкой
@@ -23318,13 +23358,41 @@ if (text) {
                   <input type="text" id="newThemeAccentHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
                 </div>
               </div>
-              <div class="theme-palette-item" title="Цвет обычных и посещённых ссылок в статьях и интерфейсе">
+                            <div class="theme-palette-item" title="Цвет обычных и посещённых ссылок в статьях и интерфейсе">
                 <span style="font-size:12px; color:var(--muted);">Цвет ссылок:</span>
                 <div class="theme-palette-item-controls">
                   <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет ссылок">
                     <input type="color" id="newThemeLinkPicker" value="#6eb5ff">
                   </span>
                   <input type="text" id="newThemeLinkHexInput" class="theme-hex-mini" value="#6EB5FF" maxlength="7">
+                </div>
+              </div>
+
+              <div class="theme-palette-item" title="Шрифт и размер заголовка статьи (стандарт: 32px)">
+                <span style="font-size:12px; color:var(--muted);">Заголовок:</span>
+                <div class="theme-palette-item-controls">
+                  <select id="newThemeTitleFontSelect" style="padding:4px 6px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
+                    <option value="system">Стандарт</option>
+                    <option value="serif">Lora (Serif)</option>
+                    <option value="manrope">Manrope</option>
+                    <option value="inter">Inter</option>
+                    <option value="mono">Mono</option>
+                  </select>
+                  <input type="number" id="newThemeTitleSizeInput" min="20" max="56" value="32" title="Размер заголовка (px)" style="width:48px; padding:4px 4px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; font-weight:700; text-align:center; outline:none;">
+                </div>
+              </div>
+
+              <div class="theme-palette-item" title="Шрифт и размер основного текста (стандарт: 17.5px)">
+                <span style="font-size:12px; color:var(--muted);">Текст:</span>
+                <div class="theme-palette-item-controls">
+                  <select id="newThemeStoryFontSelect" style="padding:4px 6px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
+                    <option value="system">Стандарт</option>
+                    <option value="inter">Inter</option>
+                    <option value="manrope">Manrope</option>
+                    <option value="serif">Lora (Serif)</option>
+                    <option value="mono">Mono</option>
+                  </select>
+                  <input type="number" id="newThemeStorySizeInput" min="13" max="26" step="0.5" value="17.5" title="Размер текста (px)" style="width:48px; padding:4px 4px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; font-weight:700; text-align:center; outline:none;">
                 </div>
               </div>
             </div>
@@ -25282,6 +25350,10 @@ if (text) {
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
       const newThemeLinkPicker = wrap.querySelector('#newThemeLinkPicker');
       const newThemeLinkHexInput = wrap.querySelector('#newThemeLinkHexInput');
+      const newThemeTitleFontSelect = wrap.querySelector('#newThemeTitleFontSelect');
+      const newThemeTitleSizeInput = wrap.querySelector('#newThemeTitleSizeInput');
+      const newThemeStoryFontSelect = wrap.querySelector('#newThemeStoryFontSelect');
+      const newThemeStorySizeInput = wrap.querySelector('#newThemeStorySizeInput');
       const newThemeSurfaceOpacityRange = wrap.querySelector('#newThemeSurfaceOpacityRange');
       const newThemeSurfaceOpacityVal = wrap.querySelector('#newThemeSurfaceOpacityVal');
       const newThemeImageControls = wrap.querySelector('#newThemeImageControls');
@@ -25297,6 +25369,8 @@ if (text) {
       const themeLivePreviewStage = wrap.querySelector('#themeLivePreviewStage');
       const themePrevBadgeLabel = wrap.querySelector('#themePrevBadgeLabel');
       const themePrevMiniCard = wrap.querySelector('#themePrevMiniCard');
+      const themePrevMiniTitle = wrap.querySelector('#themePrevMiniTitle');
+      const themePrevMiniStory = wrap.querySelector('#themePrevMiniStory');
       const themePrevMiniPill = wrap.querySelector('#themePrevMiniPill');
       const themePrevMiniLink = wrap.querySelector('#themePrevMiniLink');
       const themePrevMiniStar = wrap.querySelector('#themePrevMiniStar');
@@ -25312,8 +25386,24 @@ if (text) {
       let workingCustomThemes = null;
       let hasUnsavedThemeDeletions = false;
       let deletedThemeNames = [];
+      const PANEL_FONT_STACKS = {
+        system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+        inter: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        manrope: '"Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        serif: '"Lora", Georgia, "Times New Roman", serif',
+        mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+      };
+      const ensurePanelFontsLoaded = () => {
+        if (!document.getElementById('tgThemeGoogleFonts')) {
+          const gf = document.createElement('link');
+          gf.id = 'tgThemeGoogleFonts';
+          gf.rel = 'stylesheet';
+          gf.href = 'https://googleapis.com';
+          document.head.appendChild(gf);
+        }
+      };
 
-            const BUILTIN_PANEL_THEMES = [
+      const BUILTIN_PANEL_THEMES = [
         {
           id: '__builtin_light__',
           name: 'Светлая',
@@ -25325,6 +25415,10 @@ if (text) {
           codeColor: '#FFFFFF',
           accentColor: '#7C5DFA',
           linkColor: '#0066CC',
+          titleFont: 'system',
+          titleSize: 32,
+          storyFont: 'system',
+          storySize: 17.5,
           isBuiltin: true
         },
         {
@@ -25338,9 +25432,22 @@ if (text) {
           codeColor: '#1B1D21',
           accentColor: '#9E86FF',
           linkColor: '#6EB5FF',
+          titleFont: 'system',
+          titleSize: 32,
+          storyFont: 'system',
+          storySize: 17.5,
           isBuiltin: true
         }
       ];
+
+      const readValidTitleSize = () => {
+        const v = Number(newThemeTitleSizeInput?.value);
+        return (!isNaN(v) && v >= 20 && v <= 56) ? Math.round(v) : 32;
+      };
+      const readValidStorySize = () => {
+        const v = Number(newThemeStorySizeInput?.value);
+        return (!isNaN(v) && v >= 13 && v <= 26) ? Math.round(v * 2) / 2 : 17.5;
+      };
 
       const buildDraftThemeObject = () => {
         const readValidHex = (inp, fb) => (/^#[0-9a-f]{6}$/i.test(String(inp?.value || '').trim()) ? inp.value.trim().toUpperCase() : fb);
@@ -25356,6 +25463,10 @@ if (text) {
           codeColor: readValidHex(newThemeCodeHexInput, '#0D0F12'),
           accentColor: readValidHex(newThemeAccentHexInput, '#9E86FF'),
           linkColor: readValidHex(newThemeLinkHexInput, '#6EB5FF'),
+          titleFont: newThemeTitleFontSelect?.value || 'system',
+          titleSize: readValidTitleSize(),
+          storyFont: newThemeStoryFontSelect?.value || 'system',
+          storySize: readValidStorySize(),
           surfaceOpacity: isImg ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75))) : 100,
           ...(isImg && pendingThemeImageUrl ? { imageUrl: pendingThemeImageUrl } : {})
         };
@@ -25383,6 +25494,10 @@ if (text) {
           if (normHex(t.codeColor, '#0D0F12') !== draft.codeColor) return false;
           if (normHex(t.accentColor, '#9E86FF') !== draft.accentColor) return false;
           if (normHex(t.linkColor, '#6EB5FF') !== draft.linkColor) return false;
+          if ((t.titleFont || 'system') !== draft.titleFont) return false;
+          if (Number(t.titleSize || 32) !== draft.titleSize) return false;
+          if ((t.storyFont || 'system') !== draft.storyFont) return false;
+          if (Number(t.storySize || 17.5) !== draft.storySize) return false;
           return true;
         });
       };
@@ -25402,6 +25517,10 @@ if (text) {
         setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, thm.codeColor, '#0D0F12');
         setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, thm.accentColor, '#9E86FF');
         setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, thm.linkColor, '#6EB5FF');
+        if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = PANEL_FONT_STACKS[thm.titleFont] ? thm.titleFont : 'system';
+        if (newThemeTitleSizeInput) newThemeTitleSizeInput.value = String(thm.titleSize || 32);
+        if (newThemeStoryFontSelect) newThemeStoryFontSelect.value = PANEL_FONT_STACKS[thm.storyFont] ? thm.storyFont : 'system';
+        if (newThemeStorySizeInput) newThemeStorySizeInput.value = String(thm.storySize || 17.5);
         const op = thm.surfaceOpacity !== undefined ? Math.min(100, Math.max(10, Number(thm.surfaceOpacity))) : 75;
         if (newThemeSurfaceOpacityRange) newThemeSurfaceOpacityRange.value = String(op);
         if (newThemeSurfaceOpacityVal) newThemeSurfaceOpacityVal.textContent = `${op}%`;
@@ -25518,6 +25637,18 @@ if (text) {
         if (themePrevMiniLink) {
           themePrevMiniLink.style.color = linkHex;
         }
+        const tFontKey = newThemeTitleFontSelect?.value || 'system';
+        const sFontKey = newThemeStoryFontSelect?.value || 'system';
+        if (tFontKey !== 'system' || sFontKey !== 'system') ensurePanelFontsLoaded();
+        if (themePrevMiniTitle) {
+          themePrevMiniTitle.style.fontFamily = PANEL_FONT_STACKS[tFontKey] || PANEL_FONT_STACKS.system;
+          themePrevMiniTitle.style.fontSize = `${Math.round(readValidTitleSize() * 0.56)}px`;
+        }
+        if (themePrevMiniStory) {
+          themePrevMiniStory.style.fontFamily = PANEL_FONT_STACKS[sFontKey] || PANEL_FONT_STACKS.system;
+          themePrevMiniStory.style.fontSize = `${Math.round(readValidStorySize() * 0.74 * 10) / 10}px`;
+        }
+
         if (themePrevMiniStar) {
           themePrevMiniStar.style.textShadow = `0 0 0 ${accentHex}`;
         }
@@ -25571,7 +25702,12 @@ if (text) {
       bindColorPair(newThemeCodePicker, newThemeCodeHexInput);
       bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
       bindColorPair(newThemeLinkPicker, newThemeLinkHexInput);
+      [newThemeTitleFontSelect, newThemeTitleSizeInput, newThemeStoryFontSelect, newThemeStorySizeInput].forEach(el => {
+        el?.addEventListener('input', updateLiveThemePreview);
+        el?.addEventListener('change', updateLiveThemePreview);
+      });
       newThemeSurfaceOpacityRange?.addEventListener('input', () => {
+
         if (newThemeSurfaceOpacityVal) {
           newThemeSurfaceOpacityVal.textContent = `${newThemeSurfaceOpacityRange.value}%`;
         }
@@ -25606,6 +25742,11 @@ if (text) {
         setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, '#E4E4E4', '#E4E4E4');
         setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, '#0D0F12', '#0D0F12');
         setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, '#9E86FF', '#9E86FF');
+        setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, '#6EB5FF', '#6EB5FF');
+        if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = 'system';
+        if (newThemeTitleSizeInput) newThemeTitleSizeInput.value = '32';
+        if (newThemeStoryFontSelect) newThemeStoryFontSelect.value = 'system';
+        if (newThemeStorySizeInput) newThemeStorySizeInput.value = '17.5';
         if (newThemeSurfaceOpacityRange) newThemeSurfaceOpacityRange.value = '75';
         if (newThemeSurfaceOpacityVal) newThemeSurfaceOpacityVal.textContent = '75%';
         pendingThemeImageUrl = '';
@@ -25943,8 +26084,12 @@ if (text) {
         if (!codeColor) return;
         const accentColor = readHexField(newThemeAccentHexInput, 'Акцентный цвет');
         if (!accentColor) return;
-        const linkColor = readHexField(newThemeLinkHexInput, 'Цвет ссылок');
+                const linkColor = readHexField(newThemeLinkHexInput, 'Цвет ссылок');
         if (!linkColor) return;
+        const titleFont = PANEL_FONT_STACKS[newThemeTitleFontSelect?.value] ? newThemeTitleFontSelect.value : 'system';
+        const titleSize = readValidTitleSize();
+        const storyFont = PANEL_FONT_STACKS[newThemeStoryFontSelect?.value] ? newThemeStoryFontSelect.value : 'system';
+        const storySize = readValidStorySize();
         const surfaceOpacity = type === 'image'
           ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75)))
           : 100;
@@ -25967,6 +26112,10 @@ if (text) {
             codeColor,
             accentColor,
             linkColor,
+            titleFont,
+            titleSize,
+            storyFont,
+            storySize,
             surfaceOpacity,
             ...(type === 'image' ? { imageUrl: pendingThemeImageUrl } : { color: colorHex })
           };
