@@ -25435,11 +25435,32 @@ if (text) {
       const themePrevMiniCodeHead = wrap.querySelector('#themePrevMiniCodeHead');
       let pendingThemeImageUrl = '';
       let editingThemeId = '';
+      let editingThemeOriginalSnapshot = '';
       let isThemePreviewOpen = false;
       let isTempThemeApplied = Boolean(localStorage.getItem('tgtype_temp_preview_theme_v1'));
       let workingCustomThemes = null;
       let hasUnsavedThemeDeletions = false;
       let deletedThemeNames = [];
+
+      const getEditingThemeFormSnapshot = () => JSON.stringify({
+        name: (newThemeNameInput?.value || '').trim(),
+        type: newThemeTypeSelect?.value || 'color',
+        premiumOnly: Boolean(newThemePremiumOnlyCheck?.checked),
+        color: String(newThemeColorHexInput?.value || '').trim().toUpperCase(),
+        surfaceColor: String(newThemeSurfaceHexInput?.value || '').trim().toUpperCase(),
+        borderColor: String(newThemeBorderHexInput?.value || '').trim().toUpperCase(),
+        textColor: String(newThemeTextHexInput?.value || '').trim().toUpperCase(),
+        codeColor: String(newThemeCodeHexInput?.value || '').trim().toUpperCase(),
+        accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
+        linkColor: String(newThemeLinkHexInput?.value || '').trim().toUpperCase(),
+        titleFont: newThemeTitleFontSelect?.value || 'system',
+        titleSize: readValidTitleSize(),
+        storyFont: newThemeStoryFontSelect?.value || 'system',
+        storySize: readValidStorySize(),
+        surfaceOpacity: Number(newThemeSurfaceOpacityRange?.value || 75),
+        imageUrl: pendingThemeImageUrl || ''
+      });
+
       const PANEL_FONT_STACKS = {
         system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
         inter: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
@@ -25693,8 +25714,13 @@ if (text) {
         } catch (e) {}
         applyCustomThemeById('__temp_preview__', [draftObj]);
       };
-       const updateLiveThemePreview = () => {
+            const updateLiveThemePreview = () => {
         syncColorResetButtons();
+        if (editingThemeId && !editingThemeId.startsWith('__builtin_') && editingThemeId !== '__temp_preview__' && addCustomThemeBtn) {
+          const isModified = hasUnsavedThemeDeletions || (getEditingThemeFormSnapshot() !== editingThemeOriginalSnapshot);
+          addCustomThemeBtn.textContent = 'Сохранить';
+          addCustomThemeBtn.style.display = isModified ? 'inline-flex' : 'none';
+        }
         const curDraft = buildDraftThemeObject();
         const isUniqueSettings = !isDraftMatchingAnyExistingTheme(curDraft);
         if (isUniqueSettings) {
@@ -25824,6 +25850,7 @@ if (text) {
       });
 
       newThemeNameInput?.addEventListener('input', updateLiveThemePreview);
+      newThemePremiumOnlyCheck?.addEventListener('change', updateLiveThemePreview);
 
       const bindColorPair = (pickerEl, hexEl) => {
         pickerEl?.addEventListener('input', () => {
@@ -25859,12 +25886,13 @@ if (text) {
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
         updateLiveThemePreview();
       };
-      const resetThemeEditorForm = () => {
+            const resetThemeEditorForm = () => {
         if (isTempThemeApplied) restoreRealUserTheme();
         workingCustomThemes = null;
         hasUnsavedThemeDeletions = false;
         deletedThemeNames = [];
         editingThemeId = '';
+        editingThemeOriginalSnapshot = '';
         newThemeNameInput.value = '';
         newThemeTypeSelect.value = 'color';
         if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
@@ -25940,13 +25968,13 @@ if (text) {
         loadThemeIntoFormFields(thm, thm.id);
         const premLabelBoxEdit = newThemePremiumOnlyCheck?.closest('label');
         if (premLabelBoxEdit) premLabelBoxEdit.style.display = 'inline-flex';
-        addCustomThemeBtn.textContent = 'Сохранить';
-        addCustomThemeBtn.style.display = 'inline-flex';
-        if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
-        cancelEditThemeBtn.style.display = 'inline-flex';
         const isImg = newThemeTypeSelect.value === 'image';
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
+        editingThemeOriginalSnapshot = getEditingThemeFormSnapshot();
+        addCustomThemeBtn.textContent = 'Сохранить';
+        addCustomThemeBtn.style.display = hasUnsavedThemeDeletions ? 'inline-flex' : 'none';
+        if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
         updateLiveThemePreview();
         newThemeNameInput.focus();
       };
