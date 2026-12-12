@@ -2082,13 +2082,20 @@
       letter-spacing: -.02em;
       margin: 0 0 14px !important;
     }
-    #story h3 {
+       #story h3 {
       font-family: var(--title-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
       font-size: clamp(24px, 4.6vw, 30px);
       font-weight: 700;
       line-height: 1.2;
       letter-spacing: -.01em;
       margin: 0 0 6px !important;
+    }
+    #story h4 {
+      font-family: var(--title-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1.3;
+      margin: 0 0 8px !important;
     }
         #story blockquote {
       margin: 28px 0;
@@ -6943,7 +6950,7 @@
                               <span style="font-size:14px; font-weight:500;">Средний заголовок</span>
                               <span class="heading-check">✓</span>
                             </button>
-                            <button type="button" class="heading-opt" data-heading="BOLD_TEXT">
+                            <button type="button" class="heading-opt" data-heading="H4">
                               <span class="heading-badge">H3</span>
                               <span style="font-size:14px; font-weight:500;">Маленький заголовок</span>
                               <span class="heading-check">✓</span>
@@ -9976,10 +9983,10 @@
         codeBtn?.click();
       } else if (cmdId === 'h2') {
         document.querySelector('.heading-opt[data-heading="H2"]')?.click();
-           } else if (cmdId === 'h3') {
+                } else if (cmdId === 'h3') {
         document.querySelector('.heading-opt[data-heading="H3"]')?.click();
       } else if (cmdId === 'h_bold') {
-        document.querySelector('.heading-opt[data-heading="BOLD_TEXT"]')?.click();
+        document.querySelector('.heading-opt[data-heading="H4"]')?.click();
       } else if (cmdId === 'quote') {
         document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]')?.click();
            } else if (cmdId === 'list') {
@@ -11229,93 +11236,12 @@
       strikePopover.classList.remove('open');
       headingPopover?.classList.toggle('open');
     });
-        document.querySelectorAll('.heading-opt').forEach(opt => {
+    document.querySelectorAll('.heading-opt').forEach(opt => {
       opt.addEventListener('mousedown', e => e.preventDefault());
       opt.addEventListener('click', e => {
         e.stopPropagation();
         headingPopover?.classList.remove('open');
-        const mode = opt.dataset.heading;
-               if (mode === 'BOLD_TEXT') {
-          storyEl.focus({ preventScroll: true });
-          const sel = window.getSelection();
-          if (!sel || !sel.rangeCount) return;
-          const node = sel.anchorNode;
-          if (!node || !storyEl.contains(node)) return;
-          const el = node.nodeType === 3 ? node.parentElement : node;
-
-          const existingH = el?.closest('h2, h3');
-          if (existingH && storyEl.contains(existingH)) {
-            applyHeadingOrQuoteBlock(existingH.tagName);
-          }
-
-          pushStoryUndoState();
-          const curSel = window.getSelection();
-          if (curSel && curSel.rangeCount && curSel.isCollapsed) {
-            const origRange = curSel.getRangeAt(0).cloneRange();
-            const lineBlock = (origRange.startContainer.nodeType === 3
-              ? origRange.startContainer.parentElement
-              : origRange.startContainer)?.closest('p, div, li, blockquote');
-
-            if (lineBlock && lineBlock !== storyEl && storyEl.contains(lineBlock) && lineBlock.innerText.trim()) {
-              const pre = document.createRange();
-              pre.selectNodeContents(lineBlock);
-              pre.setEnd(origRange.startContainer, origRange.startOffset);
-              const offset = pre.toString().length;
-
-              const fullRange = document.createRange();
-              fullRange.selectNodeContents(lineBlock);
-              curSel.removeAllRanges();
-              curSel.addRange(fullRange);
-              document.execCommand('bold', false, null);
-
-              let passed = 0;
-              const walker = document.createTreeWalker(lineBlock, NodeFilter.SHOW_TEXT, null);
-              let txtNode;
-              while ((txtNode = walker.nextNode())) {
-                const len = txtNode.nodeValue.length;
-                if (passed + len >= offset) {
-                  const r = document.createRange();
-                  r.setStart(txtNode, Math.max(0, offset - passed));
-                  r.collapse(true);
-                  curSel.removeAllRanges();
-                  curSel.addRange(r);
-                  break;
-                }
-                passed += len;
-              }
-            } else if (typeof curSel.modify === 'function') {
-              curSel.modify('move', 'backward', 'lineboundary');
-              const startR = curSel.getRangeAt(0).cloneRange();
-              const pre = document.createRange();
-              pre.setStart(startR.startContainer, startR.startOffset);
-              pre.setEnd(origRange.startContainer, origRange.startOffset);
-              const offset = pre.toString().length;
-
-              curSel.modify('extend', 'forward', 'lineboundary');
-              if (curSel.toString().trim()) {
-                document.execCommand('bold', false, null);
-                curSel.collapseToStart();
-                for (let i = 0; i < offset; i++) {
-                  curSel.modify('move', 'forward', 'character');
-                }
-              } else {
-                curSel.removeAllRanges();
-                curSel.addRange(origRange);
-                document.execCommand('bold', false, null);
-              }
-            } else {
-              document.execCommand('bold', false, null);
-            }
-          } else {
-            document.execCommand('bold', false, null);
-          }
-
-          updateActiveFormatButtons();
-          updatePublishState();
-          saveDraftToLocal();
-          return;
-        }
-        applyHeadingOrQuoteBlock(mode);
+        applyHeadingOrQuoteBlock(opt.dataset.heading);
       });
     });
     // Выпадающее меню выравнивания
@@ -11514,19 +11440,17 @@
       const headingBtnLabel = document.getElementById('headingBtnLabel');
       const h2Opt = document.querySelector('.heading-opt[data-heading="H2"]');
       const h3Opt = document.querySelector('.heading-opt[data-heading="H3"]');
-      const hBoldOpt = document.querySelector('.heading-opt[data-heading="BOLD_TEXT"]');
+      const h4Opt = document.querySelector('.heading-opt[data-heading="H4"]');
       const quoteBtn = document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]');
 
       if (!insideStory) {
-        [boldBtn, italicBtn, underlineBtn, listBtn, headingBtn, h2Opt, h3Opt, hBoldOpt, quoteBtn, linkBtn].forEach(b => b?.classList.remove('active'));
+        [boldBtn, italicBtn, underlineBtn, listBtn, headingBtn, h2Opt, h3Opt, h4Opt, quoteBtn, linkBtn].forEach(b => b?.classList.remove('active'));
         if (headingBtnLabel) headingBtnLabel.textContent = 'H';
         return;
       }
 
-      let isBold = false;
       try {
-        isBold = document.queryCommandState('bold');
-        boldBtn?.classList.toggle('active', isBold);
+        boldBtn?.classList.toggle('active', document.queryCommandState('bold'));
         italicBtn?.classList.toggle('active', document.queryCommandState('italic'));
         underlineBtn?.classList.toggle('active', document.queryCommandState('underline'));
         listBtn?.classList.toggle('active', document.queryCommandState('insertUnorderedList'));
@@ -11534,14 +11458,14 @@
 
       const activeH2 = Boolean(el?.closest('h2'));
       const activeH3 = Boolean(el?.closest('h3'));
-      const activeHBold = !activeH2 && !activeH3 && isBold;
-      headingBtn?.classList.toggle('active', activeH2 || activeH3 || activeHBold);
+      const activeH4 = Boolean(el?.closest('h4'));
+      headingBtn?.classList.toggle('active', activeH2 || activeH3 || activeH4);
       if (headingBtnLabel) {
-        headingBtnLabel.textContent = activeH2 ? 'H1' : (activeH3 ? 'H2' : (activeHBold ? 'H3' : 'H'));
+        headingBtnLabel.textContent = activeH2 ? 'H1' : (activeH3 ? 'H2' : (activeH4 ? 'H3' : 'H'));
       }
       h2Opt?.classList.toggle('active', activeH2);
       h3Opt?.classList.toggle('active', activeH3);
-      hBoldOpt?.classList.toggle('active', activeHBold);
+      h4Opt?.classList.toggle('active', activeH4);
       quoteBtn?.classList.toggle('active', Boolean(el?.closest('blockquote')));
       linkBtn?.classList.toggle('active', Boolean(el?.closest('a')));
     }
@@ -12455,11 +12379,9 @@ document.addEventListener('click', e => {
       const el = node.nodeType === 3 ? node.parentElement : node;
       if (el?.closest('.tg-code-block')) return;
       pushStoryUndoState();
-
       const targetTag = arg.toLowerCase();
       const existingSameBlock = el?.closest(targetTag);
-      const existingAnyHeading = targetTag !== 'blockquote' ? el?.closest('h2, h3') : null;
-
+      const existingAnyHeading = targetTag !== 'blockquote' ? el?.closest('h2, h3, h4') : null;
       if (!sel.isCollapsed) {
         const range = sel.getRangeAt(0);
         const selectedText = range.toString().trim();
@@ -12482,8 +12404,7 @@ document.addEventListener('click', e => {
 
           while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
           while (newEl.lastChild && newEl.lastChild.tagName === 'BR') newEl.lastChild.remove();
-
-          const parentBlock = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('p, div, h2, h3, blockquote');
+          const parentBlock = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('p, div, h2, h3, h4, blockquote');
           if (parentBlock && parentBlock !== storyEl && storyEl.contains(parentBlock)) {
             const afterRange = document.createRange();
             afterRange.setStart(range.startContainer, range.startOffset);
@@ -12578,8 +12499,8 @@ document.addEventListener('click', e => {
         existingAnyHeading.replaceWith(switchedEl);
         restoreCaretCharOffset(switchedEl, caretInBlock);
       } else {
-        const curRange = sel.getRangeAt(0);
-        let lineBlock = el?.closest('p, div, h2, h3, blockquote, li');
+                const curRange = sel.getRangeAt(0);
+        let lineBlock = el?.closest('p, div, h2, h3, h4, blockquote, li');
         if (lineBlock === storyEl) lineBlock = null;
         const targetContainer = (lineBlock && lineBlock.tagName !== 'LI' && storyEl.contains(lineBlock)) ? lineBlock : storyEl;
 
@@ -12666,7 +12587,7 @@ document.addEventListener('click', e => {
                 } else {
                 const isLineBreaker = n => n && n.nodeType === 1 && (
                 n.tagName === 'BR' ||
-                ['P', 'DIV', 'H2', 'H3', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'HR', 'IMG', 'FIGURE'].includes(n.tagName) ||
+                ['P', 'DIV', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'HR', 'IMG', 'FIGURE'].includes(n.tagName) ||
                 n.classList.contains('tg-code-block') ||
                 n.classList.contains('tg-ymusic-embed')
                 );
@@ -13118,12 +13039,11 @@ document.addEventListener('click', e => {
       isApplyingUndoRedo = false;
       return true;
     }
-
         function getActiveStoryBlock() {
       const sel = window.getSelection();
       const node = sel?.anchorNode;
       const el = node?.nodeType === 3 ? node.parentElement : node;
-      return el?.closest('blockquote, h2, h3');
+      return el?.closest('blockquote, h2, h3, h4');
     }
       function ensureLeadingParagraphBeforeMedia() {
       // Не создаём пустой отступ автоматически — строка появится только при клике выше первой картинки
@@ -14065,16 +13985,11 @@ document.addEventListener('click', e => {
             const sel = window.getSelection();
             const node = sel?.anchorNode;
             const el = node?.nodeType === 3 ? node.parentElement : node;
-            const activeHeading = el?.closest('h2, h3');
-            let isBoldActive = false;
-            try { isBoldActive = document.queryCommandState('bold'); } catch (err) {}
+            const activeHeading = el?.closest('h2, h3, h4');
 
             if (activeHeading && storyEl.contains(activeHeading)) {
               headingPopover?.classList.remove('open');
               applyHeadingOrQuoteBlock(activeHeading.tagName);
-            } else if (isBoldActive) {
-              headingPopover?.classList.remove('open');
-              document.querySelector('.heading-opt[data-heading="BOLD_TEXT"]')?.click();
             } else {
               headingBtn?.click();
             }
@@ -14092,7 +14007,7 @@ document.addEventListener('click', e => {
           } else if (e.code === 'Digit3') {
             e.preventDefault();
             e.stopPropagation();
-            document.querySelector('.heading-opt[data-heading="BOLD_TEXT"]')?.click();
+            document.querySelector('.heading-opt[data-heading="H4"]')?.click();
             return;
           } else if (e.code === 'KeyC') {
 
@@ -14346,71 +14261,6 @@ document.addEventListener('click', e => {
         if (block && storyEl.contains(block)) {
           e.preventDefault();
           exitHeadingOrQuote();
-          return;
-        }
-
-        const anchorEl = node?.nodeType === 3 ? node.parentElement : node;
-        const boldEl = anchorEl?.closest('b, strong');
-        let isBoldCmd = false;
-        try { isBoldCmd = document.queryCommandState('bold'); } catch (err) {}
-
-        if ((boldEl && storyEl.contains(boldEl)) || isBoldCmd) {
-          const lineWrap = (boldEl || anchorEl)?.closest('p, div, li') || storyEl;
-          const fullLineText = (lineWrap.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
-          const boldText = boldEl ? (boldEl.textContent || '').replace(/[\u200B\u00A0\s]/g, '') : fullLineText;
-          const isWholeLineH3 = fullLineText.length > 0 && boldText.length >= fullLineText.length;
-
-          if (isWholeLineH3 && sel && sel.rangeCount) {
-            e.preventDefault();
-            e.stopPropagation();
-            pushStoryUndoState();
-
-            const curRange = sel.getRangeAt(0);
-            const scopeNode = (lineWrap !== storyEl && storyEl.contains(lineWrap)) ? lineWrap : (boldEl || anchorEl);
-            const afterRange = document.createRange();
-            afterRange.setStart(curRange.endContainer, curRange.endOffset);
-            afterRange.setEndAfter(scopeNode.lastChild || scopeNode);
-            const tailFrag = afterRange.extractContents();
-
-            const p = document.createElement('p');
-            const tmpDiv = document.createElement('div');
-            tmpDiv.appendChild(tailFrag);
-            tmpDiv.querySelectorAll('b, strong').forEach(b => b.replaceWith(...b.childNodes));
-            p.innerHTML = tmpDiv.innerHTML
-              .replace(/^(?:\s|&nbsp;|<br\s*\/?>)+/gi, '')
-              .replace(/(?:\s|&nbsp;|<br\s*\/?>)+$/gi, '');
-            if (!p.textContent.trim() && !p.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-              p.innerHTML = '<br>';
-            }
-
-            if (scopeNode.tagName === 'LI') {
-              const newLi = document.createElement('li');
-              newLi.innerHTML = p.innerHTML;
-              scopeNode.after(newLi);
-              const nextR = document.createRange();
-              nextR.setStart(newLi, 0);
-              nextR.collapse(true);
-              sel.removeAllRanges();
-              sel.addRange(nextR);
-            } else {
-              scopeNode.after(p);
-              const nextR = document.createRange();
-              nextR.setStart(p, 0);
-              nextR.collapse(true);
-              sel.removeAllRanges();
-              sel.addRange(nextR);
-            }
-
-            try {
-              if (document.queryCommandState('bold')) {
-                document.execCommand('bold', false, null);
-              }
-            } catch (err) {}
-            updateActiveFormatButtons();
-            updatePublishState();
-            saveDraftToLocal();
-            return;
-          }
         }
       }
     });
@@ -14888,7 +14738,7 @@ document.addEventListener('click', e => {
         }
         let targetTag = tag.toLowerCase();
         if (tag === 'H1' || tag === 'H2') targetTag = 'h2';
-        else if (['H4', 'H5', 'H6'].includes(tag)) targetTag = 'h3';
+        else if (['H5', 'H6'].includes(tag)) targetTag = 'h4';
         if (tag === 'FONT') targetTag = 'span';
         const rawFw = (node.style && node.style.fontWeight ? String(node.style.fontWeight).trim().toLowerCase() : '');
         if ((tag === 'B' || tag === 'STRONG') && (rawFw === 'normal' || rawFw === '400' || rawFw === '300')) {
