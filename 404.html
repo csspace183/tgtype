@@ -6955,10 +6955,9 @@
                 <button type="button" class="color-swatch" data-color="#58a6ff" style="background:#58a6ff;" title="Синий"></button>
                 <button type="button" class="color-swatch" data-color="#e8a8d0" style="background:#e8a8d0;" title="Розовый"></button>
                 <button type="button" class="color-swatch" data-color="#bc8cff" style="background:#bc8cff;" title="Пурпурный"></button>
-                <span class="color-swatch color-swatch-custom" id="customTextColorBtn" title="Свой цвет (Премиум)">
+                <button type="button" class="color-swatch color-swatch-custom" id="customTextColorBtn" title="Свой цвет (Премиум)">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>
-                  <input type="color" id="customTextColorInput" value="#58a6ff">
-                </span>
+                </button>
               </div>
             </div>
                                                 <div class="heading-wrap" id="headingWrap">
@@ -11442,60 +11441,296 @@
       updatePublishState();
       saveDraftToLocal();
     }
+    window.__tgHexToHsv = (hexStr) => {
+      const clean = /^#[0-9a-f]{6}$/i.test(String(hexStr || '').trim()) ? String(hexStr).trim().replace('#', '') : '000000';
+      const r = parseInt(clean.slice(0, 2), 16) / 255;
+      const g = parseInt(clean.slice(2, 4), 16) / 255;
+      const b = parseInt(clean.slice(4, 6), 16) / 255;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const d = max - min;
+      let h = 0;
+      if (d !== 0) {
+        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+        else if (max === g) h = ((b - r) / d + 2) / 6;
+        else h = ((r - g) / d + 4) / 6;
+      }
+      const s = max === 0 ? 0 : d / max;
+      return { h: h * 360, s: s * 100, v: max * 100 };
+    };
 
-    const customTextColorBtn = document.getElementById('customTextColorBtn');
-    const customTextColorInput = document.getElementById('customTextColorInput');
-    let savedCustomColorRange = null;
-    if (customTextColorBtn && customTextColorInput) {
-      const restoreSavedColorSelection = () => {
-        if (savedCustomColorRange) {
-          storyEl.focus({ preventScroll: true });
-          const sel = window.getSelection();
-          sel.removeAllRanges();
-          sel.addRange(savedCustomColorRange);
-          savedCustomColorRange = null;
+    window.openDarkColorPickerPopover = function ({ anchorEl, title = 'Цвет текста', initialHex = '#58A6FF', onChange = null, onDone = null }) {
+      if (window.__tgActiveDarkColorPop && window.__tgActiveDarkColorAnchor === anchorEl) {
+        window.__tgActiveDarkColorPop.remove();
+        window.__tgActiveDarkColorPop = null;
+        window.__tgActiveDarkColorAnchor = null;
+        return;
+      }
+      if (window.__tgActiveDarkColorPop) {
+        window.__tgActiveDarkColorPop.remove();
+        window.__tgActiveDarkColorPop = null;
+        window.__tgActiveDarkColorAnchor = null;
+      }
+      window.__tgActiveDarkColorAnchor = anchorEl;
+
+      const hsvToHexLocal = (h, s, v) => {
+        const hh = ((Number(h) % 360) + 360) % 360;
+        const ss = Math.max(0, Math.min(100, Number(s))) / 100;
+        const vv = Math.max(0, Math.min(100, Number(v))) / 100;
+        const c = vv * ss;
+        const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+        const m = vv - c;
+        let r1 = 0, g1 = 0, b1 = 0;
+        if (hh < 60) { r1 = c; g1 = x; }
+        else if (hh < 120) { r1 = x; g1 = c; }
+        else if (hh < 180) { g1 = c; b1 = x; }
+        else if (hh < 240) { g1 = x; b1 = c; }
+        else if (hh < 300) { r1 = x; b1 = c; }
+        else { r1 = c; b1 = x; }
+        const toHex = n => Math.round((n + m) * 255).toString(16).padStart(2, '0').toUpperCase();
+        return `#${toHex(r1)}${toHex(g1)}${toHex(b1)}`;
+      };
+      const hexToRgbLocal = (hexStr) => {
+        const clean = /^#[0-9a-f]{6}$/i.test(String(hexStr || '').trim()) ? String(hexStr).trim().replace('#', '') : '000000';
+        return [parseInt(clean.slice(0, 2), 16), parseInt(clean.slice(2, 4), 16), parseInt(clean.slice(4, 6), 16)];
+      };
+      const rgbToHexLocal = (r, g, b) => {
+        const cl = n => Math.max(0, Math.min(255, Math.round(Number(n) || 0))).toString(16).padStart(2, '0').toUpperCase();
+        return `#${cl(r)}${cl(g)}${cl(b)}`;
+      };
+
+      const startHex = /^#[0-9a-f]{6}$/i.test(String(initialHex || '').trim()) ? String(initialHex).trim().toUpperCase() : '#58A6FF';
+      let hsv = window.__tgHexToHsv(startHex);
+
+      const pop = document.createElement('div');
+      pop.className = 'tg-dark-color-popover';
+      const hasEyeDropper = 'EyeDropper' in window;
+      pop.innerHTML = `
+        <div class="tg-dcp-head">
+          <span class="tg-dcp-title">${escapeHtml(title)}</span>
+          <button type="button" class="tg-dcp-close" title="Закрыть">✕</button>
+        </div>
+        <div class="tg-dcp-sv-box">
+          <div class="tg-dcp-sv-white"></div>
+          <div class="tg-dcp-sv-black"></div>
+          <div class="tg-dcp-sv-cursor"></div>
+        </div>
+        <div class="tg-dcp-hue-row">
+          <div class="tg-dcp-preview-dot"></div>
+          <div class="tg-dcp-hue-track">
+            <div class="tg-dcp-hue-thumb"></div>
+          </div>
+        </div>
+        <div class="tg-dcp-foot">
+          ${hasEyeDropper ? '<button type="button" class="tg-dcp-btn tg-dcp-eyedrop" title="Пипетка" style="display:inline-flex; align-items:center; justify-content:center; padding:5px 7px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg></button>' : ''}
+          <button type="button" class="tg-dcp-btn tg-dcp-fmt" title="Переключить формат цвета (HEX / RGB)" style="padding:5px 6px; font-size:10.5px; color:#9ca3af;">HEX</button>
+          <input type="text" class="tg-dcp-hex-inp" maxlength="22" value="${startHex}" style="font-size:11.5px; padding:5px 5px;">
+          <button type="button" class="tg-dcp-btn tg-dcp-done">Готово</button>
+        </div>
+      `;
+      document.body.appendChild(pop);
+      window.__tgActiveDarkColorPop = pop;
+
+      const closePop = () => {
+        if (window.__tgActiveDarkColorPop === pop) {
+          pop.remove();
+          window.__tgActiveDarkColorPop = null;
+          window.__tgActiveDarkColorAnchor = null;
         }
       };
 
-      customTextColorBtn.addEventListener('mousedown', () => {
-        const sel = window.getSelection();
-        if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-          savedCustomColorRange = sel.getRangeAt(0).cloneRange();
-        } else {
-          savedCustomColorRange = null;
+      const svBox = pop.querySelector('.tg-dcp-sv-box');
+      const svCursor = pop.querySelector('.tg-dcp-sv-cursor');
+      const hueTrack = pop.querySelector('.tg-dcp-hue-track');
+      const hueThumb = pop.querySelector('.tg-dcp-hue-thumb');
+      const previewDot = pop.querySelector('.tg-dcp-preview-dot');
+      const popFmtBtn = pop.querySelector('.tg-dcp-fmt');
+      const popHexInp = pop.querySelector('.tg-dcp-hex-inp');
+
+      const COLOR_MODES = ['HEX', 'RGB'];
+      let curColorMode = localStorage.getItem('tgtype_dcp_fmt') || 'HEX';
+      if (!COLOR_MODES.includes(curColorMode)) curColorMode = 'HEX';
+      if (popFmtBtn) popFmtBtn.textContent = curColorMode;
+
+      const formatHexForMode = (hexVal, mode) => {
+        if (mode === 'RGB') {
+          const [r, g, b] = hexToRgbLocal(hexVal);
+          return `${r}, ${g}, ${b}`;
+        }
+        return hexVal;
+      };
+
+      const syncAllColorDisplays = (emitLive = true, forceUpdateInput = false) => {
+        const curHex = hsvToHexLocal(hsv.h, hsv.s, hsv.v);
+        svBox.style.backgroundColor = hsvToHexLocal(hsv.h, 100, 100);
+        svCursor.style.left = `${hsv.s}%`;
+        svCursor.style.top = `${100 - hsv.v}%`;
+        hueThumb.style.left = `${(hsv.h / 360) * 100}%`;
+        previewDot.style.backgroundColor = curHex;
+        if (forceUpdateInput || document.activeElement !== popHexInp) {
+          popHexInp.value = formatHexForMode(curHex, curColorMode);
+        }
+        if (emitLive && typeof onChange === 'function') onChange(curHex);
+      };
+
+      popFmtBtn?.addEventListener('click', () => {
+        const nextIdx = (COLOR_MODES.indexOf(curColorMode) + 1) % COLOR_MODES.length;
+        curColorMode = COLOR_MODES[nextIdx];
+        localStorage.setItem('tgtype_dcp_fmt', curColorMode);
+        popFmtBtn.textContent = curColorMode;
+        syncAllColorDisplays(false, true);
+      });
+
+      const rect = anchorEl.getBoundingClientRect();
+      const pw = pop.offsetWidth || 246;
+      const ph = pop.offsetHeight || 245;
+      const leftPos = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.left));
+      const topPos = (rect.bottom + 8 + ph > window.innerHeight - 12)
+        ? Math.max(12, rect.top - ph - 8)
+        : (rect.bottom + 8);
+      pop.style.left = `${Math.round(leftPos)}px`;
+      pop.style.top = `${Math.round(topPos)}px`;
+
+      syncAllColorDisplays(false);
+
+      const handleSvPointer = (clientX, clientY) => {
+        const r = svBox.getBoundingClientRect();
+        const nx = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+        const ny = Math.max(0, Math.min(1, (clientY - r.top) / Math.max(1, r.height)));
+        hsv.s = nx * 100;
+        hsv.v = (1 - ny) * 100;
+        syncAllColorDisplays(true);
+      };
+      svBox.addEventListener('pointerdown', ev => {
+        ev.preventDefault();
+        handleSvPointer(ev.clientX, ev.clientY);
+        const onMove = mv => handleSvPointer(mv.clientX, mv.clientY);
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+
+      const handleHuePointer = (clientX) => {
+        const r = hueTrack.getBoundingClientRect();
+        const nx = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+        hsv.h = nx * 360;
+        syncAllColorDisplays(true);
+      };
+      hueTrack.addEventListener('pointerdown', ev => {
+        ev.preventDefault();
+        handleHuePointer(ev.clientX);
+        const onMove = mv => handleHuePointer(mv.clientX);
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+
+      popHexInp.addEventListener('input', () => {
+        const val = popHexInp.value.trim();
+        let parsedHex = '';
+        if (curColorMode === 'HEX') {
+          const withHash = val.startsWith('#') ? val : `#${val}`;
+          if (/^#[0-9a-f]{6}$/i.test(withHash)) parsedHex = withHash.toUpperCase();
+        } else if (curColorMode === 'RGB') {
+          const nums = val.match(/\d+/g);
+          if (nums && nums.length === 3) parsedHex = rgbToHexLocal(nums[0], nums[1], nums[2]);
+        }
+        if (parsedHex) {
+          hsv = window.__tgHexToHsv(parsedHex);
+          syncAllColorDisplays(true, false);
         }
       });
 
-      customTextColorInput.addEventListener('click', async e => {
+      const confirmAndClose = () => {
+        const finalHex = hsvToHexLocal(hsv.h, hsv.s, hsv.v);
+        closePop();
+        if (typeof onDone === 'function') onDone(finalHex);
+      };
+
+      popHexInp.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          confirmAndClose();
+        }
+      });
+
+      pop.querySelector('.tg-dcp-eyedrop')?.addEventListener('click', async () => {
+        try {
+        const ed = new window.EyeDropper();
+        const picked = await ed.open();
+        if (picked?.sRGBHex) {
+        hsv = window.__tgHexToHsv(picked.sRGBHex);
+        syncAllColorDisplays(true);
+        }
+        } catch (e) {}
+        });
+        pop.querySelector('.tg-dcp-close')?.addEventListener('click', closePop);
+        pop.querySelector('.tg-dcp-done')?.addEventListener('click', confirmAndClose);
+        pop.addEventListener('click', ev => ev.stopPropagation());
+        };
+        if (!window.__tgDarkColorPopCloseBound) {
+        window.__tgDarkColorPopCloseBound = true;
+        document.addEventListener('click', ev => {
+        if (window.__tgActiveDarkColorPop && !window.__tgActiveDarkColorPop.contains(ev.target) && (!window.__tgActiveDarkColorAnchor || !window.__tgActiveDarkColorAnchor.contains(ev.target))) {
+        window.__tgActiveDarkColorPop.remove();
+        window.__tgActiveDarkColorPop = null;
+        window.__tgActiveDarkColorAnchor = null;
+        }
+        });
+        document.addEventListener('keydown', ev => {
+        if (ev.key === 'Escape' && window.__tgActiveDarkColorPop) {
+        window.__tgActiveDarkColorPop.remove();
+        window.__tgActiveDarkColorPop = null;
+        window.__tgActiveDarkColorAnchor = null;
+        }
+        });
+        }
+        const customTextColorBtn = document.getElementById('customTextColorBtn');
+        if (customTextColorBtn) {
+        customTextColorBtn.addEventListener('mousedown', e => e.preventDefault());
+        customTextColorBtn.addEventListener('click', e => {
         e.stopPropagation();
         const canUseCustomColor = Boolean(currentUser && (isAdmin(currentUser) || isLoginPremiumNow(getLoginName(currentUser))));
         if (!canUseCustomColor) {
-          e.preventDefault();
-          colorPopover.classList.remove('open');
-          showToast('Свой цвет текста доступен только с подпиской Премиум', true);
-          return;
+        colorPopover.classList.remove('open');
+        showToast('Свой цвет текста доступен только с подпиской Премиум', true);
+        return;
         }
-
-        if ('EyeDropper' in window) {
-          e.preventDefault();
-          colorPopover.classList.remove('open');
-          try {
-            const ed = new window.EyeDropper();
-            const picked = await ed.open();
-            if (picked?.sRGBHex) {
-              restoreSavedColorSelection();
-              applyTextColorValue(picked.sRGBHex);
-            }
-          } catch (err) {}
+        const sel = window.getSelection();
+        const savedRange = (sel && sel.rangeCount && storyEl.contains(sel.anchorNode))
+        ? sel.getRangeAt(0).cloneRange()
+        : null;
+        const applyPickedToSelection = (pickedHex) => {
+        if (savedRange) {
+        storyEl.focus({ preventScroll: true });
+        const s = window.getSelection();
+        s.removeAllRanges();
+        s.addRange(savedRange);
         }
-      });
-
-      customTextColorInput.addEventListener('change', e => {
-        e.stopPropagation();
-        restoreSavedColorSelection();
-        applyTextColorValue(e.target.value);
-      });
-    }
+        applyTextColorValue(pickedHex);
+        };
+        window.openDarkColorPickerPopover({
+        anchorEl: colorBtn,
+        title: 'Цвет текста',
+        initialHex: localStorage.getItem('tgtype_last_custom_text_color') || '#58A6FF',
+        onChange: (hexVal) => {
+        localStorage.setItem('tgtype_last_custom_text_color', hexVal);
+        applyPickedToSelection(hexVal);
+        },
+        onDone: (hexVal) => {
+        localStorage.setItem('tgtype_last_custom_text_color', hexVal);
+        applyPickedToSelection(hexVal);
+        }
+        });
+        colorPopover.classList.remove('open');
+        });
+        }
     document.querySelectorAll('.color-swatch[data-color]').forEach(swatch => {
       swatch.addEventListener('mousedown', e => e.preventDefault());
       swatch.addEventListener('click', e => {
@@ -27489,8 +27724,7 @@ if (text) {
       });
 
       newThemePremiumOnlyCheck?.addEventListener('change', updateLiveThemePreview);
-           const hexToHsv = (hexStr) => {
-        const clean = /^#[0-9a-f]{6}$/i.test(String(hexStr || '').trim()) ? String(hexStr).trim().replace('#', '') : '000000';
+        const hexToHsv = window.__tgHexToHsv;
         const r = parseInt(clean.slice(0, 2), 16) / 255;
         const g = parseInt(clean.slice(2, 4), 16) / 255;
         const b = parseInt(clean.slice(4, 6), 16) / 255;
@@ -27537,209 +27771,23 @@ if (text) {
         const cl = n => Math.max(0, Math.min(255, Math.round(Number(n) || 0))).toString(16).padStart(2, '0').toUpperCase();
         return `#${cl(r)}${cl(g)}${cl(b)}`;
       };
-
-      let activeDarkColorPop = null;
-      let activeDarkColorAnchor = null;
-      const closeDarkColorPopover = () => {
-        if (activeDarkColorPop) {
-          activeDarkColorPop.remove();
-          activeDarkColorPop = null;
-        }
-        activeDarkColorAnchor = null;
-      };
-
       const openDarkColorPopover = (circleWrapEl, pickerEl, hexEl) => {
-        if (activeDarkColorPop && activeDarkColorAnchor === circleWrapEl) {
-          closeDarkColorPopover();
-          return;
-        }
-        closeDarkColorPopover();
-        activeDarkColorAnchor = circleWrapEl;
-
         const rowLabel = (circleWrapEl.closest('.theme-palette-item')?.querySelector('span')?.textContent || 'Выбор цвета').replace(/:$/, '').trim();
         const startHex = /^#[0-9a-f]{6}$/i.test(String(hexEl?.value || '').trim())
           ? String(hexEl.value).trim().toUpperCase()
           : (pickerEl?.value || '#000000').toUpperCase();
-        let hsv = hexToHsv(startHex);
-
-        const pop = document.createElement('div');
-        pop.className = 'tg-dark-color-popover';
-        const hasEyeDropper = 'EyeDropper' in window;
-        pop.innerHTML = `
-          <div class="tg-dcp-head">
-            <span class="tg-dcp-title">${escapeHtml(rowLabel)}</span>
-            <button type="button" class="tg-dcp-close" title="Закрыть">✕</button>
-          </div>
-          <div class="tg-dcp-sv-box">
-            <div class="tg-dcp-sv-white"></div>
-            <div class="tg-dcp-sv-black"></div>
-            <div class="tg-dcp-sv-cursor"></div>
-          </div>
-          <div class="tg-dcp-hue-row">
-            <div class="tg-dcp-preview-dot"></div>
-            <div class="tg-dcp-hue-track">
-              <div class="tg-dcp-hue-thumb"></div>
-            </div>
-          </div>
-                    <div class="tg-dcp-foot">
-            ${hasEyeDropper ? '<button type="button" class="tg-dcp-btn tg-dcp-eyedrop" title="Пипетка" style="display:inline-flex; align-items:center; justify-content:center; padding:5px 7px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg></button>' : ''}
-                        <button type="button" class="tg-dcp-btn tg-dcp-fmt" title="Переключить формат цвета (HEX / RGB)" style="padding:5px 6px; font-size:10.5px; color:#9ca3af;">HEX</button>
-            <input type="text" class="tg-dcp-hex-inp" maxlength="22" value="${startHex}" style="font-size:11.5px; padding:5px 5px;">
-            <button type="button" class="tg-dcp-btn tg-dcp-done">Готово</button>
-          </div>
-        `;
-        document.body.appendChild(pop);
-        activeDarkColorPop = pop;
-
-        const svBox = pop.querySelector('.tg-dcp-sv-box');
-        const svCursor = pop.querySelector('.tg-dcp-sv-cursor');
-        const hueTrack = pop.querySelector('.tg-dcp-hue-track');
-        const hueThumb = pop.querySelector('.tg-dcp-hue-thumb');
-        const previewDot = pop.querySelector('.tg-dcp-preview-dot');
-        const popFmtBtn = pop.querySelector('.tg-dcp-fmt');
-        const popHexInp = pop.querySelector('.tg-dcp-hex-inp');
-
-        const COLOR_MODES = ['HEX', 'RGB'];
-        let curColorMode = localStorage.getItem('tgtype_dcp_fmt') || 'HEX';
-        if (!COLOR_MODES.includes(curColorMode)) curColorMode = 'HEX';
-        if (popFmtBtn) popFmtBtn.textContent = curColorMode;
-
-        const formatHexForMode = (hexVal, mode) => {
-          if (mode === 'RGB') {
-            const [r, g, b] = hexToRgbTuple(hexVal);
-            return `${r}, ${g}, ${b}`;
-          }
-          return hexVal;
-        };
-
-        const syncAllColorDisplays = (emitLive = true, forceUpdateInput = false) => {
-          const curHex = hsvToHex(hsv.h, hsv.s, hsv.v);
-          svBox.style.backgroundColor = hsvToHex(hsv.h, 100, 100);
-          svCursor.style.left = `${hsv.s}%`;
-          svCursor.style.top = `${100 - hsv.v}%`;
-          hueThumb.style.left = `${(hsv.h / 360) * 100}%`;
-          previewDot.style.backgroundColor = curHex;
-          circleWrapEl.style.backgroundColor = curHex;
-          if (forceUpdateInput || document.activeElement !== popHexInp) {
-            popHexInp.value = formatHexForMode(curHex, curColorMode);
-          }
-          if (pickerEl) pickerEl.value = curHex;
-          if (hexEl) hexEl.value = curHex;
-          if (emitLive) updateLiveThemePreview();
-        };
-
-        popFmtBtn?.addEventListener('click', () => {
-          const nextIdx = (COLOR_MODES.indexOf(curColorMode) + 1) % COLOR_MODES.length;
-          curColorMode = COLOR_MODES[nextIdx];
-          localStorage.setItem('tgtype_dcp_fmt', curColorMode);
-          popFmtBtn.textContent = curColorMode;
-          syncAllColorDisplays(false, true);
-        });
-
-        const rect = circleWrapEl.getBoundingClientRect();
-        const pw = pop.offsetWidth || 246;
-        const ph = pop.offsetHeight || 245;
-        const leftPos = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.left));
-        const topPos = (rect.bottom + 8 + ph > window.innerHeight - 12)
-          ? Math.max(12, rect.top - ph - 8)
-          : (rect.bottom + 8);
-        pop.style.left = `${Math.round(leftPos)}px`;
-        pop.style.top = `${Math.round(topPos)}px`;
-
-        syncAllColorDisplays(false);
-
-        const handleSvPointer = (clientX, clientY) => {
-          const r = svBox.getBoundingClientRect();
-          const nx = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
-          const ny = Math.max(0, Math.min(1, (clientY - r.top) / Math.max(1, r.height)));
-          hsv.s = nx * 100;
-          hsv.v = (1 - ny) * 100;
-          syncAllColorDisplays(true);
-        };
-        svBox.addEventListener('pointerdown', ev => {
-          ev.preventDefault();
-          handleSvPointer(ev.clientX, ev.clientY);
-          const onMove = mv => handleSvPointer(mv.clientX, mv.clientY);
-          const onUp = () => {
-            window.removeEventListener('pointermove', onMove);
-            window.removeEventListener('pointerup', onUp);
-          };
-          window.addEventListener('pointermove', onMove);
-          window.addEventListener('pointerup', onUp);
-        });
-
-        const handleHuePointer = (clientX) => {
-          const r = hueTrack.getBoundingClientRect();
-          const nx = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
-          hsv.h = nx * 360;
-          syncAllColorDisplays(true);
-        };
-        hueTrack.addEventListener('pointerdown', ev => {
-          ev.preventDefault();
-          handleHuePointer(ev.clientX);
-          const onMove = mv => handleHuePointer(mv.clientX);
-          const onUp = () => {
-            window.removeEventListener('pointermove', onMove);
-            window.removeEventListener('pointerup', onUp);
-          };
-          window.addEventListener('pointermove', onMove);
-          window.addEventListener('pointerup', onUp);
-        });
-        popHexInp.addEventListener('input', () => {
-          const val = popHexInp.value.trim();
-          let parsedHex = '';
-          if (curColorMode === 'HEX') {
-            const withHash = val.startsWith('#') ? val : `#${val}`;
-            if (/^#[0-9a-f]{6}$/i.test(withHash)) parsedHex = withHash.toUpperCase();
-                    } else if (curColorMode === 'RGB') {
-            const nums = val.match(/\d+/g);
-            if (nums && nums.length === 3) {
-              parsedHex = rgbTupleToHex(nums[0], nums[1], nums[2]);
-            }
-          }
-          if (parsedHex) {
-            hsv = hexToHsv(parsedHex);
-            syncAllColorDisplays(true, false);
+        window.openDarkColorPickerPopover({
+          anchorEl: circleWrapEl,
+          title: rowLabel,
+          initialHex: startHex,
+          onChange: (curHex) => {
+            circleWrapEl.style.backgroundColor = curHex;
+            if (pickerEl) pickerEl.value = curHex;
+            if (hexEl) hexEl.value = curHex;
+            updateLiveThemePreview();
           }
         });
-
-        popHexInp.addEventListener('keydown', ev => {
-          if (ev.key === 'Enter') {
-            ev.preventDefault();
-            closeDarkColorPopover();
-          }
-        });
-
-        pop.querySelector('.tg-dcp-eyedrop')?.addEventListener('click', async () => {
-          try {
-            const ed = new window.EyeDropper();
-            const picked = await ed.open();
-            if (picked?.sRGBHex) {
-              hsv = hexToHsv(picked.sRGBHex);
-              syncAllColorDisplays(true);
-            }
-          } catch (e) {}
-        });
-
-        pop.querySelector('.tg-dcp-close')?.addEventListener('click', closeDarkColorPopover);
-        pop.querySelector('.tg-dcp-done')?.addEventListener('click', closeDarkColorPopover);
-        pop.addEventListener('click', ev => ev.stopPropagation());
       };
-
-      if (!window.__tgDarkColorPopCloseBound) {
-        window.__tgDarkColorPopCloseBound = true;
-        document.addEventListener('click', ev => {
-          if (activeDarkColorPop && !activeDarkColorPop.contains(ev.target) && (!activeDarkColorAnchor || !activeDarkColorAnchor.contains(ev.target))) {
-            closeDarkColorPopover();
-          }
-        });
-        document.addEventListener('keydown', ev => {
-          if (ev.key === 'Escape' && activeDarkColorPop) {
-            closeDarkColorPopover();
-          }
-        });
-      }
-
       const bindColorPair = (pickerEl, hexEl) => {
         const circleWrapEl = pickerEl?.closest('.theme-color-circle-wrap');
         if (circleWrapEl) {
