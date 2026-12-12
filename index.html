@@ -7974,10 +7974,14 @@
       const entry = globalPremiumUsers[low];
       return Number(typeof entry === 'object' ? (entry?.until || 0) : (entry || 0));
     }
-               function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
+                              function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
       const low = String(rawLogin || '').trim().toLowerCase();
-      if (low === 'andrey' && typeof auth !== 'undefined' && auth && isRealLordman(auth.currentUser)) {
-        return getActivePreviewRole(auth.currentUser) === 'premium';
+      if (low === 'andrey') {
+        const prevRole = (sessionStorage.getItem('tgtype_role_preview_v1') || '').toLowerCase();
+        if (prevRole === 'premium') return true;
+        if (typeof auth !== 'undefined' && auth && isRealLordman(auth.currentUser)) {
+          return getActivePreviewRole(auth.currentUser) === 'premium';
+        }
       }
       return getUserPremiumUntil(rawLogin, fallbackUntil) > Date.now();
     }
@@ -17943,13 +17947,18 @@ if (text) {
           const cfg = doc.exists ? doc.data() : {};
                    const incomingThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes : [];
           localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(incomingThemes));
-                    const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
+                              const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
           if (activeCustomThemeId) {
             const targetThm = incomingThemes.find(t => t && t.id === activeCustomThemeId);
-            const isCachedAdmin = localStorage.getItem('tgtype_is_admin') === '1';
-            const isViewerAdm = Boolean(currentUser ? isAdmin(currentUser) : (!window.__tgAuthReady && isCachedAdmin));
+            const isRealAdm = Boolean((typeof auth !== 'undefined' && auth && isRealLordman(auth.currentUser)) || localStorage.getItem('tgtype_is_admin') === '1');
+            const isViewerAdm = Boolean(isRealAdm || (currentUser && isAdmin(currentUser)));
             const viewerCanPrem = Boolean(isViewerAdm || (currentUser && isLoginPremiumNow(getLoginName(currentUser))));
-            if (!targetThm || (window.__tgAuthReady && ((!targetThm.premiumOnly && !isViewerAdm) || (targetThm.premiumOnly && !viewerCanPrem)))) {
+            if (!targetThm) {
+              if (!doc.metadata?.fromCache) {
+                localStorage.removeItem('tgtype_custom_theme_id');
+                applyCustomThemeById('');
+              }
+            } else if (window.__tgAuthReady && !isRealAdm && ((!targetThm.premiumOnly && !isViewerAdm) || (targetThm.premiumOnly && !viewerCanPrem))) {
               localStorage.removeItem('tgtype_custom_theme_id');
               applyCustomThemeById('');
             } else {
@@ -27755,9 +27764,8 @@ if (text) {
         const actionTxt = isEditing ? `Изменена тема оформления «${name}»` : `Добавлена тема оформления «${name}»`;
         writeSiteLog(adminActor ? `${adminActor}: ${actionTxt}` : actionTxt);
         showToast('Сохранено');
-        resetThemeEditorForm();
         applyCustomThemeById(themePayload.id, curList);
-        renderAdminCustomThemesList();
+        startEditingTheme(themePayload);
         } catch (err) {
         showToast('Ошибка сохранения темы: ' + err.message, true);
         } finally {
