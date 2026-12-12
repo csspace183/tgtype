@@ -1552,18 +1552,70 @@
       align-items: center;
       gap: 8px;
     }
-    .tg-code-lang-icon {
+        .tg-code-lang-icon {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
       margin-right: -2px;
       user-select: none;
+      border-radius: 5px;
+      padding: 2px;
+      transition: background-color 0.14s ease, opacity 0.14s ease;
+    }
+    #story[contenteditable="true"] .tg-code-lang-icon {
+      cursor: pointer;
+    }
+    #story[contenteditable="true"] .tg-code-lang-icon:hover {
+      background: var(--hover-bg);
+    }
+    #story[contenteditable="false"] .tg-code-lang-icon.is-plain-text {
+      display: none;
     }
     .tg-code-lang-icon svg {
       width: 15px;
       height: 15px;
     }
+    .tg-code-lang-popover {
+      position: fixed;
+      z-index: 98;
+      width: 165px;
+      padding: 5px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--popover-bg);
+      box-shadow: 0 10px 26px var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .tg-code-lang-opt {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 6px 9px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+    }
+    .tg-code-lang-opt:hover,
+    .tg-code-lang-opt.is-selected {
+      background: var(--hover-bg);
+    }
+    .tg-code-lang-opt-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
         .tg-code-lang {
       font-size: 14px;
       font-weight: 700;
@@ -9490,16 +9542,30 @@
     function escapeHtml(str) {
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
+    const CODE_LANG_OPTIONS = [
+      { id: 'auto', label: 'Авто', color: '' },
+      { id: 'html', label: 'HTML', color: '#e37400' },
+      { id: 'javascript', label: 'JavaScript', color: '#f0c000' },
+      { id: 'python', label: 'Python', color: '#58a6ff' },
+      { id: 'css', label: 'CSS', color: '#bc8cff' },
+      { id: 'json', label: 'JSON', color: '#3fb950' },
+      { id: 'sql', label: 'SQL', color: '#ff7b72' },
+      { id: 'bash', label: 'Bash', color: '#79c0ff' },
+      { id: 'text', label: 'Text', color: '' }
+    ];
+    const CODE_LANG_MAP = Object.fromEntries(CODE_LANG_OPTIONS.map(o => [o.id, o]));
 
     function detectCodeLanguage(raw) {
       const s = (raw || '').trim();
-      if (!s) return 'code';
+      if (!s) return 'text';
       if (/<!DOCTYPE|<html|<div|<script|<style|<\/[a-z]+>/i.test(s)) return 'html';
       if (/\b(const|let|var|function|async|await|document\.|window\.|=>)\b/.test(s)) return 'javascript';
       if (/\b(def |import |from |elif |print\(|None|True|False)\b/.test(s)) return 'python';
-      if (/^###?\s|^\s*-\s+\*\*/m.test(s)) return 'markdown';
+      if (/^\s*[\{\[][\s\S]*[\}\]]\s*$/.test(s) && /"[^"]+"\s*:/.test(s)) return 'json';
+      if (/^\s*(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE)\b/im.test(s)) return 'sql';
+      if (/^#!\/bin\/(?:ba)?sh\b|^\s*(?:sudo|apt|npm|pip|git|docker|curl)\s+/m.test(s)) return 'bash';
       if (/\{[\s\S]*?:[\s\S]*?;[\s\S]*?\}/.test(s) && !/\bfunction\b/.test(s)) return 'css';
-      return 'code';
+      return 'text';
     }
 
     function highlightCodeText(raw) {
@@ -9672,7 +9738,7 @@
       if (head && !head.querySelector('.tg-code-head-left')) {
         const langEl = head.querySelector('.tg-code-lang');
         const delBtn = head.querySelector('.tg-code-del');
-        const langText = langEl ? langEl.textContent : 'code';
+        const langText = langEl ? langEl.textContent : 'Text';
         const isCustom = langEl?.dataset?.customTitle === '1';
 
         const left = document.createElement('div');
@@ -9792,20 +9858,17 @@
         }
       }
       normalizeCodeBlockStructure(block);
-           const detectedKind = detectCodeLanguage(raw);
-      const langIconColors = {
-        html: '#e37400',
-        javascript: '#f0c000',
-        python: '#58a6ff',
-        css: '#bc8cff'
-      };
-      const iconColor = langIconColors[detectedKind] || '';
+                 const forcedLang = (block?.dataset?.forcedLang || '').toLowerCase();
+      const effectiveKind = (forcedLang && CODE_LANG_MAP[forcedLang]) ? forcedLang : detectCodeLanguage(raw);
+      const langMeta = CODE_LANG_MAP[effectiveKind] || CODE_LANG_MAP.text;
+      const iconColor = langMeta.color || '';
+
       if (block) {
         block.classList.toggle('is-text-wrap', !iconColor);
         const headLeft = block.querySelector('.tg-code-head-left');
         const langEl = headLeft?.querySelector('.tg-code-lang');
         let iconEl = headLeft?.querySelector('.tg-code-lang-icon');
-        if (iconColor && headLeft && langEl) {
+        if (headLeft && langEl) {
           if (!iconEl) {
             iconEl = document.createElement('span');
             iconEl.className = 'tg-code-lang-icon';
@@ -9813,17 +9876,16 @@
             iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>';
             headLeft.insertBefore(iconEl, langEl);
           }
-          iconEl.style.color = iconColor;
-        } else if (iconEl) {
-          iconEl.remove();
+          iconEl.style.color = iconColor || 'var(--muted)';
+          iconEl.classList.toggle('is-plain-text', !iconColor);
+          iconEl.title = isViewMode ? langMeta.label : 'Выбрать язык программирования';
         }
       }
       const langLabel = block?.querySelector('.tg-code-lang');
       if (langLabel && !langLabel.dataset.customTitle) {
-        langLabel.textContent = detectedKind;
+        langLabel.textContent = langMeta.label;
       }
       updateCodeToggleUI(block);
-
     }
 
     function refreshAllCodeBlocks(collapseAll = false) {
@@ -9945,11 +10007,10 @@
       }
       return { title: withoutExt, version: '', customTitle: true };
     }
-
     function buildAndInsertCodeBlock(opts = {}) {
             const {
         text = '',
-        title = 'code',
+        title = 'Text',
         version = '',
         customTitle = false,
         focusCode = false,
@@ -10113,10 +10174,9 @@
             .replace(/\n+$/, '');
         }
       }
-
       buildAndInsertCodeBlock({
         text: extractedPlainText,
-        title: 'code',
+        title: 'Text',
         version: '',
         customTitle: false,
         focusCode: !extractedPlainText
@@ -12580,6 +12640,70 @@
         return;
       }
 
+      const langIconBtn = e.target.closest('.tg-code-lang-icon');
+      if (langIconBtn && storyEl.contains(langIconBtn) && !isViewMode) {
+        e.preventDefault();
+        e.stopPropagation();
+        document.querySelectorAll('.tg-code-lang-popover').forEach(p => p.remove());
+
+        const block = langIconBtn.closest('.tg-code-block');
+        const codeEl = block?.querySelector('code');
+        const langEl = block?.querySelector('.tg-code-lang');
+        if (!block || !codeEl || !langEl) return;
+
+        const curForced = (block.dataset.forcedLang || 'auto').toLowerCase();
+        const pop = document.createElement('div');
+        pop.className = 'tg-code-lang-popover';
+        pop.innerHTML = CODE_LANG_OPTIONS.map(opt => {
+          const isSel = curForced === opt.id;
+          const dotColor = opt.color || 'var(--muted)';
+          return `
+            <button type="button" class="tg-code-lang-opt${isSel ? ' is-selected' : ''}" data-lang-id="${opt.id}">
+              <span class="tg-code-lang-opt-left">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="${dotColor}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>
+                <span>${escapeHtml(opt.label)}</span>
+              </span>
+              ${isSel ? '<span style="font-size:11px; opacity:0.8;">✓</span>' : ''}
+            </button>
+          `;
+        }).join('');
+        document.body.appendChild(pop);
+
+        const rect = langIconBtn.getBoundingClientRect();
+        pop.style.top = Math.min(window.innerHeight - pop.offsetHeight - 10, rect.bottom + 6) + 'px';
+        pop.style.left = Math.max(10, Math.min(window.innerWidth - pop.offsetWidth - 10, rect.left)) + 'px';
+
+        const closePop = () => {
+          document.removeEventListener('mousedown', onDocDown);
+          pop.remove();
+        };
+        const onDocDown = ev => {
+          if (!pop.contains(ev.target) && !langIconBtn.contains(ev.target)) closePop();
+        };
+        setTimeout(() => document.addEventListener('mousedown', onDocDown), 10);
+
+        pop.querySelectorAll('.tg-code-lang-opt').forEach(optBtn => {
+          optBtn.addEventListener('click', ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const chosenId = optBtn.dataset.langId;
+            closePop();
+            pushStoryUndoState();
+            if (chosenId === 'auto') {
+              delete block.dataset.forcedLang;
+              delete langEl.dataset.customTitle;
+            } else {
+              block.dataset.forcedLang = chosenId;
+              delete langEl.dataset.customTitle;
+            }
+            applyCodeHighlight(codeEl, false);
+            updatePublishState();
+            saveDraftToLocal();
+          });
+        });
+        return;
+      }
+
       const toggleCodeBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle');
 
       if (toggleCodeBtn && storyEl.contains(toggleCodeBtn)) {
@@ -13186,18 +13310,19 @@
                    const wasCollapsed = node.classList.contains('is-collapsed');
           const preservedCodeId = (node.dataset && node.dataset.codeId) ? String(node.dataset.codeId).replace(/[^a-zA-Z0-9_-]/g, '') : '';
           node.querySelectorAll('.tg-code-lang-icon').forEach(ic => ic.remove());
-          const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'code').trim().slice(0, 120);
+          const preservedForcedLang = (node.dataset && node.dataset.forcedLang) ? String(node.dataset.forcedLang).replace(/[^a-z0-9_-]/gi, '') : '';
+          const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'Text').trim().slice(0, 120);
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 120);
           const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
-         const srcCodeEl = node.querySelector('code');
+          const srcCodeEl = node.querySelector('code');
           const hasRichInsideCode = Boolean(srcCodeEl && srcCodeEl.querySelector('b, strong, i, em, u, s, strike, del, font, a, span[style*="color"]'));
           const rawCode = srcCodeEl?.textContent || '';
           const safeBlock = document.createElement('div');
           safeBlock.className = 'tg-code-block' + (wasCollapsed ? ' is-collapsed' : '');
           if (preservedCodeId) safeBlock.dataset.codeId = preservedCodeId;
+          if (preservedForcedLang) safeBlock.dataset.forcedLang = preservedForcedLang;
           safeBlock.setAttribute('contenteditable', 'false');
-
           safeBlock.innerHTML = `
             <div class="tg-code-head">
               <div class="tg-code-head-left">
