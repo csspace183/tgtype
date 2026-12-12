@@ -1547,11 +1547,22 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       user-select: none;
     }
-
     .tg-code-head-left, .tg-code-head-right {
       display: flex;
       align-items: center;
       gap: 8px;
+    }
+    .tg-code-lang-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-right: -2px;
+      user-select: none;
+    }
+    .tg-code-lang-icon svg {
+      width: 15px;
+      height: 15px;
     }
         .tg-code-lang {
       font-size: 14px;
@@ -1561,7 +1572,6 @@
       min-width: 40px;
       white-space: nowrap;
     }
-
     .tg-code-tag-wrap {
       display: inline-flex;
       align-items: center;
@@ -9782,16 +9792,38 @@
         }
       }
       normalizeCodeBlockStructure(block);
-      const detectedKind = detectCodeLanguage(raw);
+           const detectedKind = detectCodeLanguage(raw);
+      const langIconColors = {
+        html: '#e37400',
+        javascript: '#f0c000',
+        python: '#58a6ff',
+        css: '#bc8cff'
+      };
+      const iconColor = langIconColors[detectedKind] || '';
       if (block) {
-        const isProgrammingCode = ['html', 'javascript', 'python', 'css'].includes(detectedKind);
-        block.classList.toggle('is-text-wrap', !isProgrammingCode);
+        block.classList.toggle('is-text-wrap', !iconColor);
+        const headLeft = block.querySelector('.tg-code-head-left');
+        const langEl = headLeft?.querySelector('.tg-code-lang');
+        let iconEl = headLeft?.querySelector('.tg-code-lang-icon');
+        if (iconColor && headLeft && langEl) {
+          if (!iconEl) {
+            iconEl = document.createElement('span');
+            iconEl.className = 'tg-code-lang-icon';
+            iconEl.setAttribute('contenteditable', 'false');
+            iconEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>';
+            headLeft.insertBefore(iconEl, langEl);
+          }
+          iconEl.style.color = iconColor;
+        } else if (iconEl) {
+          iconEl.remove();
+        }
       }
       const langLabel = block?.querySelector('.tg-code-lang');
       if (langLabel && !langLabel.dataset.customTitle) {
         langLabel.textContent = detectedKind;
       }
       updateCodeToggleUI(block);
+
     }
 
     function refreshAllCodeBlocks(collapseAll = false) {
@@ -13153,18 +13185,16 @@
           if (node.parentElement && node.parentElement.closest('.tg-code-block')) return null;
                    const wasCollapsed = node.classList.contains('is-collapsed');
           const preservedCodeId = (node.dataset && node.dataset.codeId) ? String(node.dataset.codeId).replace(/[^a-zA-Z0-9_-]/g, '') : '';
+          node.querySelectorAll('.tg-code-lang-icon').forEach(ic => ic.remove());
           const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'code').trim().slice(0, 120);
-
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 120);
-
           const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
-                              const srcCodeEl = node.querySelector('code');
+         const srcCodeEl = node.querySelector('code');
           const hasRichInsideCode = Boolean(srcCodeEl && srcCodeEl.querySelector('b, strong, i, em, u, s, strike, del, font, a, span[style*="color"]'));
           const rawCode = srcCodeEl?.textContent || '';
-
           const safeBlock = document.createElement('div');
-                    safeBlock.className = 'tg-code-block' + (wasCollapsed ? ' is-collapsed' : '');
+          safeBlock.className = 'tg-code-block' + (wasCollapsed ? ' is-collapsed' : '');
           if (preservedCodeId) safeBlock.dataset.codeId = preservedCodeId;
           safeBlock.setAttribute('contenteditable', 'false');
 
