@@ -8727,12 +8727,16 @@
           const savedCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
           if (!savedCustomId || !applyCustomThemeById(savedCustomId)) {
             applyCustomThemeById('');
-            const st = localStorage.getItem('tgtype_theme');
+                        const st = localStorage.getItem('tgtype_theme');
             document.documentElement.classList.toggle('dark', st === 'dark');
           }
         }
+        if (pathSlug === 'settings' && !document.querySelector('.panel-wrap')) {
+          loadSettingsPage();
+        }
       }
     });
+
 
     // Автосохранение и восстановление черновика для новой записи на /
     let draftSaveTimer = null;
@@ -20534,22 +20538,29 @@ if (text) {
           }
         });
       }
-                 // 1.8. Выбор темы оформления в /settings (с учётом прав Премиум)
+                       // 1.8. Выбор темы оформления в /settings (с учётом прав Премиум и временной темы)
       const themesGridEl = wrap.querySelector('#settingsThemesGrid');
       const renderSettingsThemeCards = (customThemesList = []) => {
         if (!themesGridEl) return;
-        const activeCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
+        let tempThemeObj = null;
+        try {
+          const rawTemp = localStorage.getItem('tgtype_temp_preview_theme_v1');
+          if (rawTemp) tempThemeObj = JSON.parse(rawTemp);
+        } catch (e) {}
+        const hasTempActive = Boolean(tempThemeObj);
+        const activeCustomId = hasTempActive ? '__temp_preview__' : (localStorage.getItem('tgtype_custom_theme_id') || '');
         const isDarkNow = document.documentElement.classList.contains('dark');
         const hasPremAccess = Boolean(isSettingsAdmin || isSettingsPremium);
         const visibleCustom = customThemesList.filter(Boolean);
         const allOptions = [
           { id: '__light__', name: 'Светлая', type: 'color', color: '#ffffff', isBuiltin: true },
           { id: '__dark__', name: 'Тёмная', type: 'color', color: '#1e1e1e', isBuiltin: true },
-          ...visibleCustom
+          ...visibleCustom,
+          ...(hasTempActive ? [{ ...tempThemeObj, id: '__temp_preview__', isTempPreview: true }] : [])
         ];
         themesGridEl.innerHTML = '';
         allOptions.forEach(item => {
-          const isLocked = Boolean(!item.isBuiltin && item.premiumOnly && !hasPremAccess);
+          const isLocked = Boolean(!item.isBuiltin && !item.isTempPreview && item.premiumOnly && !hasPremAccess);
           const isSelected = !isLocked && (item.isBuiltin
             ? (!activeCustomId && ((item.id === '__dark__' && isDarkNow) || (item.id === '__light__' && !isDarkNow)))
             : (activeCustomId === item.id));
@@ -20558,26 +20569,34 @@ if (text) {
           card.className = 'theme-choice-card' + (isSelected ? ' is-selected' : '') + (isLocked ? ' is-locked-prem' : '');
           card.title = isLocked
             ? `${item.name || 'Тема'} — доступно только с подпиской Премиум`
-            : (item.name || 'Тема');
+            : (item.isTempPreview ? `${item.name || 'Черновик'} (временная тема из /panel)` : (item.name || 'Тема'));
           const swatchStyle = (item.type === 'image' && item.imageUrl)
             ? `background-image:url("${escapeHtml(item.imageUrl)}");`
             : `background:${escapeHtml(item.color || '#000000')};`;
-          const premBadgeHtml = (!item.isBuiltin && item.premiumOnly)
-            ? `<span class="theme-prem-pill">${isLocked ? '🔒 Премиум' : 'Премиум'}</span>`
-            : '';
+          const badgeHtml = item.isTempPreview
+            ? '<span class="theme-prem-pill" style="color:#f5b014; border-color:rgba(245,176,20,0.65); background:rgba(245,176,20,0.14);">Временная</span>'
+            : ((!item.isBuiltin && item.premiumOnly)
+              ? `<span class="theme-prem-pill">${isLocked ? '🔒 Премиум' : 'Премиум'}</span>`
+              : '');
           card.innerHTML = `
-            ${premBadgeHtml}
+            ${badgeHtml}
             <div class="theme-choice-swatch" style="${swatchStyle}"></div>
             <div class="theme-choice-name">${escapeHtml(item.name || 'Тема')}</div>
           `;
+
                     card.addEventListener('click', () => {
             if (isLocked) {
               showToast('Эта тема доступна только с подпиской Премиум', true);
               return;
             }
+                        if (item.isTempPreview) {
+              applyCustomThemeById('__temp_preview__');
+              renderSettingsThemeCards(customThemesList);
+              showToast(`Активна временная тема: ${item.name}`);
+              return;
+            }
             localStorage.removeItem('tgtype_temp_preview_theme_v1');
             if (item.isBuiltin) {
-
               localStorage.removeItem('tgtype_custom_theme_id');
               applyCustomThemeById('');
               const wantDark = item.id === '__dark__';
