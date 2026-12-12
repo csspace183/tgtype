@@ -23221,11 +23221,10 @@ if (text) {
             </div>
 
             <div id="panelCustomThemesList" style="border-top:1px dashed var(--border-light); padding-top:8px;"></div>
-                       <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
               <button type="button" id="duplicateThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Создать копию</button>
-              <button type="button" id="cancelEditThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Отмена</button>
-              <button type="button" id="deleteEditingThemeBtn" class="mini-btn del" style="display:none; padding:6px 12px; font-size:12px;">Удалить</button>
-              <button type="button" id="toggleTempApplyThemeBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px;" title="Временно примерить тему на всём сайте без сохранения в базу">Применить для себя</button>
+              <button type="button" id="cancelEditThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Закрыть</button>
+              <button type="button" id="toggleTempApplyThemeBtn" class="panel-online-btn" style="padding:6px 12px; font-size:12px;" title="Временно сохранить и применить тему для себя без добавления для всех">Сохранить</button>
               <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-color:#28a745; color:#28a745;">Добавить тему</button>
             </div>
           </div>
@@ -25180,7 +25179,6 @@ if (text) {
       const newThemeImageStatus = wrap.querySelector('#newThemeImageStatus');
       const duplicateThemeBtn = wrap.querySelector('#duplicateThemeBtn');
       const cancelEditThemeBtn = wrap.querySelector('#cancelEditThemeBtn');
-      const deleteEditingThemeBtn = wrap.querySelector('#deleteEditingThemeBtn');
       const addCustomThemeBtn = wrap.querySelector('#addCustomThemeBtn');
       const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
       const toggleTempApplyThemeBtn = wrap.querySelector('#toggleTempApplyThemeBtn');
@@ -25263,15 +25261,13 @@ if (text) {
           return true;
         });
       };
-
       const syncTempApplyBtnUI = () => {
         if (!toggleTempApplyThemeBtn) return;
-        toggleTempApplyThemeBtn.textContent = isTempThemeApplied ? 'Отключить для себя' : 'Применить для себя';
+        toggleTempApplyThemeBtn.textContent = isTempThemeApplied ? 'Отключить для себя' : 'Сохранить';
         toggleTempApplyThemeBtn.style.borderColor = isTempThemeApplied ? '#28a745' : '';
         toggleTempApplyThemeBtn.style.color = isTempThemeApplied ? '#28a745' : '';
       };
       syncTempApplyBtnUI();
-
       const loadThemeIntoFormFields = (thm, targetEditId = '') => {
         if (!thm) return;
         editingThemeId = targetEditId;
@@ -25294,11 +25290,10 @@ if (text) {
       if (isTempThemeApplied) {
         try {
           const savedTemp = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
-          if (savedTemp) {
+                    if (savedTemp) {
             loadThemeIntoFormFields(savedTemp, '__temp_preview__');
             if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
             if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
-            if (deleteEditingThemeBtn) deleteEditingThemeBtn.style.display = 'none';
             if (addCustomThemeBtn) addCustomThemeBtn.textContent = 'Добавить тему';
           }
         } catch (e) {}
@@ -25487,7 +25482,6 @@ if (text) {
         addCustomThemeBtn.textContent = 'Добавить тему';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
         cancelEditThemeBtn.style.display = 'none';
-        deleteEditingThemeBtn.style.display = 'none';
         const isImg = newThemeTypeSelect.value === 'image';
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
@@ -25512,20 +25506,20 @@ if (text) {
         }
         renderAdminCustomThemesList();
       };
-
       const startEditingTheme = (thm) => {
         if (!thm) return;
         loadThemeIntoFormFields(thm, thm.id);
         addCustomThemeBtn.textContent = 'Сохранить изменения';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
         cancelEditThemeBtn.style.display = 'inline-flex';
-        deleteEditingThemeBtn.style.display = 'inline-flex';
         const isImg = newThemeTypeSelect.value === 'image';
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
         renderAdminCustomThemesList();
         newThemeNameInput.focus();
       };
+
+      cancelEditThemeBtn?.addEventListener('click', resetThemeEditorForm);
 
       duplicateThemeBtn?.addEventListener('click', () => {
         const baseName = (newThemeNameInput?.value || '').trim() || 'Тема';
@@ -25534,9 +25528,7 @@ if (text) {
         editingThemeId = '__temp_preview__';
         addCustomThemeBtn.textContent = 'Добавить тему';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-        if (deleteEditingThemeBtn) deleteEditingThemeBtn.style.display = 'none';
         if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
-
         isTempThemeApplied = true;
         syncTempApplyBtnUI();
         applyTempDraftToWholePage();
@@ -25701,14 +25693,11 @@ if (text) {
             if (editingThemeId === t.id) resetThemeEditorForm();
             showToast(`Тема «${delName}» удалена`, true);
           });
-
           card.addEventListener('click', () => {
-
             if (t.isTempPreview) {
               loadThemeIntoFormFields(t, '__temp_preview__');
               addCustomThemeBtn.textContent = 'Добавить тему';
               if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-              if (deleteEditingThemeBtn) deleteEditingThemeBtn.style.display = 'none';
               if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
               const isImg = newThemeTypeSelect.value === 'image';
               newThemeColorControls.style.display = isImg ? 'none' : 'flex';
@@ -25726,7 +25715,6 @@ if (text) {
               addCustomThemeBtn.textContent = 'Добавить как новую';
               if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
               if (cancelEditThemeBtn) cancelEditThemeBtn.style.display = 'inline-flex';
-              if (deleteEditingThemeBtn) deleteEditingThemeBtn.style.display = 'none';
               const isImg = newThemeTypeSelect.value === 'image';
               newThemeColorControls.style.display = isImg ? 'none' : 'flex';
               newThemeImageControls.style.display = isImg ? 'flex' : 'none';
