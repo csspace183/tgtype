@@ -14342,15 +14342,78 @@ document.addEventListener('click', e => {
             return;
           }
         }
-
         const block = getActiveStoryBlock();
         if (block && storyEl.contains(block)) {
           e.preventDefault();
           exitHeadingOrQuote();
+          return;
+        }
+
+        const anchorEl = node?.nodeType === 3 ? node.parentElement : node;
+        const boldEl = anchorEl?.closest('b, strong');
+        let isBoldCmd = false;
+        try { isBoldCmd = document.queryCommandState('bold'); } catch (err) {}
+
+        if ((boldEl && storyEl.contains(boldEl)) || isBoldCmd) {
+          const lineWrap = (boldEl || anchorEl)?.closest('p, div, li') || storyEl;
+          const fullLineText = (lineWrap.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
+          const boldText = boldEl ? (boldEl.textContent || '').replace(/[\u200B\u00A0\s]/g, '') : fullLineText;
+          const isWholeLineH3 = fullLineText.length > 0 && boldText.length >= fullLineText.length;
+
+          if (isWholeLineH3 && sel && sel.rangeCount) {
+            e.preventDefault();
+            e.stopPropagation();
+            pushStoryUndoState();
+
+            const curRange = sel.getRangeAt(0);
+            const scopeNode = (lineWrap !== storyEl && storyEl.contains(lineWrap)) ? lineWrap : (boldEl || anchorEl);
+            const afterRange = document.createRange();
+            afterRange.setStart(curRange.endContainer, curRange.endOffset);
+            afterRange.setEndAfter(scopeNode.lastChild || scopeNode);
+            const tailFrag = afterRange.extractContents();
+
+            const p = document.createElement('p');
+            const tmpDiv = document.createElement('div');
+            tmpDiv.appendChild(tailFrag);
+            tmpDiv.querySelectorAll('b, strong').forEach(b => b.replaceWith(...b.childNodes));
+            p.innerHTML = tmpDiv.innerHTML
+              .replace(/^(?:\s|&nbsp;|<br\s*\/?>)+/gi, '')
+              .replace(/(?:\s|&nbsp;|<br\s*\/?>)+$/gi, '');
+            if (!p.textContent.trim() && !p.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+              p.innerHTML = '<br>';
+            }
+
+            if (scopeNode.tagName === 'LI') {
+              const newLi = document.createElement('li');
+              newLi.innerHTML = p.innerHTML;
+              scopeNode.after(newLi);
+              const nextR = document.createRange();
+              nextR.setStart(newLi, 0);
+              nextR.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(nextR);
+            } else {
+              scopeNode.after(p);
+              const nextR = document.createRange();
+              nextR.setStart(p, 0);
+              nextR.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(nextR);
+            }
+
+            try {
+              if (document.queryCommandState('bold')) {
+                document.execCommand('bold', false, null);
+              }
+            } catch (err) {}
+            updateActiveFormatButtons();
+            updatePublishState();
+            saveDraftToLocal();
+            return;
+          }
         }
       }
     });
-
         storyEl.addEventListener('beforeinput', e => {
       if (e.defaultPrevented) return;
       if (e.target.closest('.tg-code-block code')) return;
