@@ -18740,10 +18740,12 @@ if (text) {
             pendingAuthorMetaSync = null;
             renderArticleAuthorMeta(pMeta.rawLogin, pMeta.tailText, pMeta.ownerUid);
           }
-                             const login = getLoginName(user);
+          const login = getLoginName(user);
           const adminFlag = Boolean(user && isAdmin(user));
+          window.__tgAuthReady = true;
           localStorage.setItem('tgtype_is_admin', adminFlag ? '1' : '0');
           document.body.classList.toggle('is-admin-user', adminFlag);
+
           if (!user) {
             imgbbApiKey = '';
             cloudinaryCloudName = '';
@@ -27741,19 +27743,21 @@ if (text) {
         } else {
         curList.push(themePayload);
         }
-               await db.collection('settings').doc('global').set({ customThemes: curList }, { merge: true });
+        await db.collection('settings').doc('global').set({ customThemes: curList }, { merge: true });
         liveState.cfg.customThemes = curList;
+        isTempThemeApplied = false;
         try {
+          localStorage.removeItem('tgtype_temp_preview_theme_v1');
           localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(curList));
           localStorage.setItem('tgtype_custom_theme_id', themePayload.id);
         } catch (e) {}
-        applyCustomThemeById(themePayload.id, curList);
         const adminActor = getLoginName(currentUser);
         const actionTxt = isEditing ? `Изменена тема оформления «${name}»` : `Добавлена тема оформления «${name}»`;
         writeSiteLog(adminActor ? `${adminActor}: ${actionTxt}` : actionTxt);
         showToast('Сохранено');
         resetThemeEditorForm();
-
+        applyCustomThemeById(themePayload.id, curList);
+        renderAdminCustomThemesList();
         } catch (err) {
         showToast('Ошибка сохранения темы: ' + err.message, true);
         } finally {
