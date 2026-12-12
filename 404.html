@@ -1569,8 +1569,8 @@
     #story[contenteditable="true"] .tg-code-lang-icon:hover {
       background: var(--hover-bg);
     }
-    #story[contenteditable="false"] .tg-code-lang-icon.is-plain-text {
-      display: none;
+    .tg-code-lang-icon.is-plain-text {
+      display: none !important;
     }
     .tg-code-lang-icon svg {
       width: 15px;
@@ -12639,23 +12639,21 @@
         showToast('Возвращено в обычный текст');
         return;
       }
-
-      const langIconBtn = e.target.closest('.tg-code-lang-icon');
-      if (langIconBtn && storyEl.contains(langIconBtn) && !isViewMode) {
-        e.preventDefault();
-        e.stopPropagation();
+      const openCodeLangMenu = (anchorEl, block) => {
         document.querySelectorAll('.tg-code-lang-popover').forEach(p => p.remove());
-
-        const block = langIconBtn.closest('.tg-code-block');
         const codeEl = block?.querySelector('code');
         const langEl = block?.querySelector('.tg-code-lang');
         if (!block || !codeEl || !langEl) return;
 
-        const curForced = (block.dataset.forcedLang || 'auto').toLowerCase();
+        const curForced = (block.dataset.forcedLang || '').toLowerCase();
+        const activeLangId = (curForced && CODE_LANG_MAP[curForced])
+          ? curForced
+          : detectCodeLanguage(codeEl.textContent || '');
+
         const pop = document.createElement('div');
         pop.className = 'tg-code-lang-popover';
         pop.innerHTML = CODE_LANG_OPTIONS.map(opt => {
-          const isSel = curForced === opt.id;
+          const isSel = activeLangId === opt.id;
           const dotColor = opt.color || 'var(--muted)';
           return `
             <button type="button" class="tg-code-lang-opt${isSel ? ' is-selected' : ''}" data-lang-id="${opt.id}">
@@ -12669,7 +12667,7 @@
         }).join('');
         document.body.appendChild(pop);
 
-        const rect = langIconBtn.getBoundingClientRect();
+        const rect = anchorEl.getBoundingClientRect();
         pop.style.top = Math.min(window.innerHeight - pop.offsetHeight - 10, rect.bottom + 6) + 'px';
         pop.style.left = Math.max(10, Math.min(window.innerWidth - pop.offsetWidth - 10, rect.left)) + 'px';
 
@@ -12678,7 +12676,7 @@
           pop.remove();
         };
         const onDocDown = ev => {
-          if (!pop.contains(ev.target) && !langIconBtn.contains(ev.target)) closePop();
+          if (!pop.contains(ev.target) && !anchorEl.contains(ev.target)) closePop();
         };
         setTimeout(() => document.addEventListener('mousedown', onDocDown), 10);
 
@@ -12701,9 +12699,15 @@
             saveDraftToLocal();
           });
         });
+      };
+
+      const langIconBtn = e.target.closest('.tg-code-lang-icon');
+      if (langIconBtn && storyEl.contains(langIconBtn) && !isViewMode) {
+        e.preventDefault();
+        e.stopPropagation();
+        openCodeLangMenu(langIconBtn, langIconBtn.closest('.tg-code-block'));
         return;
       }
-
       const toggleCodeBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle');
 
       if (toggleCodeBtn && storyEl.contains(toggleCodeBtn)) {
@@ -12714,13 +12718,78 @@
         updateCodeToggleUI(block);
       }
     });
-        storyEl.addEventListener('mousedown', e => {
+           storyEl.addEventListener('mousedown', e => {
       const codeActionBtn = e.target.closest('.tg-code-toggle, .tg-code-head-toggle, .tg-code-copy, .tg-code-head-download, .tg-code-del, .tg-code-unwrap');
 
       if (codeActionBtn && storyEl.contains(codeActionBtn)) {
         e.preventDefault();
       }
     }, true);
+    storyEl.addEventListener('contextmenu', e => {
+      if (isViewMode) return;
+      const targetLangHeader = e.target.closest('.tg-code-lang, .tg-code-lang-icon');
+      if (targetLangHeader && storyEl.contains(targetLangHeader)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const block = targetLangHeader.closest('.tg-code-block');
+        if (block) {
+          const langEl = block.querySelector('.tg-code-lang') || targetLangHeader;
+          langEl.click();
+          const curForced = (block.dataset.forcedLang || '').toLowerCase();
+          const codeEl = block.querySelector('code');
+          const activeLangId = (curForced && CODE_LANG_MAP[curForced])
+            ? curForced
+            : detectCodeLanguage(codeEl?.textContent || '');
+          document.querySelectorAll('.tg-code-lang-popover').forEach(p => p.remove());
+          const pop = document.createElement('div');
+          pop.className = 'tg-code-lang-popover';
+          pop.innerHTML = CODE_LANG_OPTIONS.map(opt => {
+            const isSel = activeLangId === opt.id;
+            const dotColor = opt.color || 'var(--muted)';
+            return `
+              <button type="button" class="tg-code-lang-opt${isSel ? ' is-selected' : ''}" data-lang-id="${opt.id}">
+                <span class="tg-code-lang-opt-left">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="${dotColor}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>
+                  <span>${escapeHtml(opt.label)}</span>
+                </span>
+                ${isSel ? '<span style="font-size:11px; opacity:0.8;">✓</span>' : ''}
+              </button>
+            `;
+          }).join('');
+          document.body.appendChild(pop);
+          const rect = langEl.getBoundingClientRect();
+          pop.style.top = Math.min(window.innerHeight - pop.offsetHeight - 10, rect.bottom + 6) + 'px';
+          pop.style.left = Math.max(10, Math.min(window.innerWidth - pop.offsetWidth - 10, rect.left)) + 'px';
+          const closePop = () => {
+            document.removeEventListener('mousedown', onDocDown);
+            pop.remove();
+          };
+          const onDocDown = ev => {
+            if (!pop.contains(ev.target) && !langEl.contains(ev.target)) closePop();
+          };
+          setTimeout(() => document.addEventListener('mousedown', onDocDown), 10);
+          pop.querySelectorAll('.tg-code-lang-opt').forEach(optBtn => {
+            optBtn.addEventListener('click', ev => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              const chosenId = optBtn.dataset.langId;
+              closePop();
+              pushStoryUndoState();
+              if (chosenId === 'auto') {
+                delete block.dataset.forcedLang;
+                delete langEl.dataset.customTitle;
+              } else {
+                block.dataset.forcedLang = chosenId;
+                delete langEl.dataset.customTitle;
+              }
+              if (codeEl) applyCodeHighlight(codeEl, false);
+              updatePublishState();
+              saveDraftToLocal();
+            });
+          });
+        }
+      }
+    });
             storyEl.addEventListener('keydown', e => {
       if (slashMenuEl.classList.contains('open')) {
         if (e.key === 'ArrowDown') {
