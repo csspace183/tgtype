@@ -6904,12 +6904,21 @@
                             <span>H</span>
                             <span style="font-size:10px; opacity:0.75;">▾</span>
                           </button>
-                          <div class="heading-popover" id="headingPopover">
+                                                   <div class="heading-popover" id="headingPopover">
                             <button type="button" class="heading-opt" data-heading="H2">
-                              <span style="font-size:17px; font-weight:800;">Большой заголовок</span>
+                              <span class="heading-badge">H1</span>
+                              <span style="font-size:14px; font-weight:500;">Большой заголовок</span>
+                              <span class="heading-check">✓</span>
                             </button>
                             <button type="button" class="heading-opt" data-heading="H3">
-                              <span style="font-size:14.5px; font-weight:700;">Средний заголовок</span>
+                              <span class="heading-badge">H2</span>
+                              <span style="font-size:14px; font-weight:500;">Средний заголовок</span>
+                              <span class="heading-check">✓</span>
+                            </button>
+                            <button type="button" class="heading-opt" data-heading="BOLD_TEXT">
+                              <span class="heading-badge">H3</span>
+                              <span style="font-size:14px; font-weight:500;">Маленький заголовок</span>
+                              <span class="heading-check">✓</span>
                             </button>
                           </div>
                         </div>
@@ -9875,6 +9884,7 @@
       { id: 'code', icon: '&lt;/&gt;', label: 'Блок кода', keys: 'code код промпт' },
       { id: 'h2', icon: 'H1', label: 'Большой заголовок', keys: 'h h1 h2 большой заголовок' },
       { id: 'h3', icon: 'H2', label: 'Средний заголовок', keys: 'h3 средний подзаголовок' },
+      { id: 'h_bold', icon: 'H3', label: 'Маленький заголовок', keys: 'h3 маленький жирный' },
       { id: 'quote', icon: '”', label: 'Цитата', keys: 'quote цитата' },
       { id: 'list', icon: '•', label: 'Список', keys: 'list ul список' },
       { id: 'hr', icon: '—', label: 'Разделитель', keys: 'hr divider линия разделитель' }
@@ -9938,8 +9948,10 @@
         codeBtn?.click();
       } else if (cmdId === 'h2') {
         document.querySelector('.heading-opt[data-heading="H2"]')?.click();
-      } else if (cmdId === 'h3') {
+           } else if (cmdId === 'h3') {
         document.querySelector('.heading-opt[data-heading="H3"]')?.click();
+      } else if (cmdId === 'h_bold') {
+        document.querySelector('.heading-opt[data-heading="BOLD_TEXT"]')?.click();
       } else if (cmdId === 'quote') {
         document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]')?.click();
            } else if (cmdId === 'list') {
@@ -11189,15 +11201,30 @@
       strikePopover.classList.remove('open');
       headingPopover?.classList.toggle('open');
     });
-    document.querySelectorAll('.heading-opt').forEach(opt => {
+        document.querySelectorAll('.heading-opt').forEach(opt => {
       opt.addEventListener('mousedown', e => e.preventDefault());
       opt.addEventListener('click', e => {
         e.stopPropagation();
         headingPopover?.classList.remove('open');
-        applyHeadingOrQuoteBlock(opt.dataset.heading);
+        const mode = opt.dataset.heading;
+        if (mode === 'BOLD_TEXT') {
+          const sel = window.getSelection();
+          const node = sel?.anchorNode;
+          const el = node?.nodeType === 3 ? node.parentElement : node;
+          const existingH = el?.closest('h2, h3');
+          if (existingH && storyEl.contains(existingH)) {
+            applyHeadingOrQuoteBlock(existingH.tagName);
+          }
+          storyEl.focus({ preventScroll: true });
+          document.execCommand('bold', false, null);
+          updateActiveFormatButtons();
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+        applyHeadingOrQuoteBlock(mode);
       });
     });
-
     // Выпадающее меню выравнивания
     alignBtn.addEventListener('mousedown', e => e.preventDefault());
     alignBtn.addEventListener('click', e => {
@@ -11391,17 +11418,20 @@
       const italicBtn = document.querySelector('.tool-btn[data-cmd="italic"]');
       const underlineBtn = document.querySelector('.tool-btn[data-cmd="underline"]');
       const listBtn = document.querySelector('.tool-btn[data-cmd="insertUnorderedList"]');
-            const h2Opt = document.querySelector('.heading-opt[data-heading="H2"]');
+      const h2Opt = document.querySelector('.heading-opt[data-heading="H2"]');
       const h3Opt = document.querySelector('.heading-opt[data-heading="H3"]');
+      const hBoldOpt = document.querySelector('.heading-opt[data-heading="BOLD_TEXT"]');
       const quoteBtn = document.querySelector('.tool-btn[data-cmd="formatBlock"][data-arg="BLOCKQUOTE"]');
 
       if (!insideStory) {
-        [boldBtn, italicBtn, underlineBtn, listBtn, headingBtn, h2Opt, h3Opt, quoteBtn, linkBtn].forEach(b => b?.classList.remove('active'));
+        [boldBtn, italicBtn, underlineBtn, listBtn, headingBtn, h2Opt, h3Opt, hBoldOpt, quoteBtn, linkBtn].forEach(b => b?.classList.remove('active'));
         return;
       }
 
+      let isBold = false;
       try {
-        boldBtn?.classList.toggle('active', document.queryCommandState('bold'));
+        isBold = document.queryCommandState('bold');
+        boldBtn?.classList.toggle('active', isBold);
         italicBtn?.classList.toggle('active', document.queryCommandState('italic'));
         underlineBtn?.classList.toggle('active', document.queryCommandState('underline'));
         listBtn?.classList.toggle('active', document.queryCommandState('insertUnorderedList'));
@@ -11409,9 +11439,12 @@
 
       const activeH2 = Boolean(el?.closest('h2'));
       const activeH3 = Boolean(el?.closest('h3'));
+      const activeHBold = !activeH2 && !activeH3 && isBold;
       headingBtn?.classList.toggle('active', activeH2 || activeH3);
       h2Opt?.classList.toggle('active', activeH2);
       h3Opt?.classList.toggle('active', activeH3);
+      hBoldOpt?.classList.toggle('active', activeHBold);
+
       quoteBtn?.classList.toggle('active', Boolean(el?.closest('blockquote')));
       linkBtn?.classList.toggle('active', Boolean(el?.closest('a')));
     }
