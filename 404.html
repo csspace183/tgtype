@@ -234,9 +234,27 @@
         serif: '"Lora", Georgia, "Times New Roman", serif',
         mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
       };
-      const tFontId = THEME_FONT_STACKS[found.titleFont] ? found.titleFont : 'system';
-      const sFontId = THEME_FONT_STACKS[found.storyFont] ? found.storyFont : 'system';
-      if ([tFontId, sFontId].some(id => ['inter', 'manrope', 'serif', 'mono'].includes(id))) {
+      const resolveCustomFontStack = rawFont => {
+        const clean = String(rawFont || '').trim();
+        if (!clean || clean === 'system') return { stack: '', customFamily: '' };
+        if (THEME_FONT_STACKS[clean]) {
+          return {
+            stack: THEME_FONT_STACKS[clean],
+            customFamily: ['inter', 'manrope', 'serif', 'mono'].includes(clean) ? '__builtin_gf__' : ''
+          };
+        }
+        const safeName = clean.replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
+        if (!safeName) return { stack: '', customFamily: '' };
+        return {
+          stack: `"${safeName}", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`,
+          customFamily: safeName
+        };
+      };
+
+      const tFontRes = resolveCustomFontStack(found.titleFont);
+      const sFontRes = resolveCustomFontStack(found.storyFont);
+
+      if (tFontRes.customFamily === '__builtin_gf__' || sFontRes.customFamily === '__builtin_gf__') {
         if (!document.getElementById('tgThemeGoogleFonts')) {
           const gf = document.createElement('link');
           gf.id = 'tgThemeGoogleFonts';
@@ -245,10 +263,23 @@
           document.head.appendChild(gf);
         }
       }
-      if (tFontId !== 'system') root.style.setProperty('--title-font', THEME_FONT_STACKS[tFontId]);
+
+      [tFontRes.customFamily, sFontRes.customFamily].forEach(fam => {
+        if (!fam || fam === '__builtin_gf__') return;
+        const linkId = 'tgThemeCustomGF_' + fam.toLowerCase().replace(/[^a-z0-9]/g, '_');
+        if (!document.getElementById(linkId)) {
+          const gf = document.createElement('link');
+          gf.id = linkId;
+          gf.rel = 'stylesheet';
+          gf.href = `https://googleapis.com{encodeURIComponent(fam).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
+          document.head.appendChild(gf);
+        }
+      });
+
+      if (tFontRes.stack) root.style.setProperty('--title-font', tFontRes.stack);
       else root.style.removeProperty('--title-font');
 
-      if (sFontId !== 'system') root.style.setProperty('--story-font', THEME_FONT_STACKS[sFontId]);
+      if (sFontRes.stack) root.style.setProperty('--story-font', sFontRes.stack);
       else root.style.removeProperty('--story-font');
 
       const rawTitleSz = Number(found.titleSize);
@@ -23420,7 +23451,7 @@ if (text) {
             </div>
 
             <div class="theme-fonts-grid">
-              <div class="theme-palette-item" style="flex-direction:column; align-items:stretch; gap:6px;" title="Шрифт и размер заголовка статьи (стандарт: 32px)">
+                            <div class="theme-palette-item" style="flex-direction:column; align-items:stretch; gap:6px;" title="Шрифт и размер заголовка статьи (стандарт: 32px)">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
                   <span style="font-size:12px; color:var(--muted);">Заголовок:</span>
                   <select id="newThemeTitleFontSelect" style="padding:4px 6px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
@@ -23429,8 +23460,10 @@ if (text) {
                     <option value="manrope">Manrope</option>
                     <option value="inter">Inter</option>
                     <option value="mono">Mono</option>
+                    <option value="custom">Свой шрифт…</option>
                   </select>
                 </div>
+                <input type="text" id="newThemeTitleCustomFontInput" placeholder="Название на Google Fonts (напр. Montserrat)" maxlength="48" style="display:none; width:100%; box-sizing:border-box; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:5px; border-top:1px dashed var(--border-light);">
                   <span style="font-size:12px; color:var(--muted);">Размер:</span>
                   <input type="number" id="newThemeTitleSizeInput" min="20" max="56" value="32" title="Размер заголовка (px)" style="width:56px; padding:4px 6px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; font-weight:700; text-align:center; outline:none;">
@@ -23446,13 +23479,16 @@ if (text) {
                     <option value="manrope">Manrope</option>
                     <option value="serif">Lora (Serif)</option>
                     <option value="mono">Mono</option>
+                    <option value="custom">Свой шрифт…</option>
                   </select>
                 </div>
+                <input type="text" id="newThemeStoryCustomFontInput" placeholder="Название на Google Fonts (напр. PT Sans)" maxlength="48" style="display:none; width:100%; box-sizing:border-box; padding:4px 8px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:11.5px; outline:none;">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:5px; border-top:1px dashed var(--border-light);">
                   <span style="font-size:12px; color:var(--muted);">Размер:</span>
                   <input type="number" id="newThemeStorySizeInput" min="13" max="26" step="0.5" value="17.5" title="Размер текста (px)" style="width:56px; padding:4px 6px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; font-weight:700; text-align:center; outline:none;">
                 </div>
               </div>
+
             </div>
             <div id="panelCustomThemesList" style="border-top:1px dashed var(--border-light); padding-top:8px;"></div>
                        <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -25409,8 +25445,10 @@ if (text) {
       const newThemeLinkPicker = wrap.querySelector('#newThemeLinkPicker');
       const newThemeLinkHexInput = wrap.querySelector('#newThemeLinkHexInput');
       const newThemeTitleFontSelect = wrap.querySelector('#newThemeTitleFontSelect');
+      const newThemeTitleCustomFontInput = wrap.querySelector('#newThemeTitleCustomFontInput');
       const newThemeTitleSizeInput = wrap.querySelector('#newThemeTitleSizeInput');
       const newThemeStoryFontSelect = wrap.querySelector('#newThemeStoryFontSelect');
+      const newThemeStoryCustomFontInput = wrap.querySelector('#newThemeStoryCustomFontInput');
       const newThemeStorySizeInput = wrap.querySelector('#newThemeStorySizeInput');
       const newThemeSurfaceOpacityRange = wrap.querySelector('#newThemeSurfaceOpacityRange');
       const newThemeSurfaceOpacityVal = wrap.querySelector('#newThemeSurfaceOpacityVal');
@@ -25446,6 +25484,21 @@ if (text) {
       let workingCustomThemes = null;
       let hasUnsavedThemeDeletions = false;
       let deletedThemeNames = [];
+      const readSelectedFontValue = (selEl, customInp) => {
+        const mode = selEl?.value || 'system';
+        if (mode !== 'custom') return mode;
+        const clean = String(customInp?.value || '').replace(/[^a-zA-Z0-9\s\-_]/g, '').trim().slice(0, 48);
+        return clean || 'system';
+      };
+
+      const syncCustomFontInputsVisibility = () => {
+        if (newThemeTitleCustomFontInput) {
+          newThemeTitleCustomFontInput.style.display = newThemeTitleFontSelect?.value === 'custom' ? 'block' : 'none';
+        }
+        if (newThemeStoryCustomFontInput) {
+          newThemeStoryCustomFontInput.style.display = newThemeStoryFontSelect?.value === 'custom' ? 'block' : 'none';
+        }
+      };
 
       const getEditingThemeFormSnapshot = () => JSON.stringify({
         name: (newThemeNameInput?.value || '').trim(),
@@ -25458,9 +25511,9 @@ if (text) {
         codeColor: String(newThemeCodeHexInput?.value || '').trim().toUpperCase(),
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
         linkColor: String(newThemeLinkHexInput?.value || '').trim().toUpperCase(),
-        titleFont: newThemeTitleFontSelect?.value || 'system',
+        titleFont: readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput),
         titleSize: readValidTitleSize(),
-        storyFont: newThemeStoryFontSelect?.value || 'system',
+        storyFont: readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput),
         storySize: readValidStorySize(),
         surfaceOpacity: Number(newThemeSurfaceOpacityRange?.value || 75),
         imageUrl: pendingThemeImageUrl || ''
@@ -25543,9 +25596,9 @@ if (text) {
           codeColor: readValidHex(newThemeCodeHexInput, '#0D0F12'),
           accentColor: readValidHex(newThemeAccentHexInput, '#9E86FF'),
           linkColor: readValidHex(newThemeLinkHexInput, '#6EB5FF'),
-          titleFont: newThemeTitleFontSelect?.value || 'system',
+          titleFont: readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput),
           titleSize: readValidTitleSize(),
-          storyFont: newThemeStoryFontSelect?.value || 'system',
+          storyFont: readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput),
           storySize: readValidStorySize(),
           surfaceOpacity: isImg ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75))) : 100,
           ...(isImg && pendingThemeImageUrl ? { imageUrl: pendingThemeImageUrl } : {})
@@ -25659,11 +25712,32 @@ if (text) {
           };
         }
         syncColorResetButtons();
-
-        if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = PANEL_FONT_STACKS[thm.titleFont] ? thm.titleFont : 'system';
+        const rawTFont = String(thm.titleFont || 'system').trim();
+        if (PANEL_FONT_STACKS[rawTFont]) {
+          if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = rawTFont;
+          if (newThemeTitleCustomFontInput) newThemeTitleCustomFontInput.value = '';
+        } else if (rawTFont) {
+          if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = 'custom';
+          if (newThemeTitleCustomFontInput) newThemeTitleCustomFontInput.value = rawTFont;
+        } else {
+          if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = 'system';
+          if (newThemeTitleCustomFontInput) newThemeTitleCustomFontInput.value = '';
+        }
         if (newThemeTitleSizeInput) newThemeTitleSizeInput.value = String(thm.titleSize || 32);
-        if (newThemeStoryFontSelect) newThemeStoryFontSelect.value = PANEL_FONT_STACKS[thm.storyFont] ? thm.storyFont : 'system';
+
+        const rawSFont = String(thm.storyFont || 'system').trim();
+        if (PANEL_FONT_STACKS[rawSFont]) {
+          if (newThemeStoryFontSelect) newThemeStoryFontSelect.value = rawSFont;
+          if (newThemeStoryCustomFontInput) newThemeStoryCustomFontInput.value = '';
+        } else if (rawSFont) {
+          if (newThemeStoryFontSelect) newThemeStoryFontSelect.value = 'custom';
+          if (newThemeStoryCustomFontInput) newThemeStoryCustomFontInput.value = rawSFont;
+        } else {
+          if (newThemeStoryFontSelect) newThemeStoryFontSelect.value = 'system';
+          if (newThemeStoryCustomFontInput) newThemeStoryCustomFontInput.value = '';
+        }
         if (newThemeStorySizeInput) newThemeStorySizeInput.value = String(thm.storySize || 17.5);
+        syncCustomFontInputsVisibility();
         const op = thm.surfaceOpacity !== undefined ? Math.min(100, Math.max(10, Number(thm.surfaceOpacity))) : 75;
         if (newThemeSurfaceOpacityRange) newThemeSurfaceOpacityRange.value = String(op);
         if (newThemeSurfaceOpacityVal) newThemeSurfaceOpacityVal.textContent = `${op}%`;
@@ -25813,15 +25887,30 @@ if (text) {
         if (themePrevMiniLink) {
           themePrevMiniLink.style.color = linkHex;
         }
-        const tFontKey = newThemeTitleFontSelect?.value || 'system';
-        const sFontKey = newThemeStoryFontSelect?.value || 'system';
-        if (tFontKey !== 'system' || sFontKey !== 'system') ensurePanelFontsLoaded();
+                syncCustomFontInputsVisibility();
+        const tFontVal = readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput);
+        const sFontVal = readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput);
+        if (['inter', 'manrope', 'serif', 'mono'].includes(tFontVal) || ['inter', 'manrope', 'serif', 'mono'].includes(sFontVal)) {
+          ensurePanelFontsLoaded();
+        }
+        [tFontVal, sFontVal].forEach(fv => {
+          if (fv && fv !== 'system' && !PANEL_FONT_STACKS[fv]) {
+            const linkId = 'tgThemeCustomGF_' + fv.toLowerCase().replace(/[^a-z0-9]/g, '_');
+            if (!document.getElementById(linkId)) {
+              const gf = document.createElement('link');
+              gf.id = linkId;
+              gf.rel = 'stylesheet';
+              gf.href = `https://googleapis.com{encodeURIComponent(fv).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
+              document.head.appendChild(gf);
+            }
+          }
+        });
         if (themePrevMiniTitle) {
-          themePrevMiniTitle.style.fontFamily = PANEL_FONT_STACKS[tFontKey] || PANEL_FONT_STACKS.system;
+          themePrevMiniTitle.style.fontFamily = PANEL_FONT_STACKS[tFontVal] || `"${tFontVal}", sans-serif`;
           themePrevMiniTitle.style.fontSize = `${Math.round(readValidTitleSize() * 0.56)}px`;
         }
         if (themePrevMiniStory) {
-          themePrevMiniStory.style.fontFamily = PANEL_FONT_STACKS[sFontKey] || PANEL_FONT_STACKS.system;
+          themePrevMiniStory.style.fontFamily = PANEL_FONT_STACKS[sFontVal] || `"${sFontVal}", sans-serif`;
           themePrevMiniStory.style.fontSize = `${Math.round(readValidStorySize() * 0.74 * 10) / 10}px`;
         }
 
@@ -25879,7 +25968,7 @@ if (text) {
       bindColorPair(newThemeCodePicker, newThemeCodeHexInput);
       bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
       bindColorPair(newThemeLinkPicker, newThemeLinkHexInput);
-      [newThemeTitleFontSelect, newThemeTitleSizeInput, newThemeStoryFontSelect, newThemeStorySizeInput].forEach(el => {
+      [newThemeTitleFontSelect, newThemeTitleCustomFontInput, newThemeTitleSizeInput, newThemeStoryFontSelect, newThemeStoryCustomFontInput, newThemeStorySizeInput].forEach(el => {
         el?.addEventListener('input', updateLiveThemePreview);
         el?.addEventListener('change', updateLiveThemePreview);
       });
@@ -25923,9 +26012,12 @@ if (text) {
         };
         syncColorResetButtons();
         if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = 'system';
+        if (newThemeTitleCustomFontInput) newThemeTitleCustomFontInput.value = '';
         if (newThemeTitleSizeInput) newThemeTitleSizeInput.value = '32';
         if (newThemeStoryFontSelect) newThemeStoryFontSelect.value = 'system';
+        if (newThemeStoryCustomFontInput) newThemeStoryCustomFontInput.value = '';
         if (newThemeStorySizeInput) newThemeStorySizeInput.value = '17.5';
+        syncCustomFontInputsVisibility();
         if (newThemeSurfaceOpacityRange) newThemeSurfaceOpacityRange.value = '75';
         if (newThemeSurfaceOpacityVal) newThemeSurfaceOpacityVal.textContent = '75%';
         pendingThemeImageUrl = '';
@@ -26264,9 +26356,9 @@ if (text) {
         if (!accentColor) return;
                 const linkColor = readHexField(newThemeLinkHexInput, 'Цвет ссылок');
         if (!linkColor) return;
-        const titleFont = PANEL_FONT_STACKS[newThemeTitleFontSelect?.value] ? newThemeTitleFontSelect.value : 'system';
+        const titleFont = readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput);
         const titleSize = readValidTitleSize();
-        const storyFont = PANEL_FONT_STACKS[newThemeStoryFontSelect?.value] ? newThemeStoryFontSelect.value : 'system';
+        const storyFont = readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput);
         const storySize = readValidStorySize();
         const surfaceOpacity = type === 'image'
           ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75)))
