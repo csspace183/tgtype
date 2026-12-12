@@ -17943,12 +17943,13 @@ if (text) {
           const cfg = doc.exists ? doc.data() : {};
                    const incomingThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes : [];
           localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(incomingThemes));
-          const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
-                    if (activeCustomThemeId) {
+                    const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
+          if (activeCustomThemeId) {
             const targetThm = incomingThemes.find(t => t && t.id === activeCustomThemeId);
-            const isViewerAdm = Boolean(currentUser && isAdmin(currentUser));
+            const isCachedAdmin = localStorage.getItem('tgtype_is_admin') === '1';
+            const isViewerAdm = Boolean(currentUser ? isAdmin(currentUser) : (!window.__tgAuthReady && isCachedAdmin));
             const viewerCanPrem = Boolean(isViewerAdm || (currentUser && isLoginPremiumNow(getLoginName(currentUser))));
-            if (!targetThm || (!targetThm.premiumOnly && !isViewerAdm) || (targetThm.premiumOnly && !viewerCanPrem)) {
+            if (!targetThm || (window.__tgAuthReady && ((!targetThm.premiumOnly && !isViewerAdm) || (targetThm.premiumOnly && !viewerCanPrem)))) {
               localStorage.removeItem('tgtype_custom_theme_id');
               applyCustomThemeById('');
             } else {
@@ -18739,8 +18740,9 @@ if (text) {
             pendingAuthorMetaSync = null;
             renderArticleAuthorMeta(pMeta.rawLogin, pMeta.tailText, pMeta.ownerUid);
           }
-                   const login = getLoginName(user);
+                             const login = getLoginName(user);
           const adminFlag = Boolean(user && isAdmin(user));
+          localStorage.setItem('tgtype_is_admin', adminFlag ? '1' : '0');
           document.body.classList.toggle('is-admin-user', adminFlag);
           if (!user) {
             imgbbApiKey = '';
