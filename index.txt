@@ -25657,6 +25657,56 @@ if (text) {
         }
         stEl.textContent = `@font-face { font-family: "${famName}"; src: url("${dataUrl}"); font-weight: 100 900; font-display: swap; }`;
       };
+      const isUploadedFirebaseFont = (fontName) => {
+        const low = String(fontName || '').trim().toLowerCase();
+        if (!low) return false;
+        const list = Array.isArray(liveState.cfg.uploadedFontNames) ? liveState.cfg.uploadedFontNames : [];
+        return list.some(n => String(n).trim().toLowerCase() === low);
+      };
+
+      const deleteUploadedFirebaseFont = async (fontName, inpEl = null, statusEl = null) => {
+        const cleanName = String(fontName || '').trim();
+        const low = cleanName.toLowerCase();
+        if (!low || !db) return;
+        const safeKey = low.replace(/[^a-z0-9]/g, '_');
+        try {
+          await db.collection('custom_fonts').doc(safeKey).delete();
+          const curSavedList = Array.isArray(liveState.cfg.uploadedFontNames) ? liveState.cfg.uploadedFontNames : [];
+          const nextSavedList = curSavedList.filter(n => String(n).trim().toLowerCase() !== low);
+          await db.collection('settings').doc('global').set({ uploadedFontNames: nextSavedList }, { merge: true });
+          liveState.cfg.uploadedFontNames = nextSavedList;
+
+          try { localStorage.removeItem('tgtype_fb_font_data_' + safeKey); } catch (e) {}
+          document.getElementById('tgThemeFbFont_' + safeKey)?.remove();
+
+          [CUSTOM_TITLE_FONT_MEM_KEY, CUSTOM_STORY_FONT_MEM_KEY].forEach(mk => {
+            if ((localStorage.getItem(mk) || '').trim().toLowerCase() === low) {
+              localStorage.removeItem(mk);
+            }
+          });
+          [newThemeTitleCustomFontInput, newThemeStoryCustomFontInput].forEach(inp => {
+            if (inp && inp.value.trim().toLowerCase() === low) {
+              inp.value = '';
+            }
+          });
+          if (statusEl) {
+            if (statusEl._hideTimer) {
+              clearTimeout(statusEl._hideTimer);
+              statusEl._hideTimer = null;
+            }
+            statusEl.style.display = 'none';
+            statusEl.innerHTML = '';
+          }
+          updateLiveThemePreview();
+          const adminActor = getLoginName(currentUser);
+          writeSiteLog(adminActor
+            ? `${adminActor}: Удалён шрифт «${cleanName}» из Firebase`
+            : `Удалён шрифт «${cleanName}» из Firebase`);
+          showToast(`Шрифт «${cleanName}» удалён из базы`, true);
+        } catch (err) {
+          showToast('Ошибка удаления шрифта: ' + (err?.message || 'проверьте права Firestore'), true);
+        }
+      };
 
       const showFontAppliedFeedback = (cleanName, inpEl, statusEl, extraPrefix = '✓ Применён') => {
         if (inpEl) {
@@ -25669,7 +25719,16 @@ if (text) {
           if (statusEl._hideTimer) clearTimeout(statusEl._hideTimer);
           statusEl.style.display = 'block';
           statusEl.style.color = '#28a745';
-          statusEl.innerHTML = `${escapeHtml(extraPrefix)}: <b style="font-family:'${escapeHtml(cleanName)}', sans-serif; font-size:12.5px;">${escapeHtml(cleanName)}</b>`;
+          const canDelFb = isUploadedFirebaseFont(cleanName);
+          const delBtnHtml = canDelFb
+            ? ` <button type="button" class="gf-del-fb-active-btn" title="Удалить шрифт «${escapeHtml(cleanName)}» из Firebase и освободить место" style="background:none; border:1px solid rgba(217,83,79,0.55); color:#d9534f; border-radius:6px; padding:1px 6px; font-size:10.5px; cursor:pointer; margin-left:4px;">✕ Удалить</button>`
+            : '';
+          statusEl.innerHTML = `${escapeHtml(extraPrefix)}: <b style="font-family:'${escapeHtml(cleanName)}', sans-serif; font-size:12.5px;">${escapeHtml(cleanName)}</b>${delBtnHtml}`;
+          statusEl.querySelector('.gf-del-fb-active-btn')?.addEventListener('click', ev => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            deleteUploadedFirebaseFont(cleanName, inpEl, statusEl);
+          });
           statusEl._hideTimer = setTimeout(() => {
             statusEl._hideTimer = null;
             if (inpEl && !inpEl.value.trim()) {
@@ -25909,20 +25968,28 @@ if (text) {
             }
             return;
           }
-
           if (statusEl) {
             statusEl.style.display = 'block';
             statusEl.style.color = 'var(--muted)';
             statusEl.innerHTML = `<div style="margin-bottom:5px;">Найдено (${candidates.length}) — выберите:</div><div class="gf-found-chips" style="display:flex; flex-wrap:wrap; gap:5px;"></div>`;
             const chipsBox = statusEl.querySelector('.gf-found-chips');
             candidates.slice(0, 12).forEach(fontName => {
-              const chip = document.createElement('button');
-              chip.type = 'button';
+              const isFbFont = isUploadedFirebaseFont(fontName);
+              const chip = document.createElement('span');
               chip.className = 'panel-online-btn';
-              chip.style.cssText = 'padding:3px 9px; font-size:11.5px; border-radius:999px;';
-              chip.textContent = fontName;
-              chip.addEventListener('click', () => {
+              chip.style.cssText = 'display:inline-flex; align-items:center; gap:5px; padding:3px 9px; font-size:11.5px; border-radius:999px; cursor:pointer;'
+                + (isFbFont ? ' border-color:rgba(245,176,20,0.65); color:#f5b014;' : '');
+              chip.title = isFbFont ? `${fontName} (загружен в Firebase)` : fontName;
+              chip.innerHTML = `<span>${escapeHtml(fontName)}</span>${isFbFont ? '<button type="button" class="gf-chip-del-btn" title="Удалить шрифт из Firebase и освободить место" style="background:none; border:none; color:#d9534f; font-size:11px; font-weight:700; padding:0 1px; cursor:pointer; line-height:1;">✕</button>' : ''}`;
+              chip.addEventListener('click', ev => {
+                if (ev.target.closest('.gf-chip-del-btn')) return;
                 loadAndApplyExactGoogleFont(fontName, inpEl, statusEl);
+              });
+              chip.querySelector('.gf-chip-del-btn')?.addEventListener('click', async ev => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                await deleteUploadedFirebaseFont(fontName, inpEl, null);
+                chip.remove();
               });
               chipsBox.appendChild(chip);
             });
