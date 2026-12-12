@@ -12810,6 +12810,70 @@
         }
         return;
       }
+                  if (e.key === 'Enter' && e.shiftKey) {
+        const sel = window.getSelection();
+        const node = sel?.anchorNode;
+        const el = node?.nodeType === 3 ? node.parentElement : node;
+        const li = el?.closest('li');
+        const listEl = li?.closest('ul, ol');
+        if (li && listEl && storyEl.contains(listEl)) {
+          e.preventDefault();
+          e.stopPropagation();
+          pushStoryUndoState();
+
+          const curRange = sel.getRangeAt(0);
+          const afterRange = document.createRange();
+          afterRange.setStart(curRange.endContainer, curRange.endOffset);
+          afterRange.setEndAfter(li.lastChild || li);
+          const tailFrag = afterRange.extractContents();
+
+          const nextLis = [];
+          let sib = li.nextElementSibling;
+          while (sib) {
+            const nxt = sib.nextElementSibling;
+            nextLis.push(sib);
+            sib.remove();
+            sib = nxt;
+          }
+
+          const p = document.createElement('p');
+          p.appendChild(tailFrag);
+          p.innerHTML = p.innerHTML
+            .replace(/^(?:\s|&nbsp;|<br\s*\/?>)+/gi, '')
+            .replace(/(?:\s|&nbsp;|<br\s*\/?>)+$/gi, '');
+          if (!p.textContent.trim() && !p.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+            p.innerHTML = '<br>';
+          }
+
+          if (!li.textContent.trim() && !li.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
+            li.remove();
+          }
+
+          if (listEl.children.length === 0) {
+            listEl.replaceWith(p);
+          } else {
+            listEl.after(p);
+          }
+
+          if (nextLis.length > 0) {
+            const nextList = document.createElement(listEl.tagName.toLowerCase());
+            nextLis.forEach(item => nextList.appendChild(item));
+            p.after(nextList);
+          }
+
+          const nextRange = document.createRange();
+          nextRange.setStart(p, 0);
+          nextRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(nextRange);
+
+          updateActiveFormatButtons();
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+      }
+
             if (e.key === 'Enter' && !e.shiftKey) {
 
         const sel = window.getSelection();
