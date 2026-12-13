@@ -15403,31 +15403,33 @@ document.addEventListener('click', e => {
           levels.sort((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px));
           return levels[0].tag;
         };
-                              let targetTag = tag.toLowerCase();
-                              let pastedHeadingPx = 0;
-                       if (/^H[1-6]$/.test(tag)) {
+        let targetTag = tag.toLowerCase();
+        let pastedHeadingPx = 0;
+        const defaultHeadingPxMap = { H1: 32, H2: 26, H3: 22, H4: 18, H5: 16, H6: 14 };
+        if (/^H[1-6]$/.test(tag)) {
           const ownFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
-          const childFsEl = !ownFs && node.querySelector ? node.querySelector('[style*="font-size"]') : null;
-          const rawFsStr = ownFs || (childFsEl ? String(childFsEl.style.fontSize || '').trim() : '');
-          pastedHeadingPx = parseCssFontPx(rawFsStr);
-          if (pastedHeadingPx > 0) {
-            targetTag = pickNearestHeadingTag(pastedHeadingPx);
-          } else {
-            if (tag === 'H1' || tag === 'H2') targetTag = 'h2';
-            else if (tag === 'H3') targetTag = 'h3';
-            else targetTag = 'h4';
-          }
+          const parentFsEl = !ownFs && node.parentElement && node.parentElement.closest ? node.parentElement.closest('[style*="font-size"]') : null;
+          const childFsEl = !ownFs && !parentFsEl && node.querySelector ? node.querySelector('[style*="font-size"]') : null;
+          const rawFsStr = ownFs
+            || (parentFsEl ? String(parentFsEl.style.fontSize || '').trim() : '')
+            || (childFsEl ? String(childFsEl.style.fontSize || '').trim() : '');
+          pastedHeadingPx = parseCssFontPx(rawFsStr) || defaultHeadingPxMap[tag] || 18;
+          targetTag = pickNearestHeadingTag(pastedHeadingPx);
         }
         if (tag === 'FONT') targetTag = 'span';
-                const rawFw = (node.style && node.style.fontWeight ? String(node.style.fontWeight).trim().toLowerCase() : '');
+        const rawFw = (node.style && node.style.fontWeight ? String(node.style.fontWeight).trim().toLowerCase() : '');
         const rawFsStyle = (node.style && node.style.fontStyle ? String(node.style.fontStyle).trim().toLowerCase() : '');
         const rawTd = (node.style && (node.style.textDecorationLine || node.style.textDecoration)
           ? String(node.style.textDecorationLine || node.style.textDecoration).trim().toLowerCase()
           : '');
         const rawSpanFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
         const spanPx = parseCssFontPx(rawSpanFs);
-        const isBoldWeight = tag === 'B' || tag === 'STRONG' || rawFw === 'bold' || rawFw === 'bolder' || Number(rawFw) >= 600;
-        if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 17 && isBoldWeight) {
+        const isBoldWeight = tag === 'B' || tag === 'STRONG' || rawFw === 'bold' || rawFw === 'bolder' || Number(rawFw) >= 500;
+        const hasInlineSiblings = Boolean(
+          (node.previousSibling && String(node.previousSibling.textContent || '').trim()) ||
+          (node.nextSibling && String(node.nextSibling.textContent || '').trim())
+        );
+        if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 18 && isBoldWeight && !hasInlineSiblings) {
           targetTag = pickNearestHeadingTag(spanPx);
           pastedHeadingPx = spanPx;
         } else if ((tag === 'B' || tag === 'STRONG') && (rawFw === 'normal' || rawFw === '400' || rawFw === '300')) {
@@ -15471,8 +15473,8 @@ document.addEventListener('click', e => {
           if (align && ['center', 'right', 'left', 'justify'].includes(align.toLowerCase())) {
             el.style.textAlign = align.toLowerCase();
           }
-          if (pastedHeadingPx > 0) {
-            el.style.fontSize = `${pastedHeadingPx}px`;
+                    if (pastedHeadingPx > 0) {
+            el.style.setProperty('font-size', `${pastedHeadingPx}px`, 'important');
           }
         }
         const isAccentNode = node.getAttribute?.('data-theme-color') === 'accent' || /var\(--accent\)/i.test(node.style?.color || '');
