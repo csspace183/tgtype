@@ -12524,6 +12524,41 @@
 
     // Удаляем явно выбранные карточки, независимо от стороны курсора.
     let heldBlockDelete = '';
+    function removeBlankBeforeCard(e, sel) {
+      if (!sel?.rangeCount || !sel.isCollapsed || !storyEl.isContentEditable ||
+          e.isComposing || !e.cancelable || !storyEl.contains(sel.anchorNode)) return false;
+      const r = sel.getRangeAt(0);
+      const rootPoint = r.startContainer === storyEl;
+      let line = rootPoint ? storyEl.childNodes[r.startOffset] : r.startContainer;
+      while (line && line.parentNode !== storyEl) line = line.parentNode;
+      if (!line) return false;
+      const stop = () => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        heldBlockDelete = 'Backspace';
+        return true;
+      };
+      if (rootPoint && r.startOffset === 0 && isEdgeTargetBlock(line)) return stop();
+      if (line.nodeType === 1) {
+        if (!line.matches('br,p,div') || isSpecialBlock(line) ||
+            line.querySelector('img,iframe,video,audio,hr,pre,table,ul,ol,[contenteditable="false"]') ||
+            line.querySelectorAll('br').length > 1) return false;
+      } else if (line.nodeType !== 3) return false;
+      if (line.textContent.replace(/[\u200B\uFEFF]/g,'')) return false;
+      let next = line.nextSibling;
+      while (next && next.nodeType === 3 && !next.textContent.trim()) next = next.nextSibling;
+      if (!isEdgeTargetBlock(next)) return false;
+      stop();
+      clearEdgeCaret();
+      storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
+      pushStoryUndoState();
+      line.remove();
+      placeCaretAtBlockEdge(next, 'before');
+      updatePublishState();
+      saveDraftToLocal();
+      return true;
+    }
+
     window.addEventListener('keyup', e => {
       if (e.key === heldBlockDelete) heldBlockDelete = '';
     }, true);
@@ -12582,6 +12617,7 @@
         const selAll = window.getSelection();
         const curEdge = getEdgeCaretState();
         const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block, .tg-hr-block.is-selected-block, .tg-ymusic-embed.is-selected-block, .tg-cloud-media.is-selected-block, .tg-archive-card.is-selected-block'));
+        if (e.key === 'Backspace' && removeBlankBeforeCard(e, selAll)) return;
         if (deletePickedCards(e, curEdge, selectedBlocks)) return;
         const hasRangeInStory = selAll && selAll.rangeCount && !selAll.isCollapsed &&
           (selAll.anchorNode === storyEl || storyEl.contains(selAll.anchorNode));
@@ -15262,6 +15298,7 @@ document.addEventListener('click', e => {
     });
                storyEl.addEventListener('beforeinput', e => {
       if (isApplyingUndoRedo || isViewMode) return;
+      if (e.inputType === 'deleteContentBackward' && removeBlankBeforeCard(e, window.getSelection())) return;
       if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
         e.preventDefault();
         if (e.inputType === 'historyUndo') applyStoryUndo();
