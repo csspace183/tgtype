@@ -15383,6 +15383,14 @@ document.addEventListener('click', e => {
           return `src='__TG_IMG_SLOT_${idx}__'`;
         });
       const doc = new DOMParser().parseFromString(lightHtml, 'text/html');
+      if (fromClipboard === true && isWordClipboard(lightHtml)) {
+        // Размер обычного текста берём из текущей темы.
+        doc.body.querySelectorAll('p,div,span,b,strong,i,em,font').forEach(el => {
+          if (!el.closest('h1,h2,h3,h4,h5,h6,[role="heading"],pre,code')) {
+            el.style.removeProperty('font-size');
+          }
+        });
+      }
       if (fromClipboard === true) {
         const last = doc.body.lastElementChild;
         if (last?.matches('br.Apple-interchange-newline') && last.previousElementSibling &&
@@ -15806,6 +15814,45 @@ document.addEventListener('click', e => {
       }
       return container.innerHTML;
     }
+    function isWordClipboard(html) {
+      return /\bMso\w+|\bmso-[\w-]+\s*:|urn:schemas-microsoft-com:office:word|Microsoft(?: Office)? Word|WordSection\d+|\bSCXW\d+|<o:p\b/i.test(html);
+    }
+
+    function trimWordTail(box) {
+      if (!box.textContent.trim()) return;
+      const blank = n => !n.textContent.replace(/[\s\u200B\uFEFF]/g, '') &&
+        (n.nodeType === 3 || (n.matches('p,div,br,span,font,b,strong,em,i,u,s') &&
+         !n.querySelector('img,iframe,video,audio,hr,pre,ul,ol,table,[contenteditable="false"]')));
+      let host = box;
+      while (host) {
+        while (host.lastChild && blank(host.lastChild)) host.lastChild.remove();
+        const end = host.lastChild;
+        host = end?.nodeType === 1 && end.matches('p,div,span,b,strong,i,em,font,u,s') ? end : null;
+      }
+    }
+
+    function setPasteEnd(r, last, word) {
+      if (word && last.nodeType === 1 && last.textContent.trim()) {
+        const walk = document.createTreeWalker(last, NodeFilter.SHOW_TEXT);
+        let end = null;
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          if (t.data.trim()) end = t;
+        }
+        if (end && !end.parentElement.closest('[contenteditable="false"]')) {
+          r.setStart(end, end.length);
+          r.collapse(true);
+          return;
+        }
+      }
+      if (last.matches?.('h1,h2,h3,h4')) {
+        r.selectNodeContents(last);
+        r.collapse(false);
+      } else {
+        r.setStartAfter(last);
+        r.collapse(true);
+      }
+    }
+
     storyEl.addEventListener('paste', async e => {
       const cd = e.clipboardData || window.clipboardData;
 
@@ -16108,10 +16155,15 @@ document.addEventListener('click', e => {
           }
         }
 
+        const wordPaste = isWordClipboard(html);
         let cleanHtml = sanitizePastedHtml(html, true);
         if (cleanHtml.trim()) {
           const tmpCompressBox = document.createElement('div');
           tmpCompressBox.innerHTML = cleanHtml;
+          if (wordPaste) {
+            trimWordTail(tmpCompressBox);
+            cleanHtml = tmpCompressBox.innerHTML;
+          }
           const pastedImgs = Array.from(tmpCompressBox.querySelectorAll('img')).filter(im => im.src && im.src.startsWith('data:image/'));
           if (pastedImgs.length > 0) {
             pastedImgs.forEach(im => {
@@ -16159,8 +16211,11 @@ document.addEventListener('click', e => {
             }
             if (lastInserted && sel) {
               const r = document.createRange();
-              r.setStartAfter(lastInserted);
-              r.collapse(true);
+              if (wordPaste) setPasteEnd(r, lastInserted, true);
+              else {
+                r.setStartAfter(lastInserted);
+                r.collapse(true);
+              }
               sel.removeAllRanges();
               sel.addRange(r);
             }
@@ -16297,13 +16352,7 @@ document.addEventListener('click', e => {
             }
             range.insertNode(frag);
             if (lastInserted) {
-                            if (lastInserted.matches?.('h1,h2,h3,h4')) {
-                range.selectNodeContents(lastInserted);
-                range.collapse(false);
-              } else {
-                range.setStartAfter(lastInserted);
-                range.collapse(true);
-              }
+              setPasteEnd(range, lastInserted, wordPaste);
               sel.removeAllRanges();
               sel.addRange(range);
             }
