@@ -26814,17 +26814,30 @@ if (text) {
         const isLightSlot = slotChoice === 'light' || (!slotChoice && lum > 155);
         const labelRu = isLightSlot ? 'светлая' : 'тёмная';
         const constName = isLightSlot ? 'STATIC_DEFAULT_LIGHT_THEME' : 'STATIC_DEFAULT_DARK_THEME';
-        const exportObj = {
+                const baseObj = isLightSlot ? STATIC_DEFAULT_LIGHT_THEME : STATIC_DEFAULT_DARK_THEME;
+        const fullObj = {
           ...draft,
           id: isLightSlot ? '__static_light__' : '__static_dark__',
           name: isLightSlot ? 'Светлая' : 'Тёмная',
           base: isLightSlot ? 'light' : 'dark',
           premiumOnly: false
         };
+        const diffObj = {};
+        Object.keys(fullObj).forEach(k => {
+          if (JSON.stringify(fullObj[k]) !== JSON.stringify(baseObj[k])) {
+            diffObj[k] = fullObj[k];
+          }
+        });
+        const diffKeys = Object.keys(diffObj);
+        if (!diffKeys.length) {
+          if (themeAccessPopover) themeAccessPopover.style.display = 'none';
+          showToast(`Отличий от основной (${labelRu}) нет`);
+          return;
+        }
+        const diffLines = diffKeys.map(k => `      ${JSON.stringify(k)}: ${JSON.stringify(diffObj[k])},`);
         const snippet = [
-          `    // Основная ${labelRu} начало`,
-          `    const ${constName} = ${JSON.stringify(exportObj, null, 2).replace(/\n/g, '\n    ')};`,
-          `    // Основная ${labelRu} конец`
+          `    // Изменения для основной (${labelRu}):`,
+          ...diffLines
         ].join('\n');
         navigator.clipboard?.writeText(snippet).catch(() => {});
         const blob = new Blob([snippet + '\n'], { type: 'text/plain;charset=utf-8' });
