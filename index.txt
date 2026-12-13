@@ -24369,17 +24369,26 @@ if (text) {
                 <option value="color">Сплошной цвет</option>
                 <option value="image">Картинка с фоном</option>
               </select>
-                                     <div style="display:inline-flex; flex-direction:column; gap:6px; align-items:stretch;">
-                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#58a6ff; font-weight:600; cursor:pointer; padding:5px 9px; border:1px solid rgba(88, 166, 255, 0.35); border-radius:8px; background:rgba(88, 166, 255, 0.08); user-select:none;">
-                  <input type="checkbox" id="newThemePremiumOnlyCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
-                  <span>Премиум</span>
-                </label>
-                <select id="defaultThemeSlotSelect" style="display:none; padding:5px 8px; border:1px solid rgba(255, 255, 255, 0.16); border-radius:8px; background:#1c2128; color:#e6edf3; font-size:12px; outline:none;">
-                  <option value="">Сделать основной</option>
-                  <option value="light">Светлой</option>
-                  <option value="dark">Тёмной</option>
-                </select>
-              </div>
+                                                  <label id="themeAccessWrap" style="position:relative; display:inline-flex; align-items:center;">
+                <button type="button" id="themeAccessBtn" class="panel-online-btn" style="padding:6px 10px; font-size:12px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">
+                  <span id="themeAccessBtnLabel">Доступ</span>
+                  <span style="font-size:10px; opacity:0.75;">▾</span>
+                </button>
+                <div id="themeAccessPopover" style="display:none; position:absolute; top:calc(100% + 6px); right:0; z-index:45; min-width:190px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--popover-bg); box-shadow:0 10px 26px var(--shadow); flex-direction:column; gap:8px;">
+                  <div style="display:flex; align-items:center; gap:6px; font-size:12px; color:#58a6ff; font-weight:600; cursor:pointer; user-select:none;">
+                    <input type="checkbox" id="newThemePremiumOnlyCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
+                    <span>Премиум</span>
+                  </div>
+                  <div id="defaultThemeSlotRow" style="display:none; flex-direction:column; gap:4px; padding-top:8px; border-top:1px dashed var(--border-light);">
+                    <span style="font-size:11px; color:var(--muted);">Основная тема</span>
+                    <select id="defaultThemeSlotSelect" style="width:100%; padding:5px 8px; border:1px solid rgba(255, 255, 255, 0.16); border-radius:8px; background:#1c2128; color:#e6edf3; font-size:12px; outline:none;">
+                      <option value="">Нет</option>
+                      <option value="light">Светлая</option>
+                      <option value="dark">Тёмная</option>
+                    </select>
+                  </div>
+                </div>
+              </label>
             </div>
                         <div id="newThemeImageControls" style="display:none; flex-direction:column; gap:8px;">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -26644,22 +26653,54 @@ if (text) {
       const pickThemeImageBtn = wrap.querySelector('#pickThemeImageBtn');
       const newThemeImageFileInput = wrap.querySelector('#newThemeImageFileInput');
       const newThemeImageStatus = wrap.querySelector('#newThemeImageStatus');
+      const themeAccessBtn = wrap.querySelector('#themeAccessBtn');
+      const themeAccessBtnLabel = wrap.querySelector('#themeAccessBtnLabel');
+      const themeAccessPopover = wrap.querySelector('#themeAccessPopover');
+      const defaultThemeSlotRow = wrap.querySelector('#defaultThemeSlotRow');
       const defaultThemeSlotSelect = wrap.querySelector('#defaultThemeSlotSelect');
+      themeAccessBtn?.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!themeAccessPopover) return;
+        const willOpen = themeAccessPopover.style.display !== 'flex';
+        themeAccessPopover.style.display = willOpen ? 'flex' : 'none';
+      });
+      themeAccessPopover?.addEventListener('click', ev => ev.stopPropagation());
+      document.addEventListener('click', () => {
+        if (themeAccessPopover) themeAccessPopover.style.display = 'none';
+      });
       const syncDefaultSlotBtns = () => {
-        if (!defaultThemeSlotSelect) return;
         const isSavedCustom = Boolean(
           editingThemeId &&
           !editingThemeId.startsWith('__builtin_') &&
           editingThemeId !== '__temp_preview__'
         );
-        defaultThemeSlotSelect.style.setProperty('display', isSavedCustom ? 'block' : 'none', 'important');
+        if (defaultThemeSlotRow) {
+          defaultThemeSlotRow.style.display = isSavedCustom ? 'flex' : 'none';
+        }
         const curLight = String(liveState.cfg.defaultLightThemeId || '').trim();
         const curDark = String(liveState.cfg.defaultDarkThemeId || '').trim();
-        const curVal = curLight === editingThemeId ? 'light' : (curDark === editingThemeId ? 'dark' : '');
-        defaultThemeSlotSelect.value = curVal;
-        defaultThemeSlotSelect.style.borderColor = curVal ? '#2ea043' : 'rgba(255, 255, 255, 0.16)';
-        defaultThemeSlotSelect.style.color = curVal ? '#2ea043' : '#e6edf3';
+        const curVal = (isSavedCustom && curLight === editingThemeId)
+          ? 'light'
+          : ((isSavedCustom && curDark === editingThemeId) ? 'dark' : '');
+        if (defaultThemeSlotSelect) {
+          defaultThemeSlotSelect.value = curVal;
+          defaultThemeSlotSelect.style.borderColor = curVal ? '#2ea043' : 'rgba(255, 255, 255, 0.16)';
+          defaultThemeSlotSelect.style.color = curVal ? '#2ea043' : '#e6edf3';
+        }
+        const isPremOn = Boolean(newThemePremiumOnlyCheck?.checked);
+        if (themeAccessBtnLabel) {
+          themeAccessBtnLabel.textContent = curVal === 'light'
+            ? 'Осн. светлая'
+            : (curVal === 'dark' ? 'Осн. тёмная' : (isPremOn ? 'Премиум' : 'Доступ'));
+        }
+        if (themeAccessBtn) {
+          themeAccessBtn.style.borderColor = curVal ? '#2ea043' : (isPremOn ? 'rgba(88, 166, 255, 0.45)' : '');
+          themeAccessBtn.style.color = curVal ? '#2ea043' : (isPremOn ? '#58a6ff' : '');
+        }
       };
+      newThemePremiumOnlyCheck?.addEventListener('change', syncDefaultSlotBtns);
+
       defaultThemeSlotSelect?.addEventListener('change', async () => {
         if (!editingThemeId || editingThemeId.startsWith('__builtin_') || editingThemeId === '__temp_preview__') return;
         const choice = defaultThemeSlotSelect.value;
