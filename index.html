@@ -2636,7 +2636,12 @@
       border-radius: 11px;
     }
 
-    #story .tg-code-block.is-edge-caret-before::before,
+    #story .tg-code-block.is-edge-caret-before:not(.is-selected-block) {
+      box-shadow: 0 -4px 0 -1px var(--accent, #398cff);
+    }
+    #story .tg-code-block.is-edge-caret-after:not(.is-selected-block) {
+      box-shadow: 0 4px 0 -1px var(--accent, #398cff);
+    }
     #story .tg-ymusic-embed.is-edge-caret-before::before,
     #story .tg-img-block.is-edge-caret-before::before,
     #story .tg-cloud-media.is-edge-caret-before::before,
@@ -2652,7 +2657,6 @@
       pointer-events: none;
       z-index: 10;
     }
-    #story .tg-code-block.is-edge-caret-after::after,
     #story .tg-ymusic-embed.is-edge-caret-after::after,
     #story .tg-img-block.is-edge-caret-after::before,
     #story .tg-cloud-media.is-edge-caret-after::after,
@@ -10777,6 +10781,7 @@
       updateActiveFormatButtons();
     }
                 document.addEventListener('mousedown', e => {
+      if (e.target.closest('#codeBtn')) return;
       if (!e.target.closest('.tg-code-block, .tg-ymusic-embed, .tg-img-block, .tg-hr-block, .tg-cloud-media, .tg-archive-card')) {
         clearEdgeCaret();
       }
@@ -11336,7 +11341,11 @@
 
       if (edgeState && edgeState.block && storyEl.contains(edgeState.block)) {
         clearEdgeCaret();
-        if (edgeState.side === 'before') edgeState.block.before(block, afterP);
+        if (opts.emptyInsert && edgeState.block.classList.contains('tg-code-block')) {
+          if (edgeState.side === 'before') edgeState.block.before(block);
+          else if (edgeState.block.nextSibling) edgeState.block.after(block);
+          else edgeState.block.after(block, afterP);
+        } else if (edgeState.side === 'before') edgeState.block.before(block, afterP);
         else edgeState.block.after(block, afterP);
       } else if (opts.emptyInsert && activeRange) {
         const node = activeRange.startContainer;
@@ -12655,6 +12664,18 @@
       const edgeState = getEdgeCaretState();
       if (edgeState) {
         const { block: activeEdge, side } = edgeState;
+        if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+            activeEdge.matches('.tg-code-block.is-selected-block') &&
+            ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const after = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+          const selected = Array.from(storyEl.querySelectorAll('.is-selected-block'));
+          const boundary = after ? selected[selected.length - 1] : selected[0];
+          selected.forEach(b => b.classList.remove('is-selected-block'));
+          placeCaretAtBlockEdge(boundary || activeEdge, after ? 'after' : 'before');
+          return;
+        }
         const sel = window.getSelection();
 
         if (e.key === 'Backspace' || e.key === 'Delete') {
