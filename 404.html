@@ -15429,6 +15429,11 @@ document.addEventListener('click', e => {
           if (px >= 20) return 'h3';
           return 'h4';
         };
+        const ownStyleStr = node.getAttribute ? String(node.getAttribute('style') || '') : '';
+        const ownFsMatch = ownStyleStr.match(/font-size\s*:\s*([^;]+)/i);
+        const ownFwMatch = ownStyleStr.match(/font-weight\s*:\s*([^;]+)/i);
+        const ownPx = ownFsMatch ? parseCssFontPx(ownFsMatch[1]) : 0;
+        const ownFw = ownFwMatch ? ownFwMatch[1].trim().toLowerCase() : '';
         let targetTag = tag.toLowerCase();
         let pastedHeadingPx = 0;
         const ancestorH = node.closest ? node.closest('h1, h2, h3, h4, h5, h6') : null;
@@ -15436,31 +15441,28 @@ document.addEventListener('click', e => {
         const rawTd = (node.style && (node.style.textDecorationLine || node.style.textDecoration)
           ? String(node.style.textDecorationLine || node.style.textDecoration).trim().toLowerCase()
           : '');
-               const effFw = readNodeFontWeight(node);
+        const effFw = ownFw || readNodeFontWeight(node);
         const rawFw = effFw;
-        const effPx = readNodeFontPx(node);
+        const effPx = ownPx || readNodeFontPx(node);
         const isBoldWeight = tag === 'B' || tag === 'STRONG'
-          || effFw === 'bold' || effFw === 'bolder' || Number(effFw) >= 500
+          || ownFw === 'bold' || ownFw === 'bolder' || Number(ownFw) >= 600
           || Boolean(ancestorH);
-        const hasTextSiblings = Boolean(
-          (node.previousSibling && String(node.previousSibling.textContent || '').trim()) ||
-          (node.nextSibling && String(node.nextSibling.textContent || '').trim())
-        );
+        const isTopLevelNode = Boolean(node.parentElement === doc.body);
         if (/^H[1-6]$/.test(tag)) {
           targetTag = headingTagFromSource(tag, effPx);
           if (effPx >= 14) pastedHeadingPx = effPx;
         } else if (ancestorH && (tag === 'SPAN' || tag === 'B' || tag === 'STRONG')) {
           targetTag = 'span';
-        } else if (tag === 'SPAN' && !hasTextSiblings && !(node.closest && node.closest('p, li, blockquote')) && (effPx >= 17 || isBoldWeight)) {
+        } else if (isTopLevelNode && (tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && effPx >= 18) {
           targetTag = headingTagFromSource('', effPx);
-          if (effPx >= 14) pastedHeadingPx = effPx;
+          pastedHeadingPx = effPx;
         } else if (tag === 'FONT') {
           targetTag = 'span';
-        } else if ((tag === 'B' || tag === 'STRONG') && (effFw === 'normal' || effFw === '400' || effFw === '300')) {
-
+        } else if ((tag === 'B' || tag === 'STRONG') && (ownFw === 'normal' || ownFw === '400' || ownFw === '300')) {
           targetTag = 'span';
-        } else if (tag === 'SPAN' && (rawFw === 'bold' || rawFw === 'bolder' || Number(rawFw) >= 600)) {
+        } else if (tag === 'SPAN' && (ownFw === 'bold' || ownFw === 'bolder' || Number(ownFw) >= 600)) {
           targetTag = 'strong';
+
         } else if (tag === 'SPAN' && rawFsStyle === 'italic') {
           targetTag = 'em';
         } else if (tag === 'SPAN' && rawTd.includes('underline')) {
