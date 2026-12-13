@@ -2268,21 +2268,26 @@
       display: inline-block;
     }
     #story p:last-child, #story div:last-child { margin-bottom: 0; }
-    #story h2 {
-      font-family: var(--title-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
-      font-size: clamp(30px, 6vw, 44px);
-      font-weight: 800;
-      line-height: 1.12;
-      letter-spacing: -.02em;
+       #story h1,
+    #story h2,
+    #story h3 {
+      font-family: inherit;
+      font-weight: 700;
+      line-height: 1.3;
+      letter-spacing: normal;
       margin: 0 0 14px !important;
     }
-       #story h3 {
-      font-family: var(--title-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
-      font-size: clamp(24px, 4.6vw, 30px);
-      font-weight: 700;
-      line-height: 1.2;
-      letter-spacing: -.01em;
-      margin: 0 0 6px !important;
+
+    #story h1 {
+      font-size: 26px;
+    }
+
+    #story h2 {
+      font-size: 24px;
+    }
+
+    #story h3 {
+      font-size: 22px;
     }
             #story h4 {
       font-family: var(--title-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
@@ -15402,7 +15407,8 @@ document.addEventListener('click', e => {
             else if (px >= 20) targetTag = 'h3';
             else targetTag = 'h4';
           } else {
-            if (tag === 'H1' || tag === 'H2') targetTag = 'h2';
+            if (tag === 'H1') targetTag = 'h1';
+            else if (tag === 'H2') targetTag = 'h2';
             else if (tag === 'H3') targetTag = 'h3';
             else targetTag = 'h4';
           }
@@ -15887,9 +15893,72 @@ document.addEventListener('click', e => {
               }
               range.collapse(true);
             }
-            const tmpWrap = document.createElement('div');
-            tmpWrap.innerHTML = cleanHtml;
-            const hasBlockItem = Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol'));
+                        const tmpWrap = document.createElement('div');
+            tmpWrap.innerHTML = cleanHtml.trim();
+
+            // Убираем пустой хвост после тройного клика
+            const lastBlock = tmpWrap.lastElementChild;
+            if (
+              lastBlock?.matches('h1,h2,h3,h4,h5,h6,p') &&
+              lastBlock.previousElementSibling &&
+              !lastBlock.textContent.trim() &&
+              !lastBlock.querySelector('img,iframe,video,audio,hr')
+            ) {
+              lastBlock.remove();
+            }
+
+            const pasteStart = range.startContainer.nodeType === 3
+              ? range.startContainer.parentElement
+              : range.startContainer;
+
+            const pasteLine = pasteStart?.closest(
+              'p,div,h1,h2,h3,h4,h5,h6'
+            );
+
+            const isEmptyPasteLine = Boolean(
+              pasteLine &&
+              pasteLine !== storyEl &&
+              storyEl.contains(pasteLine) &&
+              !pasteLine.textContent.replace(/[\u200B\s]/g, '') &&
+              !pasteLine.querySelector('img,iframe,video,audio,hr,.tg-code-block')
+            );
+
+            // Восстанавливаем заголовок при выделении мышкой
+            if (
+              isEmptyPasteLine &&
+              !tmpWrap.children.length &&
+              tmpWrap.textContent.trim()
+            ) {
+              const normalize = value =>
+                value.replace(/\u200B/g, '').replace(/\s+/g, ' ').trim();
+
+              const incoming = normalize(tmpWrap.textContent);
+
+              const levels = new Set(
+                Array.from(storyEl.querySelectorAll('h1,h2,h3,h4,h5,h6'))
+                  .filter(h => normalize(h.textContent) === incoming)
+                  .map(h => h.localName)
+              );
+
+              if (levels.size === 1) {
+                const restored = document.createElement([...levels][0]);
+                restored.textContent = tmpWrap.textContent;
+                tmpWrap.replaceChildren(restored);
+              }
+            }
+
+            // Не вкладываем заголовки и абзацы в пустую строку
+            const containsTextBlocks = Boolean(
+              tmpWrap.querySelector('h1,h2,h3,h4,h5,h6,p')
+            );
+
+            if (isEmptyPasteLine && containsTextBlocks) {
+              range.setStartBefore(pasteLine);
+              range.collapse(true);
+              pasteLine.remove();
+            }
+
+            const hasBlockItem = Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol, h1, h2, h3, h4, h5, h6, p'));
             if (hasBlockItem) {
               const ancEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
               const inlineOrHeading = ancEl?.closest('h3, b, strong, i, em, u, s, span, font');
