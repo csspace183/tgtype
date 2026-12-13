@@ -4465,13 +4465,16 @@
       line-height: 1.55;
       font-variant-numeric: tabular-nums;
     }
+    #story .tg-code-block {
+      --code-preview-lines: 3;
+    }
     #story .tg-code-block.is-collapsed .tg-code-body {
       padding-bottom: 10px;
     }
     #story .tg-code-block.is-collapsed .tg-code-body pre,
     #story .tg-code-block.is-collapsed .tg-code-lines {
       box-sizing: border-box;
-      max-height: calc(3.1em + 10px);
+      max-height: calc(var(--code-preview-lines) * 1.55em + 10px);
       padding-bottom: 0;
       overflow: hidden;
     }
@@ -10928,7 +10931,13 @@
       if (!preEl) return;
       const linesCol = block.querySelector('.tg-code-lines');
       const explicitLines = linesCol ? linesCol.textContent.split('\n').length : 1;
-      const isShort = explicitLines <= 1 && preEl.scrollHeight <= 48;
+      const style = getComputedStyle(preEl);
+      const previewLines = parseInt(style.getPropertyValue('--code-preview-lines'), 10) || 3;
+      const lineHeightPx = parseFloat(style.lineHeight) || 20.925;
+      const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      const visualLines = Math.round((preEl.scrollHeight - padding) / lineHeightPx);
+      const effectiveLines = Math.max(explicitLines, visualLines);
+      const isShort = effectiveLines <= previewLines && preEl.clientWidth > 0;
       block.classList.toggle('is-short', isShort);
       if (isShort) {
         block.classList.remove('is-collapsed', 'is-compact-toggle');
@@ -10943,9 +10952,6 @@
       if (toggleBtn) toggleBtn.style.visibility = '';
       if (headToggleBtn) headToggleBtn.style.display = 'inline-flex';
       const collapsed = block.classList.contains('is-collapsed');
-      const lineHeightPx = parseFloat(getComputedStyle(preEl).lineHeight) || 20.925;
-      const visualLines = Math.round((preEl.scrollHeight - 20) / lineHeightPx);
-      const effectiveLines = collapsed ? explicitLines : Math.max(explicitLines, visualLines);
       block.classList.toggle('is-no-foot', effectiveLines <= 50);
 
       const labelTxt = collapsed ? 'Развернуть' : 'Свернуть';
