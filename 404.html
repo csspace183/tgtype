@@ -89,7 +89,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link id="tgThemeGoogleFonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;family=Lora:ital,wght@0,400;0,700;1,400&amp;family=Manrope:wght@400;600;700;800&amp;display=swap">
     <script>
-            function applyCustomThemeById(themeId, customList = null) {
+            function setCodeFadeStrength(el, enabled, percent, color, rgba) {
+      const strength = Math.min(100, Math.max(0, Number(percent ?? 88))) * 1.2 / 100;
+      const on = Boolean(enabled) && strength > 0;
+      el.classList.toggle('has-code-fade', on);
+      if (on) {
+        el.style.setProperty('--code-fade-color', rgba(color, Math.min(1, strength)));
+        el.style.setProperty('--code-fade-scale', String(Math.max(1, strength)));
+      } else {
+        el.style.removeProperty('--code-fade-color');
+        el.style.removeProperty('--code-fade-scale');
+      }
+    }
+    function applyCustomThemeById(themeId, customList = null) {
       const root = document.documentElement;
       const cleanId = String(themeId || '').trim();
       let list = Array.isArray(customList) ? customList : null;
@@ -115,7 +127,7 @@
                       root.classList.remove('no-code-inner-lines', 'has-code-fade');
                                 [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
-          '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-outer-border', '--code-text', '--code-fade-color',
+          '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-outer-border', '--code-text', '--code-fade-color', '--code-fade-scale',
           '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border', '--emoji-color',
           '--quote-bg', '--quote-border', '--quote-text-dim',
           '--title-font', '--title-size', '--story-font', '--story-size',
@@ -243,14 +255,8 @@
         if (outerBordHex) root.style.setProperty('--code-outer-border', outerBordHex);
         else root.style.removeProperty('--code-outer-border');
       }
-      root.classList.toggle('has-code-fade', Boolean(found.codeFadeEnabled) && Number(found.codeFadeOpacity ?? 88) > 0);
-      if (found.codeFadeEnabled) {
-        const fadeHex = validHex(found.codeFadeColor, codeHex || (isDarkBase ? '#1B1D21' : '#FFFFFF'));
-        const fadePct = Math.min(100, Math.max(0, Number(found.codeFadeOpacity ?? 88)));
-        root.style.setProperty('--code-fade-color', hexToRgba(fadeHex, Number((fadePct / 100).toFixed(2))));
-      } else {
-        root.style.removeProperty('--code-fade-color');
-      }
+      setCodeFadeStrength(root, found.codeFadeEnabled, found.codeFadeOpacity,
+        validHex(found.codeFadeColor, codeHex || (isDarkBase ? '#1B1D21' : '#FFFFFF')), hexToRgba);
       root.classList.toggle('no-code-inner-lines', found.codeInnerLines === false);
       const accentHex = validHex(found.accentColor, '');
       const quoteFillHex = validHex(found.quoteBgColor, '') || accentHex;
@@ -4493,7 +4499,7 @@
       top: var(--code-preview-full);
       bottom: 1px;
       border-radius: 0 0 8px 8px;
-      background: linear-gradient(to bottom, transparent 0%, var(--code-fade-color, var(--code-inner-bg)) var(--code-preview-row));
+      background: linear-gradient(to bottom, transparent 0%, var(--code-fade-color, var(--code-inner-bg)) calc(var(--code-preview-row) / var(--code-fade-scale, 1)));
       pointer-events: none;
     }
         #story .tg-code-block pre {
@@ -29136,15 +29142,8 @@ updatePreview(theme);
             prevPreEl.style.color = txtHex;
           }
           if (prevCodeBodyEl) {
-            const fadeAlpha = Math.min(100, Math.max(0, Number(newThemeCodeFadeOpacityRange?.value ?? 88))) / 100;
-            const fadeOn = Boolean(newThemeCodeFadeEnabledCheck?.checked) && fadeAlpha > 0;
-            prevCodeBodyEl.classList.toggle('has-code-fade', fadeOn);
-            if (fadeOn) {
-              const fadeHex = readValidHex(newThemeCodeFadeHexInput, codeHex);
-              prevCodeBodyEl.style.setProperty('--code-fade-color', hexRgba(fadeHex, fadeAlpha));
-            } else {
-              prevCodeBodyEl.style.removeProperty('--code-fade-color');
-            }
+            setCodeFadeStrength(prevCodeBodyEl, newThemeCodeFadeEnabledCheck?.checked,
+              newThemeCodeFadeOpacityRange?.value, readValidHex(newThemeCodeFadeHexInput, codeHex), hexRgba);
           }
         }
       };
