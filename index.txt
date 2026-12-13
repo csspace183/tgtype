@@ -88,7 +88,13 @@
           list = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]') || [];
         } catch (e) { list = []; }
       }
-      let found = cleanId ? list.find(t => t && t.id === cleanId) : null;
+            let found = cleanId ? list.find(t => t && t.id === cleanId) : null;
+      if (!found && cleanId === '__static_light__') {
+        found = STATIC_DEFAULT_LIGHT_THEME;
+      }
+      if (!found && cleanId === '__static_dark__') {
+        found = STATIC_DEFAULT_DARK_THEME;
+      }
       if (!found && cleanId === '__temp_preview__') {
         try {
           found = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
@@ -402,6 +408,79 @@
 
       return true;
     }
+    // Основная светлая начало
+    const STATIC_DEFAULT_LIGHT_THEME = {
+      id: '__static_light__',
+      name: 'Светлая',
+      base: 'light',
+      type: 'color',
+      color: '#FFFFFF',
+      surfaceColor: '#FAFAFA',
+      borderColor: '#E0E0E0',
+      textColor: '#222222',
+      codeInnerLines: true,
+      codeHeaderColor: '#EEF1F5',
+      codeColor: '#FFFFFF',
+      codeGutterColor: '#FFFFFF',
+      codeBorderColor: '#E0E0E0',
+      accentColor: '#7C5DFA',
+      emojiColorEnabled: false,
+      emojiColor: '#7C5DFA',
+      quoteAccentBar: true,
+      quoteBorderEnabled: false,
+      quoteBgColor: '#7C5DFA',
+      quoteColor: '#7C5DFA',
+      quoteTextDimEnabled: false,
+      quoteTextDimPct: 25,
+      linkColor: '#0066CC',
+      headCardEnabled: false,
+      headCardColor: '#FFFFFF',
+      cardEnabled: false,
+      cardColor: '#FFFFFF',
+      titleFont: 'manrope',
+      titleSize: 44,
+      storyFont: 'manrope',
+      storySize: 17,
+      premiumOnly: false
+    };
+    // Основная светлая конец
+
+    // Основная тёмная начало
+    const STATIC_DEFAULT_DARK_THEME = {
+      id: '__static_dark__',
+      name: 'Тёмная',
+      base: 'dark',
+      type: 'color',
+      color: '#1E1E1E',
+      surfaceColor: '#252525',
+      borderColor: '#363636',
+      textColor: '#E4E4E4',
+      codeInnerLines: true,
+      codeHeaderColor: '#252629',
+      codeColor: '#1B1D21',
+      codeGutterColor: '#1B1D21',
+      codeBorderColor: '#363636',
+      accentColor: '#9E86FF',
+      emojiColorEnabled: false,
+      emojiColor: '#9E86FF',
+      quoteAccentBar: true,
+      quoteBorderEnabled: false,
+      quoteBgColor: '#9E86FF',
+      quoteColor: '#9E86FF',
+      quoteTextDimEnabled: false,
+      quoteTextDimPct: 25,
+      linkColor: '#6EB5FF',
+      headCardEnabled: false,
+      headCardColor: '#252525',
+      cardEnabled: false,
+      cardColor: '#252525',
+      titleFont: 'manrope',
+      titleSize: 44,
+      storyFont: 'manrope',
+      storySize: 17,
+      premiumOnly: false
+    };
+    // Основная тёмная конец
 
     (function () {
       const savedTheme = localStorage.getItem('tgtype_theme');
@@ -419,14 +498,9 @@
       if (savedCustomId && applyCustomThemeById(savedCustomId)) {
         return;
       }
-      const applyDefaultSlotTheme = (wantDark) => {
-        const slotId = localStorage.getItem(wantDark ? 'tgtype_default_dark_theme_id' : 'tgtype_default_light_theme_id') || '';
-        if (slotId && applyCustomThemeById(slotId)) {
-          document.documentElement.classList.toggle('dark', Boolean(wantDark));
-          return;
-        }
-        applyCustomThemeById('');
+           const applyDefaultSlotTheme = (wantDark) => {
         document.documentElement.classList.toggle('dark', Boolean(wantDark));
+        applyCustomThemeById(wantDark ? '__static_dark__' : '__static_light__');
       };
       window.applyBaseSiteTheme = applyDefaultSlotTheme;
 
@@ -24384,13 +24458,16 @@ if (text) {
                     <input type="checkbox" id="newThemePremiumOnlyCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
                     <span>Премиум</span>
                   </div>
-                  <div id="defaultThemeSlotRow" style="display:none; flex-direction:column; gap:4px; padding-top:8px; border-top:1px dashed var(--border-light);">
+                                    <div id="defaultThemeSlotRow" style="display:none; flex-direction:column; gap:4px; padding-top:8px; border-top:1px dashed var(--border-light);">
                     <span style="font-size:11px; color:var(--muted);">Основная тема</span>
                     <select id="defaultThemeSlotSelect" style="width:100%; padding:5px 8px; border:1px solid rgba(255, 255, 255, 0.16); border-radius:8px; background:#1c2128; color:#e6edf3; font-size:12px; outline:none;">
                       <option value="">Нет</option>
                       <option value="light">Светлая</option>
                       <option value="dark">Тёмная</option>
                     </select>
+                  </div>
+                  <div style="padding-top:8px; border-top:1px dashed var(--border-light);">
+                    <button type="button" id="exportThemeSnippetBtn" class="panel-online-btn" style="width:100%; padding:5px 8px; font-size:11.5px; justify-content:center;">Скачать экспорт темы</button>
                   </div>
                 </div>
               </label>
@@ -26722,7 +26799,46 @@ if (text) {
           themeAccessBtn.style.color = curVal ? '#2ea043' : (isPremOn ? '#58a6ff' : '');
         }
       };
-      newThemePremiumOnlyCheck?.addEventListener('change', syncDefaultSlotBtns);
+           newThemePremiumOnlyCheck?.addEventListener('change', syncDefaultSlotBtns);
+
+      const exportThemeSnippetBtn = wrap.querySelector('#exportThemeSnippetBtn');
+      exportThemeSnippetBtn?.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const draft = buildDraftThemeObject();
+        const slotChoice = defaultThemeSlotSelect?.value || '';
+        const cleanHex = String(draft.color || '#000000').replace('#', '');
+        const lum = cleanHex.length === 6
+          ? (parseInt(cleanHex.slice(0, 2), 16) * 299 + parseInt(cleanHex.slice(2, 4), 16) * 587 + parseInt(cleanHex.slice(4, 6), 16) * 114) / 1000
+          : 0;
+        const isLightSlot = slotChoice === 'light' || (!slotChoice && lum > 155);
+        const labelRu = isLightSlot ? 'светлая' : 'тёмная';
+        const constName = isLightSlot ? 'STATIC_DEFAULT_LIGHT_THEME' : 'STATIC_DEFAULT_DARK_THEME';
+        const exportObj = {
+          ...draft,
+          id: isLightSlot ? '__static_light__' : '__static_dark__',
+          name: isLightSlot ? 'Светлая' : 'Тёмная',
+          base: isLightSlot ? 'light' : 'dark',
+          premiumOnly: false
+        };
+        const snippet = [
+          `    // Основная ${labelRu} начало`,
+          `    const ${constName} = ${JSON.stringify(exportObj, null, 2).replace(/\n/g, '\n    ')};`,
+          `    // Основная ${labelRu} конец`
+        ].join('\n');
+        navigator.clipboard?.writeText(snippet).catch(() => {});
+        const blob = new Blob([snippet + '\n'], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = isLightSlot ? 'default-light-theme.txt' : 'default-dark-theme.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        if (themeAccessPopover) themeAccessPopover.style.display = 'none';
+        showToast(`Экспорт готов (${labelRu}) — скопировано и скачано`);
+      });
 
       defaultThemeSlotSelect?.addEventListener('change', async () => {
         if (!editingThemeId || editingThemeId.startsWith('__builtin_') || editingThemeId === '__temp_preview__') return;
@@ -27300,76 +27416,18 @@ if (text) {
           document.head.appendChild(gf);
         }
       };
-
       const BUILTIN_PANEL_THEMES = [
         {
+          ...STATIC_DEFAULT_LIGHT_THEME,
           id: '__builtin_light__',
-          name: 'Светлая',
-          type: 'color',
-          color: '#FFFFFF',
-          surfaceColor: '#FAFAFA',
-          borderColor: '#E0E0E0',
-          textColor: '#222222',
-          codeInnerLines: true,
-          codeHeaderColor: '#EEF1F5',
-          codeColor: '#FFFFFF',
-          codeGutterColor: '#FFFFFF',
-          codeBorderColor: '#E0E0E0',
-          accentColor: '#7C5DFA',
-          emojiColorEnabled: false,
-          emojiColor: '#7C5DFA',
-          quoteAccentBar: true,
-          quoteBorderEnabled: false,
-          quoteBgColor: '#7C5DFA',
-          quoteColor: '#7C5DFA',
-          quoteTextDimEnabled: false,
-          quoteTextDimPct: 25,
-          linkColor: '#0066CC',
-          headCardEnabled: false,
-          headCardColor: '#FFFFFF',
-          cardEnabled: false,
-          cardColor: '#FFFFFF',
-                    titleFont: 'manrope',
-          titleSize: 44,
-          storyFont: 'manrope',
-          storySize: 17,
           isBuiltin: true
         },
         {
+          ...STATIC_DEFAULT_DARK_THEME,
           id: '__builtin_dark__',
-          name: 'Тёмная',
-          type: 'color',
-          color: '#1E1E1E',
-          surfaceColor: '#252525',
-          borderColor: '#363636',
-          textColor: '#E4E4E4',
-          codeInnerLines: true,
-          codeHeaderColor: '#252629',
-          codeColor: '#1B1D21',
-          codeGutterColor: '#1B1D21',
-          codeBorderColor: '#363636',
-          accentColor: '#9E86FF',
-          emojiColorEnabled: false,
-          emojiColor: '#9E86FF',
-          quoteAccentBar: true,
-          quoteBorderEnabled: false,
-          quoteBgColor: '#9E86FF',
-          quoteColor: '#9E86FF',
-          quoteTextDimEnabled: false,
-          quoteTextDimPct: 25,
-          linkColor: '#6EB5FF',
-          headCardEnabled: false,
-          headCardColor: '#252525',
-          cardEnabled: false,
-          cardColor: '#252525',
-          titleFont: 'manrope',
-          titleSize: 44,
-          storyFont: 'manrope',
-          storySize: 17,
           isBuiltin: true
         }
       ];
-
       const readValidTitleSize = () => {
         const v = Number(newThemeTitleSizeInput?.value);
         return (!isNaN(v) && v >= 20 && v <= 56) ? Math.round(v) : 32;
