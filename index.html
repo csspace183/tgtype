@@ -15534,29 +15534,36 @@ document.addEventListener('click', e => {
         el.appendChild(frag);
         return el;
       }
+            const extractPx = (el) => {
+        const nodes = [el, ...(el.querySelectorAll ? Array.from(el.querySelectorAll('[style*="font-size"]')) : [])];
+        for (const n of nodes) {
+          const m = String(n.getAttribute?.('style') || '').match(/font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*(px|pt|rem|em)?/i);
+          if (!m) continue;
+          const v = parseFloat(m[1]);
+          const u = (m[2] || 'px').toLowerCase();
+          const px = Math.round(u === 'pt' ? v * (4 / 3) : ((u === 'rem' || u === 'em') ? v * 16 : v));
+          if (px > 0) return px;
+        }
+        return 0;
+      };
       const meaningfulRoots = Array.from(doc.body.childNodes).filter(n =>
         n.nodeType === 1 || (n.nodeType === 3 && n.nodeValue.trim())
       );
       if (meaningfulRoots.length === 1 && meaningfulRoots[0].nodeType === 1) {
         const onlyEl = meaningfulRoots[0];
         const onlyTag = onlyEl.tagName.toUpperCase();
-        if (!/^H[1-6]$/.test(onlyTag) && !['P', 'DIV', 'BLOCKQUOTE', 'UL', 'OL', 'PRE'].includes(onlyTag) && !onlyEl.classList?.contains('tg-code-block')) {
-          const st = String(onlyEl.getAttribute('style') || '');
-          const fsM = st.match(/font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*(px|pt|rem|em)?/i);
-          if (fsM) {
-            const v = parseFloat(fsM[1]);
-            const u = (fsM[2] || 'px').toLowerCase();
-            const px = Math.round(u === 'pt' ? v * (4 / 3) : ((u === 'rem' || u === 'em') ? v * 16 : v));
-            if (px >= 18) {
-              const hTag = px >= 24 ? 'h2' : (px >= 20 ? 'h3' : 'h4');
-              const hWrap = doc.createElement(hTag);
-              hWrap.setAttribute('style', st);
-              hWrap.innerHTML = onlyEl.innerHTML;
-              onlyEl.replaceWith(hWrap);
-            }
-          }
+        const nestedH = /^H[1-6]$/.test(onlyTag) ? onlyEl : onlyEl.querySelector?.('h1, h2, h3, h4, h5, h6');
+        const px = extractPx(onlyEl);
+        if (!['UL', 'OL', 'PRE'].includes(onlyTag) && !onlyEl.classList?.contains('tg-code-block') && (nestedH || px >= 17)) {
+          const srcTag = nestedH ? nestedH.tagName.toUpperCase() : '';
+          const hTag = srcTag === 'H1' ? 'h2' : (srcTag === 'H2' ? 'h3' : (/^H[3-6]$/.test(srcTag) ? 'h4' : (px >= 24 ? 'h2' : (px >= 20 ? 'h3' : 'h4'))));
+          const hWrap = doc.createElement(hTag);
+          if (px >= 14) hWrap.setAttribute('style', `font-size:${px}px;`);
+          hWrap.innerHTML = nestedH ? nestedH.innerHTML : onlyEl.innerHTML;
+          onlyEl.replaceWith(hWrap);
         }
       }
+
       const container = document.createElement('div');
       for (const child of Array.from(doc.body.childNodes)) {
         const cleaned = cleanNode(child);
