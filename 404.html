@@ -15389,64 +15389,72 @@ document.addEventListener('click', e => {
         if (tag === 'BUTTON' && (!node.classList || (!node.classList.contains('prem-del-row-btn') && !node.classList.contains('prem-add-row-btn') && !node.classList.contains('prem-drag-row-btn')))) {
           return frag;
         }
-                              const parseCssFontPx = (rawVal) => {
+        const parseCssFontPx = (rawVal) => {
           const s = String(rawVal || '').trim();
-          let px = 0;
-          if (/px$/i.test(s)) px = parseFloat(s);
-          else if (/pt$/i.test(s)) px = parseFloat(s) * (4 / 3);
-          else if (/r?em$/i.test(s)) px = parseFloat(s) * 16;
+          const numMatch = s.match(/([0-9]+(?:\.[0-9]+)?)\s*(px|pt|rem|em)?/i);
+          if (!numMatch) return 0;
+          const val = parseFloat(numMatch[1]);
+          const unit = (numMatch[2] || 'px').toLowerCase();
+          const px = unit === 'pt' ? val * (4 / 3) : ((unit === 'rem' || unit === 'em') ? val * 16 : val);
           return (px > 0 && isFinite(px)) ? Math.min(64, Math.max(14, Math.round(px))) : 0;
         };
-        const pickNearestHeadingTag = (px) => {
-          const levels = [
-            { tag: 'h2', px: 44 },
-            { tag: 'h3', px: 30 },
-            { tag: 'h4', px: 19 }
-          ];
-          levels.sort((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px));
-          return levels[0].tag;
+        const readNodeFontPx = (elNode) => {
+          let cur = elNode;
+          while (cur && cur.nodeType === 1) {
+            const st = cur.getAttribute ? String(cur.getAttribute('style') || '') : '';
+            const m = st.match(/font-size\s*:\s*([^;]+)/i);
+            if (m) {
+              const parsed = parseCssFontPx(m[1]);
+              if (parsed > 0) return parsed;
+            }
+            cur = cur.parentElement;
+          }
+          return 0;
+        };
+        const readNodeFontWeight = (elNode) => {
+          let cur = elNode;
+          while (cur && cur.nodeType === 1) {
+            const st = cur.getAttribute ? String(cur.getAttribute('style') || '') : '';
+            const m = st.match(/font-weight\s*:\s*([^;]+)/i);
+            if (m) return m[1].trim().toLowerCase();
+            cur = cur.parentElement;
+          }
+          return '';
+        };
+        const headingTagFromSource = (srcTag, px) => {
+          if (srcTag === 'H1') return 'h2';
+          if (srcTag === 'H2') return 'h3';
+          if (/^H[3-6]$/.test(srcTag)) return 'h4';
+          if (px >= 24) return 'h2';
+          if (px >= 20) return 'h3';
+          return 'h4';
         };
         let targetTag = tag.toLowerCase();
         let pastedHeadingPx = 0;
-        if (/^H[1-6]$/.test(tag)) {
-          const ownFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
-          const childFsEl = !ownFs && node.querySelector ? node.querySelector('[style*="font-size"]') : null;
-          const rawFsStr = ownFs || (childFsEl ? String(childFsEl.style.fontSize || '').trim() : '');
-                    const parsedFs = parseCssFontPx(rawFsStr);
-          targetTag = tag === 'H1' ? 'h2' : (tag === 'H2' ? 'h3' : 'h4');
-          if (parsedFs >= 14) {
-            pastedHeadingPx = parsedFs;
-          }
-
-        }
-        if (tag === 'FONT') targetTag = 'span';
-        const rawFw = (node.style && node.style.fontWeight ? String(node.style.fontWeight).trim().toLowerCase() : '');
+        const ancestorH = node.closest ? node.closest('h1, h2, h3, h4, h5, h6') : null;
         const rawFsStyle = (node.style && node.style.fontStyle ? String(node.style.fontStyle).trim().toLowerCase() : '');
         const rawTd = (node.style && (node.style.textDecorationLine || node.style.textDecoration)
           ? String(node.style.textDecorationLine || node.style.textDecoration).trim().toLowerCase()
           : '');
-        const rawSpanFs = (node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '')
-          || (node.parentElement && node.parentElement.style && node.parentElement.style.fontSize
-            ? String(node.parentElement.style.fontSize).trim()
-            : '');
-        const spanPx = parseCssFontPx(rawSpanFs);
-        const parentFw = (node.parentElement && node.parentElement.style && node.parentElement.style.fontWeight
-          ? String(node.parentElement.style.fontWeight).trim().toLowerCase()
-          : '');
-        const effFw = rawFw || parentFw;
+        const effFw = readNodeFontWeight(node);
+        const effPx = readNodeFontPx(node);
         const isBoldWeight = tag === 'B' || tag === 'STRONG'
           || effFw === 'bold' || effFw === 'bolder' || Number(effFw) >= 500
-          || Boolean(node.closest && node.closest('h1, h2, h3, h4, h5, h6, b, strong'));
-        const ancestorH = node.closest ? node.closest('h1, h2, h3, h4, h5, h6') : null;
+          || Boolean(ancestorH);
         const hasTextSiblings = Boolean(
           (node.previousSibling && String(node.previousSibling.textContent || '').trim()) ||
           (node.nextSibling && String(node.nextSibling.textContent || '').trim())
         );
-        if (ancestorH && (tag === 'SPAN' || tag === 'B' || tag === 'STRONG')) {
+        if (/^H[1-6]$/.test(tag)) {
+          targetTag = headingTagFromSource(tag, effPx);
+          if (effPx >= 14) pastedHeadingPx = effPx;
+        } else if (ancestorH && (tag === 'SPAN' || tag === 'B' || tag === 'STRONG')) {
           targetTag = 'span';
-        } else if (tag === 'SPAN' && !hasTextSiblings && spanPx >= 18 && !(node.closest && node.closest('p, li, blockquote'))) {
-          targetTag = pickNearestHeadingTag(spanPx);
-          pastedHeadingPx = spanPx;
+        } else if (tag === 'SPAN' && !hasTextSiblings && !(node.closest && node.closest('p, li, blockquote')) && (effPx >= 17 || isBoldWeight)) {
+          targetTag = headingTagFromSource('', effPx);
+          if (effPx >= 14) pastedHeadingPx = effPx;
+        } else if (tag === 'FONT') {
+          targetTag = 'span';
         } else if ((tag === 'B' || tag === 'STRONG') && (effFw === 'normal' || effFw === '400' || effFw === '300')) {
 
           targetTag = 'span';
