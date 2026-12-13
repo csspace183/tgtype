@@ -52,9 +52,18 @@
         if (document.body) render();
         else window.addEventListener('DOMContentLoaded', render, { once: true });
       }
-      window.addEventListener('error', function (e) {
+            window.addEventListener('error', function (e) {
         if (e && e.target && e.target !== window) return;
         showFatalScriptError(e.message || 'Script error', e.lineno, e.colno, e.error && e.error.stack);
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e && e.reason;
+        var msg = (r && r.message) ? r.message : String(r || 'Unhandled promise rejection');
+        var code = String((r && r.code) || '').toLowerCase();
+        if (code === 'resource-exhausted' || /quota|resource-exhausted/i.test(msg)) return;
+        var st = (r && r.stack) ? String(r.stack) : '';
+        var m = st.match(/:(\d+):(\d+)/);
+        showFatalScriptError(msg, m ? Number(m[1]) : 0, m ? Number(m[2]) : 0, st);
       });
     })();
   </script>
@@ -28130,7 +28139,7 @@ if (text) {
           }
         }
       };
-           toggleThemePreviewBtn?.addEventListener('click', () => {
+                toggleThemePreviewBtn?.addEventListener('click', () => {
         isThemePreviewOpen = !isThemePreviewOpen;
         if (themeLivePreviewWrap) themeLivePreviewWrap.style.display = isThemePreviewOpen ? 'block' : 'none';
         toggleThemePreviewBtn.textContent = isThemePreviewOpen ? 'Выключить предпросмотр' : 'Включить предпросмотр';
@@ -28138,7 +28147,6 @@ if (text) {
         toggleThemePreviewBtn.style.color = isThemePreviewOpen ? '#58a6ff' : '';
         if (isThemePreviewOpen) updateLiveThemePreview();
       });
-      if (isThemePreviewOpen) updateLiveThemePreview();
         newThemeNameInput?.addEventListener('keydown', e => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
@@ -28754,12 +28762,13 @@ if (text) {
             window.__panelThemesExpanded = !isThemesExpanded;
             renderAdminCustomThemesList();
           });
-          expandRow.appendChild(expandBtn);
+                   expandRow.appendChild(expandBtn);
           panelCustomThemesList.appendChild(expandRow);
         } else {
           grid.classList.remove('is-single-row-collapsed');
         }
       };
+      if (isThemePreviewOpen) updateLiveThemePreview();
             addCustomThemeBtn?.addEventListener('click', async () => {
         const name = String(newThemeNameInput.value || '')
           .replace(/\r\n/g, '\n')
