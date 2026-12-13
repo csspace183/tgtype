@@ -10962,6 +10962,31 @@
       return `${n} ${w}`;
     }
 
+    // Keep the final empty line editable without adding a newline to the code.
+    function syncCodeEndBreak(codeEl) {
+      const needsBreak = codeEl.textContent.endsWith('\n');
+      let endBreak = null;
+      codeEl.querySelectorAll('br[data-code-end]').forEach(br => {
+        if (needsBreak && br === codeEl.lastChild) endBreak = br;
+        else br.remove();
+      });
+      if (needsBreak && !endBreak) {
+        endBreak = document.createElement('br');
+        endBreak.dataset.codeEnd = '1';
+        codeEl.appendChild(endBreak);
+      }
+      return endBreak;
+    }
+
+    function cloneCodeForText(codeEl) {
+      const clone = codeEl.cloneNode(true);
+      clone.querySelectorAll('br').forEach(br => {
+        if (br.hasAttribute('data-code-end')) br.remove();
+        else br.replaceWith('\n');
+      });
+      return clone;
+    }
+
     function updateCodeLineNumbers(block) {
       if (!block) return;
       const codeEl = block.querySelector('code');
@@ -10976,15 +11001,12 @@
         linesCol.setAttribute('aria-hidden', 'true');
         bodyEl.prepend(linesCol);
       }
-            const cloneCode = codeEl.cloneNode(true);
-      cloneCode.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+      syncCodeEndBreak(codeEl);
+      const cloneCode = cloneCodeForText(codeEl);
       cloneCode.querySelectorAll('p, div, li').forEach((el, idx) => {
         if (idx > 0) el.before('\n');
       });
-      let rawText = (cloneCode.textContent || '').replace(/\r\n/g, '\n');
-      if (rawText.endsWith('\n\n')) {
-        rawText = rawText.slice(0, -1);
-      }
+      const rawText = (cloneCode.textContent || '').replace(/\r\n/g, '\n');
       const lineCount = Math.max(1, rawText ? rawText.split('\n').length : 1);
       const charCount = rawText.length;
       const nums = [];
@@ -14674,10 +14696,8 @@ document.addEventListener('click', e => {
         if (!block || !codeEl) return;
 
         pushStoryUndoState();
-        const cloneCode = codeEl.cloneNode(true);
-        cloneCode.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
-        let rawText = (cloneCode.textContent || '').replace(/\r\n/g, '\n');
-        if (rawText.endsWith('\n\n')) rawText = rawText.slice(0, -1);
+        const cloneCode = cloneCodeForText(codeEl);
+        const rawText = (cloneCode.textContent || '').replace(/\r\n/g, '\n');
 
         const frag = document.createDocumentFragment();
         const lines = rawText.split('\n');
@@ -15121,12 +15141,14 @@ document.addEventListener('click', e => {
             range.deleteContents();
             const nl = document.createTextNode('\n');
             range.insertNode(nl);
-                       const isAtVeryEnd = !nl.nextSibling && (!nl.parentNode || nl.parentNode === activeCode || !nl.parentNode.nextSibling);
-            if (isAtVeryEnd) {
-              const trailingGuard = document.createTextNode('\n');
-              nl.after(trailingGuard);
-            }
             range.setStartAfter(nl);
+            range.collapse(true);
+            const tail = range.cloneRange();
+            tail.setEnd(activeCode, activeCode.childNodes.length);
+            if (!tail.toString()) {
+              const endBreak = syncCodeEndBreak(activeCode);
+              if (endBreak) range.setStartBefore(endBreak);
+            }
             range.collapse(true);
             sel.removeAllRanges();
             sel.addRange(range);
@@ -15392,7 +15414,7 @@ document.addEventListener('click', e => {
 
             const codeEdit = e.target.closest('.tg-code-block code');
       if (codeEdit && storyEl.contains(codeEdit)) {
-        if (!codeEdit.textContent.trim() && codeEdit.innerHTML !== '') {
+        if (!codeEdit.textContent && codeEdit.innerHTML !== '') {
           codeEdit.innerHTML = '';
           updateCodeLineNumbers(codeEdit.closest('.tg-code-block'));
         } else {
