@@ -414,13 +414,30 @@
       if (savedCustomId && applyCustomThemeById(savedCustomId)) {
         return;
       }
+      const applyDefaultSlotTheme = (wantDark) => {
+        const slotId = localStorage.getItem(wantDark ? 'tgtype_default_dark_theme_id' : 'tgtype_default_light_theme_id') || '';
+        if (slotId && applyCustomThemeById(slotId)) {
+          document.documentElement.classList.toggle('dark', Boolean(wantDark));
+          return;
+        }
+        applyCustomThemeById('');
+        document.documentElement.classList.toggle('dark', Boolean(wantDark));
+      };
+      window.applyBaseSiteTheme = applyDefaultSlotTheme;
 
       if (savedTheme === 'dark') {
-        document.documentElement.classList.add('dark');
+        applyDefaultSlotTheme(true);
+      } else if (savedTheme === 'light') {
+        applyDefaultSlotTheme(false);
       } else if (!savedTheme) {
-        syncSystemTheme();
-        if (mq && mq.addEventListener) mq.addEventListener('change', syncSystemTheme);
-        window.addEventListener('DOMContentLoaded', syncSystemTheme);
+        const applySys = () => {
+          if (!localStorage.getItem('tgtype_theme') && !localStorage.getItem('tgtype_custom_theme_id') && mq) {
+            applyDefaultSlotTheme(mq.matches);
+          }
+        };
+        applySys();
+        if (mq && mq.addEventListener) mq.addEventListener('change', applySys);
+        window.addEventListener('DOMContentLoaded', applySys);
       }
     })();
   </script>
@@ -8924,13 +8941,18 @@
     const authModal = document.getElementById('authModal');
     const loginInput = document.getElementById('loginInput');
     const passInput = document.getElementById('passInput');
-           // Переключение тёмной / светлой темы
+                      // Переключение тёмной / светлой темы
     themeBtn.addEventListener('click', () => {
       localStorage.removeItem('tgtype_temp_preview_theme_v1');
       localStorage.removeItem('tgtype_custom_theme_id');
-      applyCustomThemeById('');
-      const isDark = document.documentElement.classList.toggle('dark');
+      const isDark = !document.documentElement.classList.contains('dark');
       localStorage.setItem('tgtype_theme', isDark ? 'dark' : 'light');
+      if (typeof window.applyBaseSiteTheme === 'function') {
+        window.applyBaseSiteTheme(isDark);
+      } else {
+        applyCustomThemeById('');
+        document.documentElement.classList.toggle('dark', isDark);
+      }
       if (pathSlug === 'panel') {
         const gridEl = document.querySelector('#panelCustomThemesList .theme-cards-grid');
         if (gridEl) {
@@ -18583,8 +18605,17 @@ if (text) {
         db.collection('settings').doc('global').onSnapshot(doc => {
           if (doc.exists) recordFirestoreOps(1, 0);
           const cfg = doc.exists ? doc.data() : {};
-                   const incomingThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes : [];
+                                      const incomingThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes : [];
           localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(incomingThemes));
+          const defLightId = String(cfg.defaultLightThemeId || '').trim();
+          const defDarkId = String(cfg.defaultDarkThemeId || '').trim();
+          if (defLightId) localStorage.setItem('tgtype_default_light_theme_id', defLightId);
+          else localStorage.removeItem('tgtype_default_light_theme_id');
+          if (defDarkId) localStorage.setItem('tgtype_default_dark_theme_id', defDarkId);
+          else localStorage.removeItem('tgtype_default_dark_theme_id');
+          if (!localStorage.getItem('tgtype_custom_theme_id') && !localStorage.getItem('tgtype_temp_preview_theme_v1') && typeof window.applyBaseSiteTheme === 'function') {
+            window.applyBaseSiteTheme(document.documentElement.classList.contains('dark'));
+          }
                               const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
           if (activeCustomThemeId) {
             const targetThm = incomingThemes.find(t => t && t.id === activeCustomThemeId);
@@ -21707,7 +21738,9 @@ if (text) {
         const activeCustomId = hasTempActive ? '__temp_preview__' : (localStorage.getItem('tgtype_custom_theme_id') || '');
         const isDarkNow = document.documentElement.classList.contains('dark');
         const hasPremAccess = Boolean(isSettingsAdmin || isSettingsPremium);
-        const visibleCustom = customThemesList.filter(t => t && Boolean(t.premiumOnly));
+        const defLightSlot = localStorage.getItem('tgtype_default_light_theme_id') || '';
+        const defDarkSlot = localStorage.getItem('tgtype_default_dark_theme_id') || '';
+        const visibleCustom = customThemesList.filter(t => t && Boolean(t.premiumOnly) && t.id !== defLightSlot && t.id !== defDarkSlot);
         const allOptions = [
           { id: '__light__', name: 'Светлая', type: 'color', color: '#ffffff', isBuiltin: true },
           { id: '__dark__', name: 'Тёмная', type: 'color', color: '#1e1e1e', isBuiltin: true },
@@ -21752,12 +21785,16 @@ if (text) {
               return;
             }
             localStorage.removeItem('tgtype_temp_preview_theme_v1');
-            if (item.isBuiltin) {
+                       if (item.isBuiltin) {
               localStorage.removeItem('tgtype_custom_theme_id');
-              applyCustomThemeById('');
               const wantDark = item.id === '__dark__';
-              document.documentElement.classList.toggle('dark', wantDark);
               localStorage.setItem('tgtype_theme', wantDark ? 'dark' : 'light');
+              if (typeof window.applyBaseSiteTheme === 'function') {
+                window.applyBaseSiteTheme(wantDark);
+              } else {
+                applyCustomThemeById('');
+                document.documentElement.classList.toggle('dark', wantDark);
+              }
             } else {
               localStorage.setItem('tgtype_custom_theme_id', item.id);
               applyCustomThemeById(item.id, customThemesList);
@@ -24590,6 +24627,8 @@ if (text) {
             </div>
             <div id="panelCustomThemesList" style="border-top:1px dashed var(--border-light); padding-top:8px;"></div>
                        <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
+              <button type="button" id="setDefaultLightBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Сделать основной светлой</button>
+              <button type="button" id="setDefaultDarkBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Сделать основной тёмной</button>
               <button type="button" id="duplicateThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Создать копию</button>
               <button type="button" id="cancelEditThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Закрыть</button>
               <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px;">Создать</button>
@@ -26589,6 +26628,54 @@ if (text) {
       const pickThemeImageBtn = wrap.querySelector('#pickThemeImageBtn');
       const newThemeImageFileInput = wrap.querySelector('#newThemeImageFileInput');
       const newThemeImageStatus = wrap.querySelector('#newThemeImageStatus');
+            const setDefaultLightBtn = wrap.querySelector('#setDefaultLightBtn');
+      const setDefaultDarkBtn = wrap.querySelector('#setDefaultDarkBtn');
+      const syncDefaultSlotBtns = () => {
+        const isSavedCustom = Boolean(
+          editingThemeId &&
+          !editingThemeId.startsWith('__builtin_') &&
+          editingThemeId !== '__temp_preview__'
+        );
+        const curLight = String(liveState.cfg.defaultLightThemeId || '').trim();
+        const curDark = String(liveState.cfg.defaultDarkThemeId || '').trim();
+        if (setDefaultLightBtn) {
+          setDefaultLightBtn.style.display = isSavedCustom ? 'inline-flex' : 'none';
+          const isCurL = curLight === editingThemeId;
+          setDefaultLightBtn.textContent = isCurL ? 'Снять основную светлую' : 'Сделать основной светлой';
+          setDefaultLightBtn.style.borderColor = isCurL ? '#2ea043' : '';
+          setDefaultLightBtn.style.color = isCurL ? '#2ea043' : '';
+        }
+        if (setDefaultDarkBtn) {
+          setDefaultDarkBtn.style.display = isSavedCustom ? 'inline-flex' : 'none';
+          const isCurD = curDark === editingThemeId;
+          setDefaultDarkBtn.textContent = isCurD ? 'Снять основную тёмную' : 'Сделать основной тёмной';
+          setDefaultDarkBtn.style.borderColor = isCurD ? '#2ea043' : '';
+          setDefaultDarkBtn.style.color = isCurD ? '#2ea043' : '';
+        }
+      };
+      const toggleDefaultThemeSlot = async (slotKey) => {
+        if (!editingThemeId || editingThemeId.startsWith('__builtin_') || editingThemeId === '__temp_preview__') return;
+        const fieldName = slotKey === 'dark' ? 'defaultDarkThemeId' : 'defaultLightThemeId';
+        const lsKey = slotKey === 'dark' ? 'tgtype_default_dark_theme_id' : 'tgtype_default_light_theme_id';
+        const nextId = String(liveState.cfg[fieldName] || '').trim() === editingThemeId ? '' : editingThemeId;
+        try {
+          await db.collection('settings').doc('global').set({ [fieldName]: nextId }, { merge: true });
+          liveState.cfg[fieldName] = nextId;
+          if (nextId) localStorage.setItem(lsKey, nextId);
+          else localStorage.removeItem(lsKey);
+          syncDefaultSlotBtns();
+          const adminActor = getLoginName(currentUser);
+          const slotLabel = slotKey === 'dark' ? 'тёмной' : 'светлой';
+          writeSiteLog(adminActor
+            ? `${adminActor}: ${nextId ? `Назначена основная ${slotLabel} тема` : `Сброшена основная ${slotLabel} тема`}`
+            : (nextId ? `Назначена основная ${slotLabel} тема` : `Сброшена основная ${slotLabel} тема`));
+          showToast(nextId ? `Назначена основной ${slotLabel}` : `Основная ${slotLabel} сброшена на стандарт`);
+        } catch (err) {
+          showToast('Ошибка сохранения: ' + err.message, true);
+        }
+      };
+      setDefaultLightBtn?.addEventListener('click', () => toggleDefaultThemeSlot('light'));
+      setDefaultDarkBtn?.addEventListener('click', () => toggleDefaultThemeSlot('dark'));
       const duplicateThemeBtn = wrap.querySelector('#duplicateThemeBtn');
       const addCustomThemeBtn = wrap.querySelector('#addCustomThemeBtn');
       const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
@@ -28035,10 +28122,12 @@ if (text) {
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
         editingThemeOriginalSnapshot = getEditingThemeFormSnapshot();
-        addCustomThemeBtn.textContent = 'Сохранить';
+                addCustomThemeBtn.textContent = 'Сохранить';
         addCustomThemeBtn.style.display = hasUnsavedThemeDeletions ? 'inline-flex' : 'none';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
+        syncDefaultSlotBtns();
         updateLiveThemePreview();
+
         newThemeNameInput.focus();
       };
         duplicateThemeBtn?.addEventListener('click', () => {
@@ -28218,9 +28307,10 @@ if (text) {
             if (t.isTempPreview) {
               loadThemeIntoFormFields(t, '__temp_preview__');
               addCustomThemeBtn.textContent = 'Создать';
-              addCustomThemeBtn.style.display = 'inline-flex';
-              if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-              const isImg = newThemeTypeSelect.value === 'image';
+        addCustomThemeBtn.style.display = 'inline-flex';
+        if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+        syncDefaultSlotBtns();
+        const isImg = newThemeTypeSelect.value === 'image';
               newThemeColorControls.style.display = isImg ? 'none' : 'flex';
               newThemeImageControls.style.display = isImg ? 'flex' : 'none';
               updateLiveThemePreview();
