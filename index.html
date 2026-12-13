@@ -12057,6 +12057,12 @@
       });
     });
 
+    function editorHeadingLevel(heading) {
+      if (!heading) return '';
+      const size = heading.style.fontSize;
+      if (!size) return heading.localName;
+      return ({'24px':'h2','22px':'h3','19px':'h4'})[size] || '';
+    }
     function updateActiveFormatButtons() {
       syncPhotoAlignment();
       if (!storyEl.isContentEditable) {
@@ -12098,9 +12104,10 @@
       } catch (e) {}
 
       const heading = el?.closest('h1,h2,h3,h4,h5,h6');
-      const activeH2 = heading?.localName === 'h2';
-      const activeH3 = heading?.localName === 'h3';
-      const activeH4 = heading?.localName === 'h4';
+      const level = editorHeadingLevel(heading);
+      const activeH2 = level === 'h2';
+      const activeH3 = level === 'h3';
+      const activeH4 = level === 'h4';
       headingBtn?.classList.toggle('active', !!heading);
       if (headingBtnLabel) {
         headingBtnLabel.textContent = activeH2 ? 'H1' : (activeH3 ? 'H2' : (activeH4 ? 'H3' : 'H'));
@@ -13169,10 +13176,12 @@ document.addEventListener('click', e => {
       const el = node.nodeType === 3 ? node.parentElement : node;
       if (el?.closest('.tg-code-block')) return;
       pushStoryUndoState();
-      const targetTag = arg.toLowerCase();
-      const existingSameBlock = el?.closest(targetTag);
+      const targetTag = arg === 'removeHeading' ? 'p' : arg.toLowerCase();
       const existingAnyHeading = targetTag !== 'blockquote'
         ? el?.closest('h1,h2,h3,h4,h5,h6') : null;
+      const existingSameBlock = arg === 'removeHeading' ? existingAnyHeading
+        : targetTag === 'blockquote' ? el?.closest(targetTag)
+        : (editorHeadingLevel(existingAnyHeading) === targetTag ? existingAnyHeading : null);
       if (!sel.isCollapsed) {
         const range = sel.getRangeAt(0);
         const selectedText = range.toString().trim();
@@ -14825,7 +14834,7 @@ document.addEventListener('click', e => {
                        const activeHeading = el?.closest('h1,h2,h3,h4,h5,h6');
             if (activeHeading && storyEl.contains(activeHeading)) {
               headingPopover?.classList.remove('open');
-              applyHeadingOrQuoteBlock(activeHeading.tagName);
+              applyHeadingOrQuoteBlock(editorHeadingLevel(activeHeading) || 'removeHeading');
             } else {
               headingBtn?.click();
             }
@@ -15340,7 +15349,7 @@ document.addEventListener('click', e => {
       updatePublishState();
       saveDraftToLocal();
     });
-                                     function sanitizePastedHtml(rawHtml) {
+                                     function sanitizePastedHtml(rawHtml, fromClipboard = false) {
       const clipRe = new RegExp('src=(["\'])__TG_CLIP_IMG_([^_"\']+)_(\\d+)__\\1', 'g');
       const hydratedRaw = String(rawHtml || '').replace(clipRe, (full, q, cid, idxStr) => {
         if (window.__tgClipImages && window.__tgClipImages[cid] && window.__tgClipImages[cid][Number(idxStr)]) {
@@ -15363,6 +15372,16 @@ document.addEventListener('click', e => {
           return `src='__TG_IMG_SLOT_${idx}__'`;
         });
       const doc = new DOMParser().parseFromString(lightHtml, 'text/html');
+      if (fromClipboard === true) {
+        const last = doc.body.lastElementChild;
+        if (last?.matches('br.Apple-interchange-newline') && last.previousElementSibling &&
+            last.previousElementSibling.matches('h1,h2,h3,h4,h5,h6')) {
+          const tail = doc.createRange();
+          tail.selectNodeContents(doc.body);
+          tail.setStartAfter(last.previousElementSibling);
+          if (!tail.toString().trim()) last.remove();
+        }
+      }
       const allowedTags = new Set([
         'P', 'BR', 'HR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL',
         'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'A', 'SPAN', 'DIV', 'FONT', 'IMG', 'BUTTON'
@@ -15395,11 +15414,14 @@ document.addEventListener('click', e => {
 
       // Превращаем элементы с ролью заголовка (включая стилизованные div/p из Gemini) в <h3>
             doc.querySelectorAll('[role="heading"], [class*="heading"], [class*="title"]').forEach(el => {
-        if (el.closest('pre, .tg-code-block, blockquote, li')) return;
+        if (el.closest('pre, .tg-code-block, blockquote, li, h1,h2,h3,h4,h5,h6')) return;
         const txt = (el.textContent || '').trim();
         if (!txt || txt.length > 200 || el.querySelector('p, div, ul, ol, pre, table')) return;
         const lvl = Math.min(6, Math.max(1, parseInt(el.getAttribute('aria-level') || '3', 10) || 3));
         const hEl = doc.createElement('h' + lvl);
+        for (const prop of ['fontSize','fontWeight','fontStyle','color','lineHeight','letterSpacing']) {
+          hEl.style[prop] = el.style[prop];
+        }
         hEl.innerHTML = el.innerHTML;
         el.replaceWith(hEl);
       });
@@ -15659,31 +15681,10 @@ document.addEventListener('click', e => {
           return frag;
         }
         let targetTag = tag.toLowerCase();
-                if (tag === 'H1' && node.dataset.ytHeading === '1') {
-          const h = document.createElement('h1');
-          h.dataset.ytHeading = '1';
-          h.style.fontSize = '20px';
-          h.appendChild(frag);
-          return h;
-        }
-
-        const pastedHeadingPx = 0;
-        if (/^H[1-6]$/.test(tag)) {
-          const ownFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
-          const childFsEl = !ownFs && node.querySelector ? node.querySelector('[style*="font-size"]') : null;
-          const rawFsStr = ownFs || (childFsEl ? String(childFsEl.style.fontSize || '').trim() : '');
-          const px = /px$/i.test(rawFsStr) ? parseFloat(rawFsStr) : 0;
-          if (px > 0) {
-            if (px >= 26) targetTag = 'h2';
-            else if (px >= 20) targetTag = 'h3';
-            else targetTag = 'h4';
-          } else {
-            if (tag === 'H1') targetTag = 'h1';
-            else if (tag === 'H2') targetTag = 'h2';
-            else if (tag === 'H3') targetTag = 'h3';
-            else targetTag = 'h4';
-          }
-        }
+        const isHeading = /^H[1-6]$/.test(tag);
+        const inHeading = isHeading || !!node.closest('h1,h2,h3,h4,h5,h6');
+        const youtube = tag === 'H1' && node.dataset.ytHeading === '1';
+        if (tag === 'H5' || tag === 'H6') targetTag = 'h4';
         if (tag === 'FONT') targetTag = 'span';
         const rawFw = (node.style && node.style.fontWeight ? String(node.style.fontWeight).trim().toLowerCase() : '');
         const rawFsStyle = (node.style && node.style.fontStyle ? String(node.style.fontStyle).trim().toLowerCase() : '');
@@ -15693,7 +15694,7 @@ document.addEventListener('click', e => {
         const rawSpanFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
         const spanPx = /px$/i.test(rawSpanFs) ? parseFloat(rawSpanFs) : 0;
         const isBoldWeight = tag === 'B' || tag === 'STRONG' || rawFw === 'bold' || rawFw === 'bolder' || Number(rawFw) >= 600;
-        if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 17 && isBoldWeight) {
+        if (!inHeading && (tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 17 && isBoldWeight) {
           if (spanPx >= 20) targetTag = 'h2';
           else targetTag = 'h3';
         } else if ((tag === 'B' || tag === 'STRONG') && (rawFw === 'normal' || rawFw === '400' || rawFw === '300')) {
@@ -15709,6 +15710,23 @@ document.addEventListener('click', e => {
           targetTag = 's';
         }
         const el = document.createElement(targetTag);
+        if (youtube) {
+          el.dataset.ytHeading = '1';
+          el.style.fontSize = '20px';
+        } else if (isHeading || /^h[234]$/.test(targetTag)) {
+          const size = rawSpanFs;
+          if (/^(?:\d*\.)?\d+(px|rem|em|vw|vh|vmin|vmax|pt|%)$/i.test(size) ||
+              /^(?:clamp|min|max|calc)\([0-9.,%\s+*/()a-z-]+\)$/i.test(size) &&
+              !/var\(|env\(|attr\(/i.test(size)) el.style.fontSize = size;
+          const lh = node.style.lineHeight;
+          if (/^(?:\d*\.)?\d+(?:px|em|rem|%)?$/.test(lh)) el.style.lineHeight = lh;
+          const ls = node.style.letterSpacing;
+          if (/^-?(?:\d*\.)?\d+(?:px|em|rem)$/.test(ls)) el.style.letterSpacing = ls;
+        }
+        if (inHeading || /^h[234]$/.test(targetTag)) {
+          if (/^(normal|bold|bolder|lighter|\d{1,4})$/.test(rawFw)) el.style.fontWeight = rawFw;
+          if (/^(normal|italic|oblique)$/.test(rawFsStyle)) el.style.fontStyle = rawFsStyle;
+        }
 
         if (node.classList) {
                   const keepPremClasses = ['prem-card-head', 'prem-features-list', 'prem-feature-item', 'prem-feature-content', 'prem-feature-title', 'prem-feature-desc', 'prem-item-actions', 'prem-drag-row-btn', 'prem-del-row-btn', 'prem-add-row-wrap', 'prem-add-row-btn'];
@@ -15732,17 +15750,11 @@ document.addEventListener('click', e => {
           }
 
         }
-        if (['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'].includes(tag) || pastedHeadingPx > 0) {
+        if (['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'].includes(tag)) {
 
           const align = (node.style && node.style.textAlign) || node.getAttribute('align');
           if (align && ['center', 'right', 'left', 'justify'].includes(align.toLowerCase())) {
             el.style.textAlign = align.toLowerCase();
-          }
-                                                 if (pastedHeadingPx > 0) {
-            el.style.setProperty('font-size', `${pastedHeadingPx}px`, 'important');
-            if ((isBoldWeight || pastedHeadingPx >= 20) && !/^h[234]$/.test(targetTag)) {
-              el.style.fontWeight = '700';
-            }
           }
         }
         const isAccentNode = node.getAttribute?.('data-theme-color') === 'accent' || /var\(--accent\)/i.test(node.style?.color || '');
@@ -16085,7 +16097,7 @@ document.addEventListener('click', e => {
           }
         }
 
-        let cleanHtml = sanitizePastedHtml(html);
+        let cleanHtml = sanitizePastedHtml(html, true);
         if (cleanHtml.trim()) {
           const tmpCompressBox = document.createElement('div');
           tmpCompressBox.innerHTML = cleanHtml;
