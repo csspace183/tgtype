@@ -11198,13 +11198,17 @@
 
       const text = node.textContent || '';
       const caretOffset = range.startOffset;
-      const isSpace = ch => !ch || /[\s\u00A0\u200B]/.test(ch);
-
-      let start = caretOffset;
-      while (start > 0 && !isSpace(text.charAt(start - 1))) start--;
-
-      let end = caretOffset;
-      while (end < text.length && !isSpace(text.charAt(end))) end++;
+      // Дефис и апостроф соединяют части слова только между буквами или цифрами.
+      const words = /[\p{L}\p{N}\p{M}_]+(?:[-‐‑'’][\p{L}\p{N}\p{M}_]+)*/gu;
+      let start = caretOffset, end = caretOffset;
+      for (const match of text.matchAll(words)) {
+        if (match.index > caretOffset) break;
+        if (match.index + match[0].length >= caretOffset) {
+          start = match.index;
+          end = start + match[0].length;
+          break;
+        }
+      }
 
       if (start === end) {
         document.execCommand(cmd, false, null);
@@ -13023,7 +13027,23 @@ document.addEventListener('click', e => {
           placeCaretAtEnd(switchedEl);
         } else {
           const newEl = document.createElement(targetTag);
-          const extracted = range.extractContents();
+          // При выделении внутри тега extractContents не забирает сам тег.
+          const wrappers = [];
+          if (targetTag === 'blockquote') {
+            const common = range.commonAncestorContainer;
+            let wrap = common.nodeType === 1 ? common : common.parentElement;
+            while (wrap && wrap !== storyEl && wrap.matches('a,b,strong,i,em,u,s,strike,del,span,font,sub,sup,mark')) {
+              const copy = wrap.cloneNode(false);
+              copy.removeAttribute('id');
+              wrappers.push(copy);
+              wrap = wrap.parentElement;
+            }
+          }
+          let extracted = range.extractContents();
+          for (const copy of wrappers) {
+            copy.appendChild(extracted);
+            extracted = copy;
+          }
           newEl.appendChild(extracted);
 
           while (newEl.firstChild && newEl.firstChild.tagName === 'BR') newEl.firstChild.remove();
@@ -14890,6 +14910,7 @@ document.addEventListener('click', e => {
         if (sel && sel.rangeCount && sel.isCollapsed && storyEl.contains(sel.anchorNode)) {
           const curEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
           const colorWrap = curEl?.closest('span[style*="color"], font[color], [data-theme-color="accent"]');
+          if (insertPlainParagraphAtEnd(e)) return;
           if (colorWrap && storyEl.contains(colorWrap) && !colorWrap.closest('.tg-code-block, li')) {
             e.preventDefault();
             pushStoryUndoState();
@@ -14929,8 +14950,48 @@ document.addEventListener('click', e => {
         }
       }
     });
-        storyEl.addEventListener('beforeinput', e => {
+    function insertPlainParagraphAtEnd(e) {
+      if (!e.cancelable || e.defaultPrevented || e.isComposing || e.shiftKey) return false;
+      const sel = window.getSelection();
+      if (!sel?.rangeCount || !sel.isCollapsed || !storyEl.contains(sel.anchorNode)) return false;
+      const r = sel.getRangeAt(0);
+      const n = r.startContainer;
+      const el = n.nodeType === 1 ? n : n.parentElement;
+      if (!el || el.closest('li,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre,.tg-code-block,[contenteditable="false"],[contenteditable="true"]:not(#story)')) return false;
+      const host = el.closest('p,div');
+      if (!host || !storyEl.contains(host)) return false;
+      if (!el.closest('b,strong,i,em,u,font[color],span[style*="color"],[data-theme-color="accent"]') &&
+          !['bold','italic','underline'].some(cmd => document.queryCommandState(cmd))) return false;
+      const tail = r.cloneRange();
+      tail.setEnd(host, host.childNodes.length);
+      const rest = tail.cloneContents();
+      if (rest.textContent.replace(/[\u200B\uFEFF]/g,'') ||
+          rest.querySelector('img,iframe,video,audio,hr,[contenteditable],div,p,ul,ol,blockquote,h1,h2,h3,h4') ||
+          rest.querySelectorAll('br').length > 1) return false;
+      if (host === storyEl && rest.querySelector('br')) return false;
+      e.preventDefault();
+      pushStoryUndoState();
+      const p = document.createElement('p');
+      p.appendChild(document.createElement('br'));
+      if (host !== storyEl) {
+        if (host.style.textAlign) p.style.textAlign = host.style.textAlign;
+        host.after(p);
+      } else {
+        storyEl.appendChild(p);
+      }
+      sel.collapse(p, 0);
+      for (const cmd of ['bold','italic','underline']) {
+        if (document.queryCommandState(cmd)) document.execCommand(cmd, false, null);
+      }
+      updateActiveFormatButtons();
+      updatePublishState();
+      saveDraftToLocal();
+      return true;
+    }
+
+    storyEl.addEventListener('beforeinput', e => {
       if (e.defaultPrevented) return;
+      if (e.inputType === 'insertParagraph' && insertPlainParagraphAtEnd(e)) return;
       if (e.target.closest('.tg-code-block code')) return;
       if (e.inputType === 'insertParagraph') {
         if (document.queryCommandState('italic')) {
