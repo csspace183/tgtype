@@ -11813,16 +11813,21 @@
         hsv.v = (1 - ny) * 100;
         syncAllColorDisplays(true);
       };
-      svBox.addEventListener('pointerdown', ev => {
+            svBox.addEventListener('pointerdown', ev => {
         ev.preventDefault();
+        window.__tgColorPopoverDragging = true;
+        try { svBox.setPointerCapture(ev.pointerId); } catch (e) {}
         handleSvPointer(ev.clientX, ev.clientY);
         const onMove = mv => handleSvPointer(mv.clientX, mv.clientY);
         const onUp = () => {
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          setTimeout(() => { window.__tgColorPopoverDragging = false; }, 250);
         };
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
       });
 
       const handleHuePointer = (clientX) => {
@@ -11833,16 +11838,20 @@
       };
       hueTrack.addEventListener('pointerdown', ev => {
         ev.preventDefault();
+        window.__tgColorPopoverDragging = true;
+        try { hueTrack.setPointerCapture(ev.pointerId); } catch (e) {}
         handleHuePointer(ev.clientX);
         const onMove = mv => handleHuePointer(mv.clientX);
         const onUp = () => {
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          setTimeout(() => { window.__tgColorPopoverDragging = false; }, 250);
         };
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
       });
-
       popHexInp.addEventListener('input', () => {
         const val = popHexInp.value.trim();
         let parsedHex = '';
@@ -11886,9 +11895,10 @@
         pop.querySelector('.tg-dcp-done')?.addEventListener('click', confirmAndClose);
         pop.addEventListener('click', ev => ev.stopPropagation());
         };
-        if (!window.__tgDarkColorPopCloseBound) {
+                if (!window.__tgDarkColorPopCloseBound) {
         window.__tgDarkColorPopCloseBound = true;
         document.addEventListener('click', ev => {
+        if (window.__tgColorPopoverDragging) return;
         if (window.__tgActiveDarkColorPop && !window.__tgActiveDarkColorPop.contains(ev.target) && (!window.__tgActiveDarkColorAnchor || !window.__tgActiveDarkColorAnchor.contains(ev.target))) {
         window.__tgActiveDarkColorPop.remove();
         window.__tgActiveDarkColorPop = null;
@@ -28547,11 +28557,12 @@ if (text) {
         newThemeNameInput.select();
         showToast(`Создана копия во временной теме: ${copyName}`);
       });
-        const onGlobalThemeEditorOutsideClick = e => {
+                const onGlobalThemeEditorOutsideClick = e => {
         if (!wrap.isConnected) {
           document.removeEventListener('click', onGlobalThemeEditorOutsideClick);
           return;
         }
+        if (window.__tgColorPopoverDragging) return;
         if (!editingThemeId && !hasUnsavedThemeDeletions) return;
         if (e.target.closest('input, textarea, select, button, label, a, .theme-choice-card, .theme-palette-item, .theme-live-preview-stage, .tg-dark-color-popover, #themeAccessPopover, .modal-bg')) return;
         resetThemeEditorForm();
