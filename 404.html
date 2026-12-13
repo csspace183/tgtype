@@ -4424,6 +4424,11 @@
     html.dark .tg-code-body {
       border-color: #363940;
     }
+    #story .tg-code-block:is(.is-collapsed, .is-short, .is-no-foot) > .tg-code-body {
+      border-width: 1px 0 0;
+      border-bottom-left-radius: 0 !important;
+      border-bottom-right-radius: 0 !important;
+    }
             .tg-code-lines {
       padding: 10px 8px 10px 10px;
       border-right: 1px solid var(--code-border);
@@ -12460,15 +12465,42 @@
             } catch (e) { resolve(null); }
           });
         }
-                   document.addEventListener('copy', e => {
-      const edgeCopyState = getEdgeCaretState();
-      const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block, .tg-ymusic-embed.is-selected-block, .tg-cloud-media.is-selected-block, .tg-archive-card.is-selected-block'));
+    function getPickedStoryBlocks() {
+      return Array.from(storyEl.querySelectorAll('.is-selected-block')).filter(isEdgeTargetBlock);
+    }
 
-      if (edgeCopyState && edgeCopyState.block && !selectedBlocks.includes(edgeCopyState.block)) {
+    let pendingCardCut = null;
+    document.addEventListener('copy', handleStoryClipboard);
+    document.addEventListener('cut', handleStoryClipboard);
+    function handleStoryClipboard(e) {
+      if (e.defaultPrevented || e.target?.closest?.('input, textarea, .modal-bg')) return;
+      const request = e.type === 'copy' ? pendingCardCut : null;
+      const cutting = e.type === 'cut' || !!request;
+      const sel = window.getSelection();
+      const hasRange = !!sel?.rangeCount && !sel.isCollapsed;
+      const edgeCopyState = getEdgeCaretState();
+      const selectedBlocks = request?.blocks || getPickedStoryBlocks();
+      let cutRange = null;
+      if (cutting) {
+        if (isViewMode || !storyEl.isContentEditable || !e.cancelable ||
+            (!request && !e.isTrusted)) return;
+        if (hasRange) {
+          const range = sel.getRangeAt(0);
+          if (!storyEl.contains(range.startContainer) || !storyEl.contains(range.endContainer)) return;
+          const touched = Array.from(storyEl.querySelectorAll('*')).filter(b =>
+            isEdgeTargetBlock(b) && range.intersectsNode(b) && !b.contains(range.commonAncestorContainer));
+          if (!touched.length) return;
+          cutRange = range.cloneRange();
+          if (touched[0].contains(range.startContainer)) cutRange.setStartBefore(touched[0]);
+          if (touched.at(-1).contains(range.endContainer)) cutRange.setEndAfter(touched.at(-1));
+        } else if (!selectedBlocks.length || (!request && !storyEl.contains(e.target))) {
+          return;
+        }
+        e.preventDefault();
+        if (!e.clipboardData) return;
+      } else if (!hasRange && edgeCopyState && !selectedBlocks.length) {
         selectedBlocks.push(edgeCopyState.block);
       }
-
-      const sel = window.getSelection();
       const insideStory = Boolean(edgeCopyState) || (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode))) || selectedBlocks.length > 0;
       if (!insideStory) return;
         if (!selectedBlocks.length && (!sel || !sel.rangeCount || sel.isCollapsed)) return;
@@ -12478,8 +12510,8 @@
         : null;
       const singleAnchorCopy = selAnchorEl?.closest('a');
       if (sel && sel.rangeCount && !sel.isCollapsed) {
-        const rawRange = sel.getRangeAt(0).cloneRange();
-        if (singleAnchorCopy && storyEl.contains(singleAnchorCopy) && singleAnchorCopy.contains(rawRange.endContainer)) {
+        const rawRange = cutRange || sel.getRangeAt(0).cloneRange();
+        if (!cutRange && singleAnchorCopy && storyEl.contains(singleAnchorCopy) && singleAnchorCopy.contains(rawRange.endContainer)) {
           wrap.appendChild(singleAnchorCopy.cloneNode(true));
                } else {
           if (!storyEl.contains(rawRange.startContainer) && rawRange.startContainer !== storyEl) {
@@ -12541,7 +12573,11 @@
         }
       });
 
-      wrap.querySelectorAll('.tg-code-block').forEach(cb => {
+      wrap.querySelectorAll('.tg-hr-block').forEach(b => {
+        const hr = b.querySelector('hr');
+        if (hr) b.replaceWith(hr);
+      });
+      wrap.querySelectorAll('.is-selected-block, .is-edge-caret-before, .is-edge-caret-after').forEach(cb => {
         cb.classList.remove('is-selected-block', 'is-edge-caret-before', 'is-edge-caret-after');
       });
 
@@ -12593,10 +12629,25 @@
 
         }
 
-        e.clipboardData.setData('text/html', htmlOut);
-        e.clipboardData.setData('text/plain', plainOut);
+        try {
+          e.clipboardData.setData('text/html', htmlOut);
+          e.clipboardData.setData('text/plain', plainOut);
+        } catch {
+          showToast('Не удалось скопировать выделение');
+          return;
+        }
+        if (request) request.written = true;
+        else if (cutRange) {
+          clearEdgeCaret();
+          selectedBlocks.forEach(b => b.classList.remove('is-selected-block'));
+          pushStoryUndoState();
+          cutRange.deleteContents();
+          sel.removeAllRanges();
+          sel.addRange(cutRange);
+          finishCardRemoval();
+        } else if (cutting) removePickedStoryBlocks(selectedBlocks);
       }
-    });
+    }
 
     // Удаляем явно выбранные карточки, независимо от стороны курсора.
     let heldBlockDelete = '';
@@ -12648,6 +12699,12 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       heldBlockDelete = e.key;
+      removePickedStoryBlocks(blocks);
+      return true;
+    }
+
+    function removePickedStoryBlocks(blocks) {
+      const sel = window.getSelection();
       const first = blocks[0];
       const parent = first.parentNode;
       const offset = Array.prototype.indexOf.call(parent.childNodes, first);
@@ -12658,10 +12715,13 @@
       pushStoryUndoState();
       for (const block of blocks) block.remove();
       sel?.collapse(parent, Math.min(offset, parent.childNodes.length));
+      finishCardRemoval();
+    }
+
+    function finishCardRemoval() {
       updateActiveFormatButtons();
       updatePublishState();
       saveDraftToLocal();
-      return true;
     }
 
     window.addEventListener('keydown', e => {
@@ -12674,6 +12734,26 @@
       }
       if (e.target === titleEl || titleEl.contains(e.target) || e.target === metaInfoEl || metaInfoEl.contains(e.target)) return;
 
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyX' &&
+          e.isTrusted && !e.defaultPrevented && !e.isComposing && storyEl.isContentEditable &&
+          storyEl.contains(e.target) && window.getSelection()?.isCollapsed) {
+        const blocks = getPickedStoryBlocks();
+        if (blocks.length) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (e.repeat || pendingCardCut) return;
+          // У выделенных карточек нет нативного диапазона для команды cut.
+          const request = {blocks, written: false};
+          pendingCardCut = request;
+          let copied = false;
+          try { copied = document.execCommand('copy') && request.written; }
+          catch { copied = false; }
+          finally { pendingCardCut = null; }
+          if (copied && blocks.every(b => storyEl.contains(b))) removePickedStoryBlocks(blocks);
+          else showToast('Не удалось вырезать. Выделение сохранено');
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyA') {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -12692,7 +12772,7 @@
       if (e.key === 'Backspace' || e.key === 'Delete') {
         const selAll = window.getSelection();
         const curEdge = getEdgeCaretState();
-        const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block, .tg-hr-block.is-selected-block, .tg-ymusic-embed.is-selected-block, .tg-cloud-media.is-selected-block, .tg-archive-card.is-selected-block'));
+        const selectedBlocks = getPickedStoryBlocks();
         if (e.key === 'Backspace' && removeBlankBeforeCard(e, selAll)) return;
         if (deletePickedCards(e, curEdge, selectedBlocks)) return;
         const hasRangeInStory = selAll && selAll.rangeCount && !selAll.isCollapsed &&
