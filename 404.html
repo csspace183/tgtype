@@ -100,7 +100,7 @@
                 [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
           '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-text',
-          '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border',
+          '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border', '--emoji-color',
           '--quote-bg', '--quote-border', '--quote-text-dim',
           '--title-font', '--title-size', '--story-font', '--story-size',
           '--custom-bg-image', '--custom-bg-overlay', '--custom-surface-blur', '--head-card-bg', '--editor-card-bg'
@@ -227,9 +227,15 @@
         root.style.setProperty('--accent-soft', hexToRgba(accentHex, isDarkBase ? 0.16 : 0.12));
         root.style.setProperty('--accent-soft-hover', hexToRgba(accentHex, isDarkBase ? 0.25 : 0.19));
         root.style.setProperty('--accent-border', hexToRgba(accentHex, 0.45));
-      } else {
+            } else {
         root.classList.remove('has-custom-accent');
         ['--accent', '--accent-soft', '--accent-soft-hover', '--accent-border'].forEach(p => root.style.removeProperty(p));
+      }
+      const emojiHex = found.emojiColorEnabled ? validHex(found.emojiColor, '') : '';
+      if (emojiHex) {
+        root.style.setProperty('--emoji-color', emojiHex);
+      } else {
+        root.style.removeProperty('--emoji-color');
       }
       if (quoteFillHex) {
         root.style.setProperty('--quote-bg', hexToRgba(quoteFillHex, isDarkBase ? 0.14 : 0.10));
@@ -2945,13 +2951,12 @@
       line-height: 1;
       user-select: none;
     }
-    .tg-purple-star,
+        .tg-purple-star,
     .tg-purple-heart {
       color: transparent !important;
-      text-shadow: 0 0 0 var(--accent, #6c5899);
+      text-shadow: 0 0 0 var(--emoji-color, var(--accent, #6c5899));
       filter: none;
     }
-
         .tg-gray-heart,
     .tg-gray-star,
     .tg-gray-note,
@@ -24544,15 +24549,29 @@ if (text) {
                   </div>
                 </div>
               </div>
-
-              <div class="theme-palette-item" title="Цвет акцентов: скроллбар, звёздочка, выделения и активные элементы">
-                <span style="font-size:12px; color:var(--muted);">Акцентный цвет:</span>
-                <div class="theme-palette-item-controls">
-                  <button type="button" class="theme-reset-dot-btn" data-reset-for="accent" title="Сбросить цвет">↺</button>
-                  <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать акцентный цвет">
-                    <input type="color" id="newThemeAccentPicker" value="#9e86ff">
-                  </span>
-                  <input type="text" id="newThemeAccentHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
+              <div class="theme-palette-item" style="flex-direction:column; align-items:stretch; gap:8px;" title="Цвет акцентов: скроллбар, выделения, активные элементы и отдельный цвет эмодзи-статуса">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                  <span style="font-size:12px; color:var(--muted);">Акцентный цвет:</span>
+                  <div class="theme-palette-item-controls">
+                    <button type="button" class="theme-reset-dot-btn" data-reset-for="accent" title="Сбросить цвет">↺</button>
+                    <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать акцентный цвет">
+                      <input type="color" id="newThemeAccentPicker" value="#9e86ff">
+                    </span>
+                    <input type="text" id="newThemeAccentHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
+                  <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none;">
+                    <input type="checkbox" id="newThemeEmojiColorEnabledCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
+                    <span>Цвет эмодзи:</span>
+                  </label>
+                  <div class="theme-palette-item-controls" id="newThemeEmojiColorControls" style="opacity:0.45; pointer-events:none; transition:opacity 0.15s ease;">
+                    <button type="button" class="theme-reset-dot-btn" data-reset-for="emoji" title="Сбросить цвет">↺</button>
+                    <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет звёздочки и эмодзи-статуса">
+                      <input type="color" id="newThemeEmojiPicker" value="#9e86ff">
+                    </span>
+                    <input type="text" id="newThemeEmojiHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
+                  </div>
                 </div>
               </div>
               <div class="theme-palette-item" title="Цвет обычных и посещённых ссылок в статьях и интерфейсе">
@@ -26612,6 +26631,10 @@ if (text) {
       const newThemeQuoteBarCheck = wrap.querySelector('#newThemeQuoteBarCheck');
       const newThemeAccentPicker = wrap.querySelector('#newThemeAccentPicker');
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
+      const newThemeEmojiColorEnabledCheck = wrap.querySelector('#newThemeEmojiColorEnabledCheck');
+      const newThemeEmojiColorControls = wrap.querySelector('#newThemeEmojiColorControls');
+      const newThemeEmojiPicker = wrap.querySelector('#newThemeEmojiPicker');
+      const newThemeEmojiHexInput = wrap.querySelector('#newThemeEmojiHexInput');
       const newThemeQuoteBorderCheck = wrap.querySelector('#newThemeQuoteBorderCheck');
       const newThemeQuoteBgPicker = wrap.querySelector('#newThemeQuoteBgPicker');
       const newThemeQuoteBgHexInput = wrap.querySelector('#newThemeQuoteBgHexInput');
@@ -27240,6 +27263,8 @@ if (text) {
         codeGutterColor: String(newThemeCodeGutterHexInput?.value || '').trim().toUpperCase(),
         codeBorderColor: String(newThemeCodeBorderHexInput?.value || '').trim().toUpperCase(),
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
+        emojiColorEnabled: Boolean(newThemeEmojiColorEnabledCheck?.checked),
+        emojiColor: String(newThemeEmojiHexInput?.value || '').trim().toUpperCase(),
         quoteAccentBar: newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true,
         quoteBorderEnabled: Boolean(newThemeQuoteBorderCheck?.checked),
         quoteBgColor: String(newThemeQuoteBgHexInput?.value || '').trim().toUpperCase(),
@@ -27291,6 +27316,8 @@ if (text) {
           codeGutterColor: '#FFFFFF',
           codeBorderColor: '#E0E0E0',
           accentColor: '#7C5DFA',
+          emojiColorEnabled: false,
+          emojiColor: '#7C5DFA',
           quoteAccentBar: true,
           quoteBorderEnabled: false,
           quoteBgColor: '#7C5DFA',
@@ -27322,6 +27349,8 @@ if (text) {
           codeGutterColor: '#1B1D21',
           codeBorderColor: '#363636',
           accentColor: '#9E86FF',
+          emojiColorEnabled: false,
+          emojiColor: '#9E86FF',
           quoteAccentBar: true,
           quoteBorderEnabled: false,
           quoteBgColor: '#9E86FF',
@@ -27371,6 +27400,8 @@ if (text) {
           codeGutterColor: readValidHex(newThemeCodeGutterHexInput, codeBodyVal),
           codeBorderColor: readValidHex(newThemeCodeBorderHexInput, mainBordVal),
           accentColor: accVal,
+          emojiColorEnabled: Boolean(newThemeEmojiColorEnabledCheck?.checked),
+          emojiColor: readValidHex(newThemeEmojiHexInput, accVal),
           quoteAccentBar: newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true,
           quoteBorderEnabled: Boolean(newThemeQuoteBorderCheck?.checked),
           quoteBgColor: qBgVal,
@@ -27420,6 +27451,8 @@ if (text) {
           const tAcc = normHex(t.accentColor, '#9E86FF');
           const tQBg = normHex(t.quoteBgColor, tAcc);
           if (tAcc !== draft.accentColor) return false;
+          if (Boolean(t.emojiColorEnabled) !== Boolean(draft.emojiColorEnabled)) return false;
+          if (draft.emojiColorEnabled && normHex(t.emojiColor, tAcc) !== draft.emojiColor) return false;
           if ((t.quoteAccentBar !== false) !== Boolean(draft.quoteAccentBar)) return false;
           if (Boolean(t.quoteBorderEnabled) !== Boolean(draft.quoteBorderEnabled)) return false;
           if (tQBg !== draft.quoteBgColor) return false;
@@ -27459,6 +27492,7 @@ if (text) {
         codegutter: '#0D0F12',
         codeborder: '#262626',
         accent: '#9E86FF',
+        emoji: '#9E86FF',
         quotebg: '#9E86FF',
         quote: '#9E86FF',
         link: '#6EB5FF',
@@ -27475,13 +27509,19 @@ if (text) {
         codegutter: [newThemeCodeGutterPicker, newThemeCodeGutterHexInput],
         codeborder: [newThemeCodeBorderPicker, newThemeCodeBorderHexInput],
         accent: [newThemeAccentPicker, newThemeAccentHexInput],
+        emoji: [newThemeEmojiPicker, newThemeEmojiHexInput],
         quotebg: [newThemeQuoteBgPicker, newThemeQuoteBgHexInput],
         quote: [newThemeQuotePicker, newThemeQuoteHexInput],
         link: [newThemeLinkPicker, newThemeLinkHexInput],
         headcard: [newThemeHeadCardPicker, newThemeHeadCardHexInput],
         card: [newThemeCardPicker, newThemeCardHexInput]
       };
-      const syncCardControlsState = () => {
+            const syncCardControlsState = () => {
+        const isEmojiColorOn = Boolean(newThemeEmojiColorEnabledCheck?.checked);
+        if (newThemeEmojiColorControls) {
+          newThemeEmojiColorControls.style.opacity = isEmojiColorOn ? '1' : '0.45';
+          newThemeEmojiColorControls.style.pointerEvents = isEmojiColorOn ? 'auto' : 'none';
+        }
         const isDimOn = Boolean(newThemeQuoteDimCheck?.checked);
         if (newThemeQuoteDimControls) {
           newThemeQuoteDimControls.style.opacity = isDimOn ? '1' : '0.45';
@@ -27562,6 +27602,8 @@ if (text) {
         if (newThemeQuoteBarCheck) newThemeQuoteBarCheck.checked = isBarActive;
         if (newThemeQuoteBorderCheck) newThemeQuoteBorderCheck.checked = !isBarActive;
         setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, resolvedAcc, '#9E86FF');
+        if (newThemeEmojiColorEnabledCheck) newThemeEmojiColorEnabledCheck.checked = Boolean(thm.emojiColorEnabled);
+        setPickerHexVal(newThemeEmojiPicker, newThemeEmojiHexInput, thm.emojiColor, resolvedAcc);
         setPickerHexVal(newThemeQuoteBgPicker, newThemeQuoteBgHexInput, resolvedQuoteBg, resolvedAcc);
         setPickerHexVal(newThemeQuotePicker, newThemeQuoteHexInput, thm.quoteColor, resolvedQuoteBg);
         const dimPctVal = Math.min(65, Math.max(0, Number(thm.quoteTextDimPct ?? 25)));
@@ -27585,6 +27627,7 @@ if (text) {
             codegutter: newThemeCodeGutterHexInput.value,
             codeborder: newThemeCodeBorderHexInput.value,
             accent: newThemeAccentHexInput.value,
+            emoji: newThemeEmojiHexInput.value,
             quotebg: newThemeQuoteBgHexInput.value,
             quote: newThemeQuoteHexInput.value,
             link: newThemeLinkHexInput.value,
@@ -27868,9 +27911,11 @@ if (text) {
           themePrevMiniStory.style.fontFamily = PANEL_FONT_STACKS[sFontVal] || `"${sFontVal}", sans-serif`;
           themePrevMiniStory.style.fontSize = `${Math.round(readValidStorySize() * 0.74 * 10) / 10}px`;
         }
-
+        const emojiPreviewHex = newThemeEmojiColorEnabledCheck?.checked
+          ? readValidHex(newThemeEmojiHexInput, accentHex)
+          : accentHex;
         if (themePrevMiniStar) {
-          themePrevMiniStar.style.textShadow = `0 0 0 ${accentHex}`;
+          themePrevMiniStar.style.textShadow = `0 0 0 ${emojiPreviewHex}`;
         }
         if (themePrevMiniTag) {
           themePrevMiniTag.style.color = accentHex;
@@ -28057,7 +28102,13 @@ if (text) {
         newThemeCodeInnerLinesCheck.blur();
         updateLiveThemePreview();
       });
-            bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
+                  bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
+      bindColorPair(newThemeEmojiPicker, newThemeEmojiHexInput);
+      newThemeEmojiColorEnabledCheck?.addEventListener('change', () => {
+        newThemeEmojiColorEnabledCheck.blur();
+        syncCardControlsState();
+        updateLiveThemePreview();
+      });
       bindColorPair(newThemeQuoteBgPicker, newThemeQuoteBgHexInput);
       bindColorPair(newThemeQuotePicker, newThemeQuoteHexInput);
       newThemeQuoteBarCheck?.addEventListener('change', () => {
@@ -28611,6 +28662,9 @@ if (text) {
         if (!codeBorderColor) return;
         const accentColor = readHexField(newThemeAccentHexInput, 'Акцентный цвет');
         if (!accentColor) return;
+        const emojiColorEnabled = Boolean(newThemeEmojiColorEnabledCheck?.checked);
+        const emojiColor = readHexField(newThemeEmojiHexInput, 'Цвет эмодзи');
+        if (!emojiColor) return;
         const quoteAccentBar = newThemeQuoteBarCheck ? Boolean(newThemeQuoteBarCheck.checked) : true;
         const quoteBorderEnabled = Boolean(newThemeQuoteBorderCheck?.checked);
         const quoteBgColor = readHexField(newThemeQuoteBgHexInput, 'Цвет цитаты');
@@ -28658,6 +28712,8 @@ if (text) {
             codeGutterColor,
             codeBorderColor,
             accentColor,
+            emojiColorEnabled,
+            emojiColor,
             quoteAccentBar,
             quoteBorderEnabled,
             quoteBgColor,
