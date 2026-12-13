@@ -27838,13 +27838,29 @@ if (text) {
           ? BUILTIN_PANEL_THEMES[1]
           : BUILTIN_PANEL_THEMES[0];
       };
-      if (isTempThemeApplied) {
+            if (isTempThemeApplied) {
         try {
           const savedTemp = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
           if (savedTemp) {
-            loadThemeIntoFormFields(savedTemp, '__temp_preview__');
-            if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
-            if (addCustomThemeBtn) addCustomThemeBtn.textContent = 'Создать';
+            const targetId = String(savedTemp.editingTargetId || '').trim();
+            if (targetId && !targetId.startsWith('__builtin_') && targetId !== '__temp_preview__') {
+              loadThemeIntoFormFields(savedTemp, targetId);
+              const savedList = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]') || [];
+              const origTheme = savedList.find(x => x && x.id === targetId);
+              editingThemeOriginalSnapshot = origTheme ? JSON.stringify(origTheme) : '';
+              const premLabelBoxEdit = newThemePremiumOnlyCheck?.closest('label');
+              if (premLabelBoxEdit) premLabelBoxEdit.style.display = 'inline-flex';
+              if (addCustomThemeBtn) {
+                addCustomThemeBtn.textContent = 'Сохранить';
+                addCustomThemeBtn.style.display = 'inline-flex';
+              }
+              if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+              syncDefaultSlotBtns();
+            } else {
+              loadThemeIntoFormFields(savedTemp, '__temp_preview__');
+              if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+              if (addCustomThemeBtn) addCustomThemeBtn.textContent = 'Создать';
+            }
           }
         } catch (e) {}
       } else {
@@ -27900,10 +27916,29 @@ if (text) {
           !editingThemeId.startsWith('__builtin_') &&
           editingThemeId !== '__temp_preview__'
         );
-        if (isEditingSavedCustom) {
+                if (isEditingSavedCustom) {
           const hasEditsNow = Boolean(addCustomThemeBtn && addCustomThemeBtn.style.display !== 'none');
           if (duplicateThemeBtn) duplicateThemeBtn.style.display = hasEditsNow ? 'none' : 'inline-flex';
-          applyCustomThemeById(editingThemeId, [{ ...curDraft, id: editingThemeId }]);
+          const liveEditedObj = {
+            ...curDraft,
+            id: editingThemeId,
+            editingTargetId: editingThemeId,
+            name: String(newThemeNameInput?.value || '').trim() || curDraft.name,
+            premiumOnly: Boolean(newThemePremiumOnlyCheck?.checked)
+          };
+          if (hasEditsNow) {
+            isTempThemeApplied = true;
+            try {
+              localStorage.setItem('tgtype_temp_preview_theme_v1', JSON.stringify(liveEditedObj));
+            } catch (e) {}
+            applyCustomThemeById('__temp_preview__', [liveEditedObj]);
+          } else {
+            isTempThemeApplied = false;
+            try {
+              localStorage.removeItem('tgtype_temp_preview_theme_v1');
+            } catch (e) {}
+            applyCustomThemeById(editingThemeId, [liveEditedObj]);
+          }
           renderAdminCustomThemesList();
         } else {
 
@@ -28510,12 +28545,12 @@ if (text) {
         if (customThemesSectionTitle) {
           customThemesSectionTitle.textContent = `Темы оформления сайта (${list.length})`;
         }
-
         let tempThemeObj = null;
         if (isTempThemeApplied) {
           try {
             const rawTemp = localStorage.getItem('tgtype_temp_preview_theme_v1');
-            if (rawTemp) tempThemeObj = JSON.parse(rawTemp);
+            const parsedTemp = rawTemp ? JSON.parse(rawTemp) : null;
+            if (parsedTemp && !parsedTemp.editingTargetId) tempThemeObj = parsedTemp;
           } catch (e) {}
         }
         const activeCustomId = isTempThemeApplied ? '__temp_preview__' : (localStorage.getItem('tgtype_custom_theme_id') || '');
