@@ -15405,7 +15405,7 @@ document.addEventListener('click', e => {
         };
         let targetTag = tag.toLowerCase();
         let pastedHeadingPx = 0;
-        const defaultHeadingPxMap = { H1: 32, H2: 26, H3: 22, H4: 18, H5: 16, H6: 14 };
+        const defaultHeadingPxMap = { H1: 36, H2: 28, H3: 22, H4: 18, H5: 16, H6: 14 };
         if (/^H[1-6]$/.test(tag)) {
           const ownFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
           const parentFsEl = !ownFs && node.parentElement && node.parentElement.closest ? node.parentElement.closest('[style*="font-size"]') : null;
@@ -15413,7 +15413,8 @@ document.addEventListener('click', e => {
           const rawFsStr = ownFs
             || (parentFsEl ? String(parentFsEl.style.fontSize || '').trim() : '')
             || (childFsEl ? String(childFsEl.style.fontSize || '').trim() : '');
-          pastedHeadingPx = parseCssFontPx(rawFsStr) || defaultHeadingPxMap[tag] || 18;
+          const parsedFs = parseCssFontPx(rawFsStr);
+          pastedHeadingPx = (parsedFs >= 17) ? parsedFs : (defaultHeadingPxMap[tag] || 18);
           targetTag = pickNearestHeadingTag(pastedHeadingPx);
         }
         if (tag === 'FONT') targetTag = 'span';
@@ -15431,6 +15432,8 @@ document.addEventListener('click', e => {
         );
         if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 18 && isBoldWeight && !hasInlineSiblings) {
           targetTag = pickNearestHeadingTag(spanPx);
+          pastedHeadingPx = spanPx;
+        } else if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 18) {
           pastedHeadingPx = spanPx;
         } else if ((tag === 'B' || tag === 'STRONG') && (rawFw === 'normal' || rawFw === '400' || rawFw === '300')) {
           targetTag = 'span';
@@ -15636,23 +15639,45 @@ document.addEventListener('click', e => {
         const leftX = Math.max(12, Math.min(window.innerWidth - btnW - 12, window.scrollX + storyRect.right - btnW));
         suggestBtn.style.top = topY + 'px';
         suggestBtn.style.left = leftX + 'px';
-
-        let autoHideTid = null;
+        const initSel = window.getSelection();
+        const anchorNodeAtShow = initSel && initSel.rangeCount ? initSel.anchorNode : null;
+        const anchorOffsetAtShow = initSel && initSel.rangeCount ? initSel.anchorOffset : -1;
         const removeSuggest = () => {
-          if (autoHideTid) clearTimeout(autoHideTid);
-          storyEl.removeEventListener('input', onStoryEditAfterPaste);
+          document.removeEventListener('selectionchange', onCaretMovedAfterPaste);
+          storyEl.removeEventListener('input', removeSuggest);
+          storyEl.removeEventListener('mousedown', onStoryMouseDownAfterPaste);
+          storyEl.removeEventListener('keydown', onStoryKeyDownAfterPaste);
           suggestBtn.remove();
         };
-        const onStoryEditAfterPaste = () => {
+        const onCaretMovedAfterPaste = () => {
           if (!suggestBtn.isConnected) {
-            storyEl.removeEventListener('input', onStoryEditAfterPaste);
+            removeSuggest();
             return;
           }
-          if (autoHideTid) clearTimeout(autoHideTid);
-          autoHideTid = setTimeout(removeSuggest, 7000);
+          const curSel = window.getSelection();
+          if (!curSel || !curSel.rangeCount) {
+            removeSuggest();
+            return;
+          }
+          if (curSel.anchorNode !== anchorNodeAtShow || curSel.anchorOffset !== anchorOffsetAtShow) {
+            removeSuggest();
+          }
         };
-        storyEl.addEventListener('input', onStoryEditAfterPaste);
-
+        const onStoryMouseDownAfterPaste = ev => {
+          if (!suggestBtn.contains(ev.target)) removeSuggest();
+        };
+        const onStoryKeyDownAfterPaste = ev => {
+          if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Enter', 'Escape', 'Backspace', 'Delete'].includes(ev.key)) {
+            removeSuggest();
+          }
+        };
+        setTimeout(() => {
+          if (!suggestBtn.isConnected) return;
+          document.addEventListener('selectionchange', onCaretMovedAfterPaste);
+          storyEl.addEventListener('input', removeSuggest);
+          storyEl.addEventListener('mousedown', onStoryMouseDownAfterPaste);
+          storyEl.addEventListener('keydown', onStoryKeyDownAfterPaste);
+        }, 60);
         suggestBtn.addEventListener('click', ev => {
           ev.preventDefault();
           ev.stopPropagation();
