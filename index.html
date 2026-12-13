@@ -12277,14 +12277,51 @@
         const rawRange = sel.getRangeAt(0).cloneRange();
         if (singleAnchorCopy && storyEl.contains(singleAnchorCopy) && singleAnchorCopy.contains(rawRange.endContainer)) {
           wrap.appendChild(singleAnchorCopy.cloneNode(true));
-        } else {
+               } else {
           if (!storyEl.contains(rawRange.startContainer) && rawRange.startContainer !== storyEl) {
             rawRange.setStart(storyEl, 0);
           }
           if (!storyEl.contains(rawRange.endContainer) && rawRange.endContainer !== storyEl) {
             rawRange.setEnd(storyEl, storyEl.childNodes.length);
           }
-          wrap.appendChild(rawRange.cloneContents());
+          let clonedFrag = rawRange.cloneContents();
+          const commonNode = rawRange.commonAncestorContainer;
+          let curAncestor = commonNode.nodeType === 3 ? commonNode.parentElement : commonNode;
+          while (curAncestor && curAncestor !== storyEl && storyEl.contains(curAncestor)) {
+            const aTag = curAncestor.tagName.toUpperCase();
+            if (curAncestor.classList?.contains('tg-code-block')) break;
+            if (['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'A', 'H2', 'H3', 'H4', 'BLOCKQUOTE'].includes(aTag)) {
+              const hasSameTop = clonedFrag.childNodes.length === 1 && clonedFrag.firstChild.nodeType === 1 && clonedFrag.firstChild.tagName.toUpperCase() === aTag;
+              if (!hasSameTop) {
+                const holder = document.createElement(aTag.toLowerCase());
+                if (aTag === 'A' && curAncestor.getAttribute('href')) {
+                  holder.setAttribute('href', curAncestor.getAttribute('href'));
+                }
+                if (curAncestor.getAttribute('data-theme-color') === 'accent') {
+                  holder.setAttribute('data-theme-color', 'accent');
+                  holder.style.color = 'var(--accent)';
+                } else if (curAncestor.style?.color) {
+                  holder.style.color = curAncestor.style.color;
+                }
+                holder.appendChild(clonedFrag);
+                clonedFrag = document.createDocumentFragment();
+                clonedFrag.appendChild(holder);
+              }
+            } else if (curAncestor.getAttribute?.('data-theme-color') === 'accent' || curAncestor.style?.color || (aTag === 'FONT' && curAncestor.getAttribute('color'))) {
+              const sp = document.createElement('span');
+              if (curAncestor.getAttribute?.('data-theme-color') === 'accent') {
+                sp.setAttribute('data-theme-color', 'accent');
+                sp.style.color = 'var(--accent)';
+              } else {
+                sp.style.color = curAncestor.style?.color || curAncestor.getAttribute('color');
+              }
+              sp.appendChild(clonedFrag);
+              clonedFrag = document.createDocumentFragment();
+              clonedFrag.appendChild(sp);
+            }
+            curAncestor = curAncestor.parentElement;
+          }
+          wrap.appendChild(clonedFrag);
         }
       } else {
 
@@ -15366,17 +15403,27 @@ document.addEventListener('click', e => {
           }
         }
         if (tag === 'FONT') targetTag = 'span';
-        const rawFw = (node.style && node.style.fontWeight ? String(node.style.fontWeight).trim().toLowerCase() : '');
+                const rawFw = (node.style && node.style.fontWeight ? String(node.style.fontWeight).trim().toLowerCase() : '');
+        const rawFsStyle = (node.style && node.style.fontStyle ? String(node.style.fontStyle).trim().toLowerCase() : '');
+        const rawTd = (node.style && (node.style.textDecorationLine || node.style.textDecoration)
+          ? String(node.style.textDecorationLine || node.style.textDecoration).trim().toLowerCase()
+          : '');
         const rawSpanFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
         const spanPx = /px$/i.test(rawSpanFs) ? parseFloat(rawSpanFs) : 0;
         const isBoldWeight = tag === 'B' || tag === 'STRONG' || rawFw === 'bold' || rawFw === 'bolder' || Number(rawFw) >= 600;
-               if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 17 && isBoldWeight) {
+        if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 17 && isBoldWeight) {
           if (spanPx >= 20) targetTag = 'h2';
           else targetTag = 'h3';
         } else if ((tag === 'B' || tag === 'STRONG') && (rawFw === 'normal' || rawFw === '400' || rawFw === '300')) {
           targetTag = 'span';
         } else if (tag === 'SPAN' && (rawFw === 'bold' || rawFw === 'bolder' || Number(rawFw) >= 600)) {
           targetTag = 'strong';
+        } else if (tag === 'SPAN' && rawFsStyle === 'italic') {
+          targetTag = 'em';
+        } else if (tag === 'SPAN' && rawTd.includes('underline')) {
+          targetTag = 'u';
+        } else if (tag === 'SPAN' && rawTd.includes('line-through')) {
+          targetTag = 's';
         }
         const el = document.createElement(targetTag);
 
