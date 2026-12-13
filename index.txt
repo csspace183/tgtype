@@ -27838,12 +27838,30 @@ if (text) {
           ? BUILTIN_PANEL_THEMES[1]
           : BUILTIN_PANEL_THEMES[0];
       };
-            if (isTempThemeApplied) {
+                  if (isTempThemeApplied) {
         try {
           const savedTemp = JSON.parse(localStorage.getItem('tgtype_temp_preview_theme_v1') || 'null');
           if (savedTemp) {
             const targetId = String(savedTemp.editingTargetId || '').trim();
-            if (targetId && !targetId.startsWith('__builtin_') && targetId !== '__temp_preview__') {
+            if (targetId && isManualReload) {
+              isTempThemeApplied = false;
+              localStorage.removeItem('tgtype_temp_preview_theme_v1');
+              const savedCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
+              if (savedCustomId) applyCustomThemeById(savedCustomId);
+              const baseThm = getCurrentActiveBaseTheme();
+              if (baseThm) {
+                loadThemeIntoFormFields(baseThm, '');
+                newThemeNameInput.value = '';
+                if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
+                const premLabelInit = newThemePremiumOnlyCheck?.closest('label');
+                if (premLabelInit) premLabelInit.style.display = 'none';
+                if (addCustomThemeBtn) {
+                  addCustomThemeBtn.textContent = 'Создать';
+                  addCustomThemeBtn.style.display = 'inline-flex';
+                }
+                if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+              }
+            } else if (targetId && !targetId.startsWith('__builtin_') && targetId !== '__temp_preview__') {
               loadThemeIntoFormFields(savedTemp, targetId);
               const savedList = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]') || [];
               const origTheme = savedList.find(x => x && x.id === targetId);
@@ -28478,12 +28496,16 @@ if (text) {
         newThemeNameInput.select();
         showToast(`Создана копия во временной теме: ${copyName}`);
       });
-    const themeConstructorCard = panelCustomThemesList?.closest('.panel-section');
-      themeConstructorCard?.addEventListener('click', e => {
+        const onGlobalThemeEditorOutsideClick = e => {
+        if (!wrap.isConnected) {
+          document.removeEventListener('click', onGlobalThemeEditorOutsideClick);
+          return;
+        }
         if (!editingThemeId && !hasUnsavedThemeDeletions) return;
-        if (e.target.closest('input, textarea, select, button, label, .theme-choice-card, .theme-palette-item, .theme-live-preview-stage')) return;
+        if (e.target.closest('input, textarea, select, button, label, a, .theme-choice-card, .theme-palette-item, .theme-live-preview-stage, .tg-dark-color-popover, #themeAccessPopover, .modal-bg')) return;
         resetThemeEditorForm();
-      });
+      };
+      document.addEventListener('click', onGlobalThemeEditorOutsideClick);
       newThemeTypeSelect?.addEventListener('change', syncThemeTypeUI);
 
       pickThemeImageBtn?.addEventListener('click', () => newThemeImageFileInput?.click());
