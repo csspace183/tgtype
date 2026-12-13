@@ -4308,8 +4308,9 @@
     #story[contenteditable="false"] .tg-code-unwrap {
       display: none !important;
     }
-    .tg-code-block:not(.is-collapsed) .tg-code-head-toggle svg {
-      transform: rotate(180deg);
+    .tg-code-head-toggle {
+      white-space: nowrap;
+      font-family: inherit;
     }
     .tg-code-head {
       gap: 0;
@@ -4324,11 +4325,11 @@
       margin-left: auto;
     }
     .tg-code-head-toggle,
-    .tg-code-block.is-short .tg-code-head-copy {
+    .tg-code-block.is-short .tg-code-head-download {
       margin-left: auto;
     }
-    .tg-code-head-copy { order: 1; }
-    .tg-code-head-download { order: 2; }
+    .tg-code-head-download { order: 1; }
+    .tg-code-head-copy { order: 2; }
     .tg-code-head :is(.tg-code-head-toggle, .tg-code-head-copy, .tg-code-head-download, .tg-code-del) {
       display: inline-flex;
       align-items: center;
@@ -10339,6 +10340,8 @@
           if (parsed && (parsed.title || parsed.story)) {
             titleEl.innerHTML = parsed.title || '';
             storyEl.innerHTML = parsed.story || '';
+            // Restore controls after the icon constants have initialized.
+            queueMicrotask(() => refreshAllCodeBlocks(true, false));
             updatePublishState();
           }
         }
@@ -10862,7 +10865,6 @@
       sel.removeAllRanges();
       sel.addRange(range);
     }
-        const TOGGLE_ARROW_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
 
     const CODE_COPIED_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4L19 6"/></svg>';
 
@@ -10887,32 +10889,35 @@
       const headToggleBtn = block.querySelector('.tg-code-head-toggle');
       const preEl = block.querySelector('pre');
       if (!preEl) return;
-      const isShort = preEl.scrollHeight <= 48;
+      const linesCol = block.querySelector('.tg-code-lines');
+      const explicitLines = linesCol ? linesCol.textContent.split('\n').length : 1;
+      const isShort = explicitLines <= 1 && preEl.scrollHeight <= 48;
       block.classList.toggle('is-short', isShort);
       if (isShort) {
         block.classList.remove('is-collapsed', 'is-compact-toggle');
         block.classList.add('is-no-foot');
-        if (headToggleBtn) headToggleBtn.style.display = 'none';
+        if (headToggleBtn) {
+          headToggleBtn.style.display = 'none';
+          headToggleBtn.textContent = '';
+        }
         if (toggleBtn) toggleBtn.style.visibility = 'hidden';
         return;
       }
       if (toggleBtn) toggleBtn.style.visibility = '';
       if (headToggleBtn) headToggleBtn.style.display = 'inline-flex';
       const collapsed = block.classList.contains('is-collapsed');
-      const linesCol = block.querySelector('.tg-code-lines');
-      const explicitLines = linesCol ? linesCol.textContent.split('\n').length : 1;
       const lineHeightPx = parseFloat(getComputedStyle(preEl).lineHeight) || 20.925;
       const visualLines = Math.round((preEl.scrollHeight - 20) / lineHeightPx);
       const effectiveLines = collapsed ? explicitLines : Math.max(explicitLines, visualLines);
       block.classList.toggle('is-no-foot', effectiveLines <= 50);
 
-      const labelTxt = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
+      const labelTxt = collapsed ? 'Развернуть' : 'Свернуть';
       if (toggleBtn) toggleBtn.textContent = labelTxt;
       if (headToggleBtn) {
-        headToggleBtn.title = collapsed ? 'Развернуть' : 'Свернуть';
+        headToggleBtn.title = labelTxt;
         headToggleBtn.setAttribute('aria-label', headToggleBtn.title);
         headToggleBtn.setAttribute('aria-expanded', String(!collapsed));
-        headToggleBtn.innerHTML = TOGGLE_ARROW_SVG;
+        headToggleBtn.textContent = labelTxt;
       }
     }
         function ensureCodeBlockUid(block) {
@@ -11089,7 +11094,7 @@
         const headToggle = document.createElement('button');
         headToggle.type = 'button';
         headToggle.className = 'tg-code-head-toggle';
-        headToggle.textContent = 'Развернуть ▾';
+        headToggle.textContent = 'Развернуть';
         leftBox.insertBefore(headToggle, leftBox.querySelector('.tg-code-head-copy'));
       }
             if (leftBox && !leftBox.querySelector('.tg-code-head-copy')) {
@@ -11117,7 +11122,7 @@
         block.appendChild(foot);
       }
                      foot.innerHTML = `
-        <button type="button" class="tg-code-toggle">Развернуть ▾</button>
+        <button type="button" class="tg-code-toggle">Развернуть</button>
         <div class="tg-code-foot-right">
           <span class="tg-code-line-count"></span>
           <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
@@ -11176,11 +11181,11 @@
       updateCodeToggleUI(block);
     }
 
-    function refreshAllCodeBlocks(collapseAll = false) {
+    function refreshAllCodeBlocks(collapseAll = false, highlight = true) {
       storyEl.querySelectorAll('.tg-code-block').forEach(block => {
         normalizeCodeBlockStructure(block);
         const code = block.querySelector('code');
-        if (code) applyCodeHighlight(code, false);
+        if (highlight && code) applyCodeHighlight(code, false);
         if (collapseAll) block.classList.add('is-collapsed');
         updateCodeToggleUI(block);
       });
@@ -11320,7 +11325,7 @@
           <div class="tg-code-head-left">
             <span class="tg-code-lang" contenteditable="true" spellcheck="false">code</span>
             <span class="tg-code-tag-wrap${version ? '' : ' is-empty'}">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть</button>
             <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
             <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
           </div>
@@ -11332,7 +11337,7 @@
           <pre><code contenteditable="true" spellcheck="false"></code></pre>
         </div>
         <div class="tg-code-foot">
-          <button type="button" class="tg-code-toggle" style="visibility:hidden;">Развернуть ▾</button>
+          <button type="button" class="tg-code-toggle" style="visibility:hidden;">Развернуть</button>
           <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
         </div>
       `;
@@ -15596,7 +15601,7 @@ document.addEventListener('click', e => {
               <div class="tg-code-head-left">
                 <span class="tg-code-lang" contenteditable="true" spellcheck="false"></span>
                 <span class="tg-code-tag-wrap${rawTag ? '' : ' is-empty'}">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-                            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+                            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть</button>
             <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
             <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
           </div>
@@ -15609,7 +15614,7 @@ document.addEventListener('click', e => {
               <pre><code contenteditable="true" spellcheck="false"></code></pre>
             </div>
             <div class="tg-code-foot">
-              <button type="button" class="tg-code-toggle">Развернуть ▾</button>
+              <button type="button" class="tg-code-toggle">Развернуть</button>
               <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
             </div>
           `;
@@ -15753,7 +15758,7 @@ document.addEventListener('click', e => {
               <div class="tg-code-head-left">
                 <span class="tg-code-lang" contenteditable="true" spellcheck="false"></span>
                 <span class="tg-code-tag-wrap is-empty">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-                            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+                            <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть</button>
             <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
             <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
           </div>
@@ -15766,7 +15771,7 @@ document.addEventListener('click', e => {
               <pre><code contenteditable="true" spellcheck="false"></code></pre>
             </div>
             <div class="tg-code-foot">
-              <button type="button" class="tg-code-toggle">Развернуть ▾</button>
+              <button type="button" class="tg-code-toggle">Развернуть</button>
               <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
             </div>
           `;
@@ -16149,7 +16154,7 @@ document.addEventListener('click', e => {
               <div class="tg-code-head-left">
                 <span class="tg-code-lang" contenteditable="true" spellcheck="false">code</span>
                 <span class="tg-code-tag-wrap is-empty">• <span class="tg-code-tag" contenteditable="true" spellcheck="false"></span></span>
-                <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть ▾</button>
+                <button type="button" class="tg-code-head-toggle" style="display:none;">Развернуть</button>
                 <button type="button" class="tg-code-head-copy tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
                 <button type="button" class="tg-code-head-download" title="Скачать в .txt">${DOWNLOAD_ICON_SVG}</button>
               </div>
@@ -16161,7 +16166,7 @@ document.addEventListener('click', e => {
               <pre><code contenteditable="true" spellcheck="false"></code></pre>
             </div>
             <div class="tg-code-foot">
-              <button type="button" class="tg-code-toggle">Развернуть ▾</button>
+              <button type="button" class="tg-code-toggle">Развернуть</button>
               <button type="button" class="tg-code-copy" title="Скопировать">${COPY_ICON_SVG}</button>
             </div>
           `;
