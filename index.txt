@@ -441,6 +441,7 @@
       titleSize: 44,
       storyFont: 'manrope',
       storySize: 17,
+      surfaceOpacity: 100,
       premiumOnly: false
     };
     // Основная светлая конец
@@ -478,9 +479,11 @@
       titleSize: 44,
       storyFont: 'manrope',
       storySize: 17,
+      surfaceOpacity: 100,
       premiumOnly: false
     };
     // Основная тёмная конец
+
 
     (function () {
       const savedTheme = localStorage.getItem('tgtype_theme');
@@ -26822,9 +26825,10 @@ if (text) {
           base: isLightSlot ? 'light' : 'dark',
           premiumOnly: false
         };
-        const diffObj = {};
+                const diffObj = {};
         Object.keys(fullObj).forEach(k => {
-          if (JSON.stringify(fullObj[k]) !== JSON.stringify(baseObj[k])) {
+          const baseVal = (k === 'surfaceOpacity' && baseObj[k] === undefined) ? 100 : baseObj[k];
+          if (JSON.stringify(fullObj[k]) !== JSON.stringify(baseVal)) {
             diffObj[k] = fullObj[k];
           }
         });
@@ -26834,13 +26838,27 @@ if (text) {
           showToast(`Отличий от основной (${labelRu}) нет`);
           return;
         }
-                const diffLines = diffKeys.map(k => `    // ${k}: ${JSON.stringify(baseObj[k])} -> ${JSON.stringify(diffObj[k])}`);
+        const fmtDiffVal = v => {
+          const s = JSON.stringify(v);
+          return (s && s.length > 140 && s.includes('data:image/'))
+            ? `"data:image/... (${Math.round(s.length / 1024)} КБ)"`
+            : s;
+        };
+        const diffLines = diffKeys.map(k => {
+          const baseVal = (k === 'surfaceOpacity' && baseObj[k] === undefined) ? 100 : baseObj[k];
+          return `    // ${k}: ${fmtDiffVal(baseVal)} -> ${fmtDiffVal(diffObj[k])}`;
+        });
+        const formattedJsObj = JSON.stringify(fullObj, null, 2)
+          .replace(/"([a-zA-Z_$][a-zA-Z0-9_$]*)":/g, '$1:')
+          .split('\n')
+          .map((line, i) => (i === 0 ? line : `    ${line}`))
+          .join('\n');
         const snippet = [
           `    // Изменения (${labelRu}):`,
           ...diffLines,
           '',
           `    // Основная ${labelRu} начало`,
-          `    const ${constName} = ${JSON.stringify(fullObj, null, 2).replace(/\n/g, '\n    ')};`,
+          `    const ${constName} = ${formattedJsObj};`,
           `    // Основная ${labelRu} конец`
         ].join('\n');
         navigator.clipboard?.writeText(snippet).catch(() => {});
