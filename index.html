@@ -25417,6 +25417,7 @@ updatePreview(theme);
                     </select>
                   </div>
                   <div style="padding-top:8px; border-top:1px dashed var(--border-light);">
+                    <button type="button" id="importThemeSnippetBtn" class="panel-online-btn" style="width:100%; margin-bottom:6px; padding:5px 8px; font-size:11.5px; justify-content:center;">Импорт</button>
                     <button type="button" id="exportThemeSnippetBtn" class="panel-online-btn" style="width:100%; padding:5px 8px; font-size:11.5px; justify-content:center;">Экспорт в код</button>
                   </div>
                 </div>
@@ -27788,6 +27789,80 @@ updatePreview(theme);
       };
            newThemePremiumOnlyCheck?.addEventListener('change', syncDefaultSlotBtns);
 
+      const parseThemeSnippet = source => {
+        const raw = source.trim().replace(/^\s*\/\/[^\n]*$/gm, '').trim()
+          .replace(/^const\s+STATIC_DEFAULT_(LIGHT|DARK)_THEME\s*=\s*/, '').replace(/;\s*$/, '');
+        let obj;
+        try {
+          obj = JSON.parse(raw.replace(/"(?:[^"\\]|\\.)*"|([,{]\s*)(\w+)\s*:/g,
+            (m, prefix, key) => key ? prefix + '"' + key + '":' : m));
+        } catch { throw Error('Вставь полный код темы из «Экспорт в код».'); }
+        if (!obj || !['image','color'].includes(obj.type) || !obj.color || !obj.textColor)
+          throw Error('Не хватает типа или основных цветов темы.');
+        const theme = {...(obj.base === 'light' ? STATIC_DEFAULT_LIGHT_THEME : STATIC_DEFAULT_DARK_THEME)};
+        const limits = {titleSize:[20,56],storySize:[13,26],surfaceOpacity:[10,100],codeFadeOpacity:[0,100],quoteTextDimPct:[0,65]};
+        for (const [k,v] of Object.entries(obj)) {
+          if (['id','base','premiumOnly','imageUrl'].includes(k)) continue;
+          if (!Object.hasOwn(theme,k) && !Object.hasOwn(STATIC_DEFAULT_DARK_THEME,k)) continue;
+          const range = limits[k];
+          if (typeof v !== typeof (theme[k] ?? STATIC_DEFAULT_DARK_THEME[k]) ||
+              (/color$/i.test(k) && !/^#[\da-f]{6}$/i.test(v)) ||
+              (range && !(v >= range[0] && v <= range[1])) ||
+              (/Font$/.test(k) && !/^[\p{L}\p{M}\d .,'"_\-]{1,150}$/u.test(v)))
+            throw Error('Проверь поле ' + k);
+          theme[k] = v;
+        }
+        if (obj.type === 'image') {
+          if (typeof obj.imageUrl !== 'string' || !/^data:image\/(png|jpeg|webp|gif|avif);base64,[a-z0-9+/]+=*$/i.test(obj.imageUrl))
+            throw Error('Нужна тема со встроенным изображением.');
+          theme.imageUrl = obj.imageUrl;
+        }
+        theme.id = '__temp_preview__';
+        theme.premiumOnly = false;
+        theme.name = (['Светлая','Тёмная'].includes(theme.name) ? theme.name + ' (импорт)' : theme.name.trim()).slice(0,32);
+        if (!theme.name || /[<>]/.test(theme.name)) throw Error('Проверь название темы.');
+        return theme;
+      };
+      wrap.querySelector('#importThemeSnippetBtn')?.addEventListener('click', ev => {
+        ev.stopPropagation();
+        themeAccessPopover.style.display = 'none';
+        const dialog = document.createElement('dialog');
+        dialog.style.cssText = 'background:#202329;color:#eee;border:1px solid #41454d;border-radius:16px;padding:20px;width:min(520px,90vw);box-sizing:border-box;color-scheme:dark;font:14px/1.5 system-ui';
+        dialog.setAttribute('aria-label','Импорт темы');
+        dialog.innerHTML = '<strong style="font-size:18px">Импорт темы</strong><p>Код заменит текущий черновик. Сохранённые темы останутся без изменений.</p><textarea autofocus aria-label="Код темы" placeholder="Вставь код темы сюда" spellcheck="false" style="background:#14171c;color:inherit;width:100%;height:34vh;box-sizing:border-box;border:1px solid #484e5b;border-radius:10px;padding:12px;resize:vertical"></textarea><input type="file" accept=".txt,.js,.json" style="margin-top:10px;max-width:100%"><div role="alert" style="color:#ffabab;margin:10px 0"></div><div style="display:flex;justify-content:flex-end;gap:10px"><button type="button" class="panel-online-btn">Отмена</button><button type="button" class="panel-online-btn" style="background:#b4a1ff;color:#15151b">Импортировать</button></div>';
+        const area = dialog.querySelector('textarea'), error = dialog.querySelector('[role=alert]');
+        const [cancel, submit] = dialog.querySelectorAll('button');
+        dialog.onclick = e => e.stopPropagation();
+        dialog.onkeydown = e => e.stopPropagation();
+        dialog.onclose = () => dialog.remove();
+        cancel.onclick = () => dialog.close();
+        dialog.querySelector('input').onchange = async e => {
+          const file = e.target.files[0];
+          if (!file) return;
+          submit.disabled = true;
+          area.value = error.textContent = '';
+          try { area.value = await file.text(); }
+          catch { error.textContent = 'Не удалось прочитать файл.'; }
+          finally { submit.disabled = false; }
+        };
+        submit.onclick = () => {
+          let theme;
+          try { theme = parseThemeSnippet(area.value); }
+          catch (err) { error.textContent = err.message; return; }
+          loadThemeIntoFormFields(theme, '__temp_preview__');
+          const label = newThemePremiumOnlyCheck?.closest('label');
+          if (label) label.style.display = 'inline-flex';
+          if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+          addCustomThemeBtn.textContent = 'Создать';
+          addCustomThemeBtn.style.display = 'inline-flex';
+          syncDefaultSlotBtns();
+          syncThemeTypeUI();
+          dialog.close();
+          showToast('Тема загружена в редактор');
+        };
+        document.body.append(dialog);
+        dialog.showModal();
+      });
       const exportThemeSnippetBtn = wrap.querySelector('#exportThemeSnippetBtn');
       exportThemeSnippetBtn?.addEventListener('click', ev => {
         ev.preventDefault();
