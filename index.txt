@@ -28089,6 +28089,7 @@ if (text) {
         addCustomThemeBtn.textContent = 'Создать';
         addCustomThemeBtn.style.display = 'inline-flex';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+        syncDefaultSlotBtns();
         const isImg = newThemeTypeSelect.value === 'image';
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
@@ -28134,11 +28135,6 @@ if (text) {
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
         editingThemeOriginalSnapshot = getEditingThemeFormSnapshot();
-                        if (editingThemeId === '__builtin_dark__' || editingThemeId === '__builtin_light__') {
-          const slotId = String(editingThemeId === '__builtin_dark__' ? (liveState.cfg.defaultDarkThemeId || '') : (liveState.cfg.defaultLightThemeId || '')).trim();
-          const slotTheme = slotId ? (Array.isArray(liveState.cfg.customThemes) ? liveState.cfg.customThemes.find(t => t && t.id === slotId) : null) : null;
-          if (slotTheme && typeof fillThemeForm === 'function') fillThemeForm(slotTheme);
-        }
         addCustomThemeBtn.textContent = 'Сохранить';
         addCustomThemeBtn.style.display = hasUnsavedThemeDeletions ? 'inline-flex' : 'none';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
@@ -28341,19 +28337,28 @@ if (text) {
             }
                         isTempThemeApplied = false;
             try { localStorage.removeItem('tgtype_temp_preview_theme_v1'); } catch (e) {}
-            if (t.isBuiltin) {
+                        if (t.isBuiltin) {
               const mode = t.id === '__builtin_light__' ? 'light' : 'dark';
               try {
                 localStorage.setItem('tgtype_theme', mode);
                 localStorage.removeItem('tgtype_custom_theme_id');
               } catch (e) {}
-              applyCustomThemeById('', liveState.cfg.customThemes || []);
-              document.documentElement.classList.toggle('dark', mode === 'dark');
-              loadThemeIntoFormFields(t, t.id);
+              if (typeof window.applyBaseSiteTheme === 'function') {
+                window.applyBaseSiteTheme(mode === 'dark');
+              } else {
+                applyCustomThemeById('', liveState.cfg.customThemes || []);
+                document.documentElement.classList.toggle('dark', mode === 'dark');
+              }
+              const slotId = String(mode === 'dark' ? (liveState.cfg.defaultDarkThemeId || '') : (liveState.cfg.defaultLightThemeId || '')).trim();
+              const slotTheme = slotId && Array.isArray(liveState.cfg.customThemes)
+                ? liveState.cfg.customThemes.find(x => x && x.id === slotId)
+                : null;
+              loadThemeIntoFormFields(slotTheme ? { ...slotTheme, name: t.name } : t, t.id);
               const premLabelBox = newThemePremiumOnlyCheck?.closest('label');
               if (premLabelBox) premLabelBox.style.display = 'none';
               addCustomThemeBtn.style.display = 'none';
               if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
+              syncDefaultSlotBtns();
               const isImg = newThemeTypeSelect.value === 'image';
               newThemeColorControls.style.display = isImg ? 'none' : 'flex';
               newThemeImageControls.style.display = isImg ? 'flex' : 'none';
