@@ -11568,7 +11568,57 @@
       customTextColorBtn?.classList.toggle('locked', !canUseCustomColor);
       colorPopover.classList.toggle('open');
     });
-        function applyTextColorValue(color) {
+    function colorWordBounds(text, offset) {
+      if (!offset || /[\s\u200B]/u.test(text[offset - 1])) return null;
+      const pattern = /[\p{L}\p{N}\p{M}_]+(?:[-‐‑'’][\p{L}\p{N}\p{M}_]+)*/gu;
+      for (const m of text.matchAll(pattern)) {
+        const end = m.index + m[0].length;
+        if (m.index < offset && offset <= end) return [m.index, end];
+      }
+      return null;
+    }
+
+    function colorWordAtCaret(r) {
+      const n = r.startContainer;
+      const el = n.nodeType === 3 ? n.parentElement : n;
+      const block = el.closest('p,div,h1,h2,h3,h4,h5,h6,li,blockquote,a');
+      if (!block || !storyEl.contains(block)) return null;
+      const nodes = [];
+      let text = '', offset = -1;
+      function visit(current) {
+        if (current.nodeType === 3) {
+          if (current === n) offset = text.length + r.startOffset;
+          nodes.push({node:current, start:text.length});
+          text += current.data;
+          return;
+        }
+        if (current !== block && current.nodeType === 1 &&
+            current.matches('br,p,div,h1,h2,h3,h4,h5,h6,li,ol,ul,blockquote,pre,hr,img,a,[contenteditable="false"]')) {
+          text += ' ';
+          return;
+        }
+        let i = 0;
+        for (const child of current.childNodes) {
+          if (current === n && i === r.startOffset) offset = text.length;
+          visit(child);
+          i++;
+        }
+        if (current === n && i === r.startOffset) offset = text.length;
+      }
+      visit(block);
+      const bounds = colorWordBounds(text, offset);
+      if (!bounds) return null;
+      const [a,b] = bounds;
+      const first = nodes.find(x => x.start <= a && a < x.start + x.node.length);
+      const last = nodes.find(x => x.start < b && b <= x.start + x.node.length);
+      if (!first || !last) return null;
+      const range = document.createRange();
+      range.setStart(first.node, a - first.start);
+      range.setEnd(last.node, b - last.start);
+      return {range, offset: offset - a};
+    }
+
+    function applyTextColorValue(color) {
       if (!color) return;
       const activeSel = window.getSelection();
       const tagNode = activeSel?.anchorNode?.parentElement?.closest('.tg-code-tag') || activeSel?.focusNode?.parentElement?.closest('.tg-code-tag');
@@ -11590,165 +11640,77 @@
         storyEl.focus({ preventScroll: true });
       }
       const selBeforeColor = insideCodeForColor ? null : window.getSelection();
-      let savedCaret = null;
-      let lineRangeToColor = null;
-
-      if (selBeforeColor && selBeforeColor.rangeCount && selBeforeColor.isCollapsed) {
-        const curR = selBeforeColor.getRangeAt(0);
-        if (storyEl.contains(curR.startContainer)) {
-          savedCaret = { node: curR.startContainer, offset: curR.startOffset };
-          const startEl = curR.startContainer.nodeType === 3 ? curR.startContainer.parentElement : curR.startContainer;
-          let lineWrap = startEl?.closest('p, div, h2, h3, h4, blockquote, li');
-          if (!lineWrap || !storyEl.contains(lineWrap)) lineWrap = storyEl;
-
-          const isLineBreakBoundary = n => n && n.nodeType === 1 && (
-            n.tagName === 'BR' ||
-            ['P', 'DIV', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'UL', 'OL', 'LI', 'HR'].includes(n.tagName) ||
-            n.classList.contains('tg-code-block') ||
-            n.classList.contains('tg-ymusic-embed')
-          );
-
-          let topNode = curR.startContainer === lineWrap
-            ? (lineWrap.childNodes.item(curR.startOffset) || lineWrap.childNodes.item(Math.max(0, curR.startOffset - 1)) || null)
-            : curR.startContainer;
-          let guard = 0;
-          while (topNode && topNode !== lineWrap && topNode.parentNode !== lineWrap && guard++ < 100) {
-            topNode = topNode.parentNode;
-          }
-          if (topNode === lineWrap) topNode = null;
-
-          if (topNode && !isLineBreakBoundary(topNode)) {
-            let firstNode = topNode;
-            while (firstNode.previousSibling && !isLineBreakBoundary(firstNode.previousSibling)) {
-              firstNode = firstNode.previousSibling;
-            }
-            let lastNode = topNode;
-            while (lastNode.nextSibling && !isLineBreakBoundary(lastNode.nextSibling)) {
-              lastNode = lastNode.nextSibling;
-            }
-            lineRangeToColor = document.createRange();
-            lineRangeToColor.setStartBefore(firstNode);
-            lineRangeToColor.setEndAfter(lastNode);
-            if (lineRangeToColor.toString().trim().length > 0) {
-              selBeforeColor.removeAllRanges();
-              selBeforeColor.addRange(lineRangeToColor);
-            } else {
-              lineRangeToColor = null;
-            }
-          }
-        }
-      }
       const isThemeAccent = color === 'var(--accent)';
-      const execColorVal = isThemeAccent ? '#123456' : color;
-      // Меняем цвет выделенных символов внутри акцентного текста.
-      if (!isThemeAccent && !lineRangeToColor && selBeforeColor?.rangeCount &&
-          !selBeforeColor.isCollapsed && storyEl.contains(selBeforeColor.anchorNode) &&
+      const execColorVal = isThemeAccent
+        ? getComputedStyle(storyEl).getPropertyValue('--accent').trim() || '#58a6ff'
+        : color;
+      if (selBeforeColor?.rangeCount && storyEl.contains(selBeforeColor.anchorNode) &&
           storyEl.contains(selBeforeColor.focusNode)) {
-        const picked = selBeforeColor.getRangeAt(0);
-        const common = picked.commonAncestorContainer;
-        const root = common.nodeType === 3 ? common.parentElement : common;
-        const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        const pieces = [];
-        let accent = false, blocked = false;
-        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
-          if (!picked.intersectsNode(t)) continue;
-          const from = t === picked.startContainer ? picked.startOffset : 0;
-          const to = t === picked.endContainer ? picked.endOffset : t.length;
-          if (from >= to) continue;
-          if (t.parentElement.closest('.tg-code-block,[contenteditable="false"]')) {
-            blocked = true;
-            break;
-          }
-          if (t.parentElement.closest('[data-theme-color="accent"]')) accent = true;
-          pieces.push({t, from, to});
-        }
-        if (accent && !blocked && pieces.length) {
-          pushStoryUndoState();
-          const backwards = selBeforeColor.anchorNode === picked.endContainer &&
-            selBeforeColor.anchorOffset === picked.endOffset;
-          for (const piece of pieces) {
-            const {t, from, to} = piece;
-            if (to < t.length) t.splitText(to);
-            const chosen = from ? t.splitText(from) : t;
-            piece.text = chosen;
-            let wrap = chosen.parentElement;
-            if (!wrap.matches('span,font') || wrap.childNodes.length !== 1) {
-              wrap = document.createElement('span');
-              chosen.before(wrap);
-              wrap.append(chosen);
+        const original = selBeforeColor.getRangeAt(0);
+        const word = original.collapsed ? colorWordAtCaret(original) : null;
+        const picked = word ? word.range : original;
+        if (!picked.collapsed) {
+          const common = picked.commonAncestorContainer;
+          const root = common.nodeType === 3 ? common.parentElement : common;
+          const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          const pieces = [];
+          let blocked = false;
+          for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+            if (!picked.intersectsNode(t)) continue;
+            const from = t === picked.startContainer ? picked.startOffset : 0;
+            const to = t === picked.endContainer ? picked.endOffset : t.length;
+            if (from >= to) continue;
+            if (t.parentElement.closest('.tg-code-block,[contenteditable="false"]')) {
+              blocked = true;
+              break;
             }
-            wrap.removeAttribute('data-theme-color');
-            wrap.removeAttribute('color');
-            wrap.style.color = color;
+            pieces.push({t, from, to});
           }
-          const first = pieces[0].text;
-          const last = pieces[pieces.length - 1].text;
-          if (backwards) selBeforeColor.setBaseAndExtent(last, last.length, first, 0);
-          else selBeforeColor.setBaseAndExtent(first, 0, last, last.length);
-          colorPopover.classList.remove('open');
-          updateActiveFormatButtons();
-          updatePublishState();
-          saveDraftToLocal();
-          return;
+          if (!blocked && pieces.length) {
+            pushStoryUndoState();
+            const backwards = selBeforeColor.anchorNode === picked.endContainer &&
+              selBeforeColor.anchorOffset === picked.endOffset;
+            for (const piece of pieces) {
+              const {t, from, to} = piece;
+              if (to < t.length) t.splitText(to);
+              const chosen = from ? t.splitText(from) : t;
+              piece.text = chosen;
+              let wrap = chosen.parentElement;
+              if (!wrap.matches('span,font') || wrap.childNodes.length !== 1) {
+                wrap = document.createElement('span');
+                chosen.before(wrap);
+                wrap.append(chosen);
+              }
+              if (isThemeAccent) wrap.dataset.themeColor = 'accent';
+              else wrap.removeAttribute('data-theme-color');
+              wrap.removeAttribute('color');
+              wrap.style.color = color;
+            }
+            const first = pieces[0].text;
+            const last = pieces[pieces.length - 1].text;
+            if (word) {
+              let remaining = word.offset;
+              for (const {text} of pieces) {
+                if (remaining <= text.length) {
+                  selBeforeColor.collapse(text, remaining);
+                  break;
+                }
+                remaining -= text.length;
+              }
+            } else if (backwards) selBeforeColor.setBaseAndExtent(last, last.length, first, 0);
+            else selBeforeColor.setBaseAndExtent(first, 0, last, last.length);
+            colorPopover.classList.remove('open');
+            updateActiveFormatButtons();
+            updatePublishState();
+            saveDraftToLocal();
+            return;
+          }
         }
       }
-      if (!isThemeAccent && selBeforeColor?.rangeCount && !selBeforeColor.isCollapsed) {
-        const picked = selBeforeColor.getRangeAt(0);
-        storyEl.querySelectorAll('[data-theme-color="accent"]').forEach(part => {
-          if (!picked.intersectsNode(part)) return;
-          const cut = picked.cloneRange();
-          if (!part.contains(cut.startContainer)) cut.setStart(part, 0);
-          if (!part.contains(cut.endContainer)) cut.setEnd(part, part.childNodes.length);
-          if (cut.toString().trim() !== part.textContent.trim()) return;
-          part.removeAttribute('data-theme-color');
-          part.style.color = color;
-          if (part.tagName === 'FONT') part.removeAttribute('color');
-        });
-      }
-
+      // Без слова и выделения цвет применяется только к следующему вводу.
       document.execCommand('styleWithCSS', false, true);
-
       document.execCommand('foreColor', false, execColorVal);
       document.execCommand('styleWithCSS', false, false);
-
-      storyEl.querySelectorAll('[style*="18, 52, 86"], [style*="#123456" i], font[color="#123456" i]').forEach(el => {
-        if (isThemeAccent) {
-          el.style.color = 'var(--accent)';
-          el.setAttribute('data-theme-color', 'accent');
-          if (el.tagName === 'FONT') el.removeAttribute('color');
-        }
-      });
-      const sel = window.getSelection();
-      if (lineRangeToColor && sel && sel.rangeCount) {
-        const coloredFrag = sel.getRangeAt(0).cloneContents();
-        if (coloredFrag.querySelector('a')) {
-          const r = sel.getRangeAt(0);
-          const common = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
-          common?.querySelectorAll('a').forEach(a => {
-            if (r.intersectsNode(a)) {
-              a.style.color = color === '#222222' ? '' : color;
-              if (isThemeAccent) a.setAttribute('data-theme-color', 'accent');
-              else a.removeAttribute('data-theme-color');
-            }
-          });
-        }
-        if (savedCaret) {
-          try {
-            const restoreR = document.createRange();
-            restoreR.setStart(savedCaret.node, savedCaret.offset);
-            restoreR.collapse(true);
-            sel.removeAllRanges();
-            sel.addRange(restoreR);
-          } catch (e) {}
-        }
-      } else {
-        const anchor = sel?.anchorNode?.parentElement?.closest('a') || sel?.focusNode?.parentElement?.closest('a');
-        if (anchor && storyEl.contains(anchor)) {
-          anchor.style.color = color === '#222222' ? '' : color;
-          if (isThemeAccent) anchor.setAttribute('data-theme-color', 'accent');
-          else anchor.removeAttribute('data-theme-color');
-        }
-      }
             if (!color || color === '#222222') {
         colorBar.style.backgroundColor = 'transparent';
         colorBar.style.backgroundImage = DEFAULT_RAINBOW;
@@ -12032,7 +11994,7 @@
         return;
         }
         const sel = window.getSelection();
-        const savedRange = (sel && sel.rangeCount && storyEl.contains(sel.anchorNode))
+        let savedRange = (sel && sel.rangeCount && storyEl.contains(sel.anchorNode))
         ? sel.getRangeAt(0).cloneRange()
         : null;
         const applyPickedToSelection = (pickedHex) => {
@@ -12043,6 +12005,9 @@
         s.addRange(savedRange);
         }
         applyTextColorValue(pickedHex);
+        if (savedRange && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
+          savedRange = sel.getRangeAt(0).cloneRange();
+        }
         };
         window.openDarkColorPickerPopover({
         anchorEl: colorBtn,
