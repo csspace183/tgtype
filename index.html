@@ -15437,13 +15437,15 @@ document.addEventListener('click', e => {
         const isBoldWeight = tag === 'B' || tag === 'STRONG'
           || effFw === 'bold' || effFw === 'bolder' || Number(effFw) >= 500
           || Boolean(node.closest && node.closest('h1, h2, h3, h4, h5, h6, b, strong'));
-        if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && (spanPx >= 17 || isBoldWeight && node.closest && node.closest('h1, h2, h3, h4, h5, h6'))) {
-          const ancestorH = node.closest ? node.closest('h1, h2, h3, h4, h5, h6') : null;
-          const hTag = ancestorH ? ancestorH.tagName : '';
-          targetTag = hTag
-            ? (hTag === 'H1' ? 'h2' : (hTag === 'H2' ? 'h3' : 'h4'))
-            : pickNearestHeadingTag(spanPx || 19);
-          if (spanPx >= 14) pastedHeadingPx = spanPx;
+        const ancestorH = node.closest ? node.closest('h1, h2, h3, h4, h5, h6') : null;
+        if (ancestorH && (tag === 'SPAN' || tag === 'B' || tag === 'STRONG')) {
+          targetTag = 'span';
+        } else if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && (spanPx >= 16 || isBoldWeight)) {
+          const hasBlockParent = Boolean(node.closest && node.closest('p, li, blockquote'));
+          if (!hasBlockParent) {
+            targetTag = spanPx >= 28 ? 'h2' : (spanPx >= 21 ? 'h3' : 'h4');
+            if (spanPx >= 14) pastedHeadingPx = spanPx;
+          }
         } else if ((tag === 'B' || tag === 'STRONG') && (effFw === 'normal' || effFw === '400' || effFw === '300')) {
 
           targetTag = 'span';
@@ -15760,6 +15762,21 @@ document.addEventListener('click', e => {
         });
       };
       const hasRichMediaInHtml = Boolean(html && /<(?:img|iframe|video|audio)\b|tg-code-block|tg-cloud-media|tg-ymusic-embed|__TG_CLIP_IMG_/i.test(html));
+            const curSelBeforePaste = window.getSelection();
+      if (curSelBeforePaste && curSelBeforePaste.rangeCount && curSelBeforePaste.isCollapsed) {
+        const startEl = curSelBeforePaste.anchorNode && curSelBeforePaste.anchorNode.nodeType === 1
+          ? curSelBeforePaste.anchorNode
+          : (curSelBeforePaste.anchorNode ? curSelBeforePaste.anchorNode.parentElement : null);
+        const emptyLineEl = startEl && startEl.closest ? startEl.closest('div, p') : null;
+        if (emptyLineEl && emptyLineEl !== storyEl && !String(emptyLineEl.textContent || '').replace(/\u200B/g, '').trim()) {
+          emptyLineEl.innerHTML = '<br>';
+          const cleanRange = document.createRange();
+          cleanRange.setStart(emptyLineEl, 0);
+          cleanRange.collapse(true);
+          curSelBeforePaste.removeAllRanges();
+          curSelBeforePaste.addRange(cleanRange);
+        }
+      }
       const scheduleCodeSuggestAfterPaste = () => {
         if (text && !hasRichMediaInHtml) {
           const cleanText = text.replace(/\r\n/g, '\n');
