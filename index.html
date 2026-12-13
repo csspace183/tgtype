@@ -2574,10 +2574,11 @@
       0%, 49% { opacity: 1; }
       50%, 100% { opacity: 0; }
     }
-            #story .tg-img-block {
+    #story .tg-img-block {
       position: relative;
       display: block;
-      width: 100%;
+      width: fit-content;
+      max-width: 100%;
       box-sizing: border-box;
       margin: 18px 0;
       border-radius: 6px;
@@ -2597,6 +2598,8 @@
       border-radius: 4px;
       font-size: 0;
     }
+    #story .tg-img-block[data-align="center"] { margin-inline: auto; }
+    #story .tg-img-block[data-align="right"] { margin-left: auto; }
     #story .tg-img-block[data-align="center"] img {
       margin-left: auto;
       margin-right: auto;
@@ -2651,7 +2654,7 @@
     }
     #story .tg-code-block.is-edge-caret-after::after,
     #story .tg-ymusic-embed.is-edge-caret-after::after,
-    #story .tg-img-block.is-edge-caret-after::after,
+    #story .tg-img-block.is-edge-caret-after::before,
     #story .tg-cloud-media.is-edge-caret-after::after,
     #story .tg-archive-card.is-edge-caret-after::after {
       content: "";
@@ -11335,7 +11338,42 @@
         clearEdgeCaret();
         if (edgeState.side === 'before') edgeState.block.before(block, afterP);
         else edgeState.block.after(block, afterP);
-            } else if (activeRange) {
+      } else if (opts.emptyInsert && activeRange) {
+        const node = activeRange.startContainer;
+        const el = node.nodeType === 3 ? node.parentElement : node;
+        const host = el.closest('p,div,h1,h2,h3,h4,h5,h6,blockquote,ul,ol');
+        const locked = el.closest('[contenteditable="false"],.tg-code-block');
+        if (locked && storyEl.contains(locked)) {
+          locked.after(block, afterP);
+        } else if (host && host !== storyEl && host.parentNode === storyEl) {
+          const content = frag => frag.textContent.replace(/[\u200B\u00A0\s]/g, '') ||
+            frag.querySelector('img,iframe,video,audio,hr,[contenteditable="false"]');
+          if (!content(host) && host.querySelectorAll('br').length <= 1) {
+            host.replaceWith(block, afterP);
+          } else if (host.matches('ul,ol')) {
+            host.after(block, afterP);
+          } else {
+            const tail = activeRange.cloneRange();
+            tail.setEnd(host, host.childNodes.length);
+            const head = activeRange.cloneRange();
+            head.setStart(host, 0);
+            if (head.toString().length === 0 && !head.cloneContents().querySelector('br,img,iframe,video,audio,hr')) {
+              host.before(block);
+            } else if (!tail.toString().length && !tail.cloneContents().querySelector('br,img,iframe,video,audio,hr')) {
+              host.after(block, afterP);
+            } else {
+              const next = host.cloneNode(false);
+              next.removeAttribute('id');
+              next.appendChild(tail.extractContents());
+              host.after(block, next);
+            }
+          }
+        } else {
+          const frag = document.createDocumentFragment();
+          frag.append(block, afterP);
+          activeRange.insertNode(frag);
+        }
+      } else if (activeRange) {
         activeRange.deleteContents();
         const startParentEl = activeRange.startContainer.nodeType === 3
           ? activeRange.startContainer.parentElement
@@ -11382,7 +11420,10 @@
       }
       updateCodeToggleUI(block);
       if (focusCode) {
+        clearEdgeCaret();
+        storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
         codeEl.focus();
+        window.getSelection()?.collapse(codeEl, 0);
       } else {
         placeCaretAtBlockEdge(block, 'after');
       }
@@ -11440,9 +11481,19 @@
       colorPopover.classList.remove('open');
       alignPopover.classList.remove('open');
       strikePopover.classList.remove('open');
-      if (isSelectionInsideCodeBlock()) return;
-
+      if (isViewMode || !storyEl.isContentEditable) return;
       const sel = window.getSelection();
+      const edge = getEdgeCaretState();
+      if (!edge && isSelectionInsideCodeBlock()) return;
+      const source = sel?.rangeCount && storyEl.contains(sel.anchorNode) && storyEl.contains(sel.focusNode)
+        ? sel.getRangeAt(0) : null;
+      if (edge || !source || source.collapsed || !source.toString().trim()) {
+        const point = source?.cloneRange() || document.createRange();
+        if (!source) point.selectNodeContents(storyEl);
+        point.collapse(false);
+        buildAndInsertCodeBlock({ title: 'Text', focusCode: true, targetRange: point, emptyInsert: true });
+        return;
+      }
       let extractedPlainText = '';
       if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
         const activeRange = sel.getRangeAt(0);
