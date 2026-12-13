@@ -4308,46 +4308,9 @@
     #story[contenteditable="false"] .tg-code-unwrap {
       display: none !important;
     }
-    .tg-code-head-toggle {
-      background: none;
-      color: var(--muted);
-      border: 1px solid var(--code-border);
-      border-radius: 6px;
-      padding: 3px 9px;
-      font-size: 11.5px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-      white-space: nowrap;
-      flex-shrink: 0;
-      transition: color 0.15s ease, border-color 0.15s ease;
-    }
-    .tg-code-head-toggle:hover {
-      color: var(--text);
-      border-color: var(--text);
-    }
-    .tg-code-head-toggle .tg-toggle-arrow {
-      display: none;
-    }
-    .tg-code-block.is-compact-toggle .tg-code-head-toggle {
-      padding: 3px 8px;
-    }
-    .tg-code-block.is-compact-toggle .tg-code-head-toggle .tg-toggle-text {
-      display: none;
-    }
-    .tg-code-block.is-compact-toggle .tg-code-head-toggle .tg-toggle-arrow {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: transform 0.16s ease;
-    }
-    .tg-code-block.is-compact-toggle:not(.is-collapsed) .tg-code-head-toggle .tg-toggle-arrow {
+    .tg-code-block:not(.is-collapsed) .tg-code-head-toggle svg {
       transform: rotate(180deg);
     }
-
     .tg-code-head {
       gap: 0;
       flex-wrap: wrap;
@@ -4360,10 +4323,13 @@
     .tg-code-head-right {
       margin-left: auto;
     }
-    .tg-code-head-copy {
+    .tg-code-head-toggle,
+    .tg-code-block.is-short .tg-code-head-copy {
       margin-left: auto;
     }
-    .tg-code-head :is(.tg-code-head-copy, .tg-code-head-download, .tg-code-del) {
+    .tg-code-head-copy { order: 1; }
+    .tg-code-head-download { order: 2; }
+    .tg-code-head :is(.tg-code-head-toggle, .tg-code-head-copy, .tg-code-head-download, .tg-code-del) {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -4380,11 +4346,11 @@
       cursor: pointer;
       transition: color .15s ease, background-color .15s ease, opacity .25s ease;
     }
-    .tg-code-head :is(.tg-code-head-copy, .tg-code-head-download) svg {
+    .tg-code-head :is(.tg-code-head-toggle, .tg-code-head-copy, .tg-code-head-download) svg {
       width: 16px;
       height: 16px;
     }
-    .tg-code-head :is(.tg-code-head-copy, .tg-code-head-download, .tg-code-del):is(:hover, :focus-visible) {
+    .tg-code-head :is(.tg-code-head-toggle, .tg-code-head-copy, .tg-code-head-download, .tg-code-del):is(:hover, :focus-visible) {
       background: var(--hover-bg);
       color: var(--text);
     }
@@ -10449,7 +10415,7 @@
         headerSpacer.style.height = editorHeader.offsetHeight + 'px';
         editorHeader.classList.add('is-fixed');
       }
-      storyEl.querySelectorAll('.tg-code-block').forEach(b => syncHeadToggleCompactMode(b));
+      storyEl.querySelectorAll('.tg-code-block').forEach(updateCodeToggleUI);
     });
 
 
@@ -10898,16 +10864,23 @@
     }
         const TOGGLE_ARROW_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
 
-    function syncHeadToggleCompactMode(block) {
-      if (!block) return;
-      const head = block.querySelector('.tg-code-head');
-      const headToggleBtn = block.querySelector('.tg-code-head-toggle');
-      if (!head || !headToggleBtn || headToggleBtn.style.display === 'none') return;
-      block.classList.remove('is-compact-toggle');
-      if (head.scrollWidth > head.clientWidth + 2 || head.offsetWidth > block.clientWidth + 2) {
-        block.classList.add('is-compact-toggle');
+    const CODE_COPIED_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4L19 6"/></svg>';
+
+    async function copyCodeWithFeedback(button, text) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        showToast('Не удалось скопировать код');
+        return;
       }
+      clearTimeout(button.codeCopyTimer);
+      button.innerHTML = CODE_COPIED_SVG;
+      button.codeCopyTimer = setTimeout(() => {
+        button.innerHTML = COPY_ICON_SVG;
+        delete button.codeCopyTimer;
+      }, 1500);
     }
+
     function updateCodeToggleUI(block) {
       if (!block) return;
       const toggleBtn = block.querySelector('.tg-code-toggle');
@@ -10937,9 +10910,10 @@
       if (toggleBtn) toggleBtn.textContent = labelTxt;
       if (headToggleBtn) {
         headToggleBtn.title = collapsed ? 'Развернуть' : 'Свернуть';
-        headToggleBtn.innerHTML = `<span class="tg-toggle-text">${labelTxt}</span><span class="tg-toggle-arrow">${TOGGLE_ARROW_SVG}</span>`;
+        headToggleBtn.setAttribute('aria-label', headToggleBtn.title);
+        headToggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        headToggleBtn.innerHTML = TOGGLE_ARROW_SVG;
       }
-      syncHeadToggleCompactMode(block);
     }
         function ensureCodeBlockUid(block) {
       if (!block) return '';
@@ -11036,6 +11010,11 @@
     function normalizeCodeBlockStructure(block) {
       if (!block) return;
       ensureCodeBlockUid(block);
+      block.querySelectorAll('.tg-code-copy').forEach(btn => {
+        if (!btn.codeCopyTimer && btn.querySelector('svg[aria-hidden="true"], span')) {
+          btn.innerHTML = COPY_ICON_SVG;
+        }
+      });
       const head = block.querySelector('.tg-code-head');
 
       const pre = block.querySelector('pre');
@@ -11070,8 +11049,6 @@
       }
       const leftBox = head?.querySelector('.tg-code-head-left');
       const rightBox = head?.querySelector('.tg-code-head-right');
-      const oldLeftToggle = leftBox?.querySelector('.tg-code-head-toggle');
-      if (oldLeftToggle) oldLeftToggle.remove();
       const oldDevVer = leftBox?.querySelector('.tg-code-dev-ver');
       if (oldDevVer) oldDevVer.remove();
 
@@ -11113,7 +11090,7 @@
         headToggle.type = 'button';
         headToggle.className = 'tg-code-head-toggle';
         headToggle.textContent = 'Развернуть ▾';
-        leftBox.appendChild(headToggle);
+        leftBox.insertBefore(headToggle, leftBox.querySelector('.tg-code-head-copy'));
       }
             if (leftBox && !leftBox.querySelector('.tg-code-head-copy')) {
         const headCopy = document.createElement('button');
@@ -14643,11 +14620,7 @@ document.addEventListener('click', e => {
         e.stopPropagation();
         const block = copyCodeBtn.closest('.tg-code-block');
         const codeText = block?.querySelector('code')?.textContent || '';
-        navigator.clipboard?.writeText(codeText);
-        copyCodeBtn.innerHTML = `${COPY_ICON_SVG}<span>Скопировано!</span>`;
-        setTimeout(() => {
-          copyCodeBtn.innerHTML = COPY_ICON_SVG;
-        }, 1500);
+        copyCodeWithFeedback(copyCodeBtn, codeText);
         return;
       }
       const dlCodeBtn = e.target.closest('.tg-code-head-download');
@@ -15402,7 +15375,6 @@ document.addEventListener('click', e => {
                   const langEdit = e.target.closest('.tg-code-lang');
       if (langEdit && storyEl.contains(langEdit)) {
         langEdit.dataset.customTitle = '1';
-        syncHeadToggleCompactMode(langEdit.closest('.tg-code-block'));
         updatePublishState();
         saveDraftToLocal();
         return;
