@@ -2079,7 +2079,12 @@
       color: var(--muted);
       padding: 0;
     }
-    .align-opt:hover {
+    .align-opt:disabled {
+      opacity: .35;
+      cursor: not-allowed;
+      background: transparent;
+    }
+    .align-opt:not(:disabled):hover {
       background: var(--hover-bg);
       color: var(--text);
     }
@@ -11276,7 +11281,7 @@
         targetRange = null
       } = opts;
       pushStoryUndoState();
-                     if (!storyEl.innerText.trim() && !storyEl.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-ymusic-embed, .tg-cloud-media, .tg-archive-card')) {
+      if (storyEl.innerHTML.trim().toLowerCase() === '<br>') {
         storyEl.innerHTML = '';
       }
       const block = document.createElement('div');
@@ -11459,12 +11464,22 @@
       });
     });
     // Выпадающее меню выравнивания
+    function syncPhotoAlignment() {
+      const full = alignPopover.querySelector('[data-align="justifyFull"]');
+      const photo = !!storyEl.querySelector('.tg-img-block.is-selected-block, .tg-img-block.is-edge-caret-before, .tg-img-block.is-edge-caret-after');
+      if (full) {
+        full.disabled = photo;
+        if (photo) full.classList.remove('active');
+      }
+      return photo;
+    }
     alignBtn.addEventListener('mousedown', e => e.preventDefault());
     alignBtn.addEventListener('click', e => {
       e.stopPropagation();
       colorPopover.classList.remove('open');
       strikePopover.classList.remove('open');
       headingPopover?.classList.remove('open');
+      syncPhotoAlignment();
       alignPopover.classList.toggle('open');
     });
     document.querySelectorAll('.align-opt').forEach(opt => {
@@ -11475,11 +11490,12 @@
                 alignPopover.classList.remove('open');
         if (isSelectionInsideCodeBlock()) return;
         const cmd = opt.dataset.align;
+        if (cmd === 'justifyFull' && syncPhotoAlignment()) return;
         const alignMap = {
           justifyCenter: 'center',
           justifyRight: 'right',
           justifyLeft: 'left',
-          justifyFull: 'left'
+          justifyFull: 'justify'
         };
         const targetAlign = alignMap[cmd] || 'left';
         const edgeObj = getEdgeCaretState();
@@ -11596,6 +11612,19 @@
       }
       const isThemeAccent = color === 'var(--accent)';
       const execColorVal = isThemeAccent ? '#123456' : color;
+      if (!isThemeAccent && selBeforeColor?.rangeCount && !selBeforeColor.isCollapsed) {
+        const picked = selBeforeColor.getRangeAt(0);
+        storyEl.querySelectorAll('[data-theme-color="accent"]').forEach(part => {
+          if (!picked.intersectsNode(part)) return;
+          const cut = picked.cloneRange();
+          if (!part.contains(cut.startContainer)) cut.setStart(part, 0);
+          if (!part.contains(cut.endContainer)) cut.setEnd(part, part.childNodes.length);
+          if (cut.toString().trim() !== part.textContent.trim()) return;
+          part.removeAttribute('data-theme-color');
+          part.style.color = color;
+          if (part.tagName === 'FONT') part.removeAttribute('color');
+        });
+      }
 
       document.execCommand('styleWithCSS', false, true);
 
@@ -11609,17 +11638,6 @@
           if (el.tagName === 'FONT') el.removeAttribute('color');
         }
       });
-      if (!isThemeAccent) {
-        const curS = window.getSelection();
-        if (curS && curS.rangeCount) {
-          const r = curS.getRangeAt(0);
-          const common = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement;
-          common?.querySelectorAll('[data-theme-color="accent"]').forEach(el => {
-            if (r.intersectsNode(el)) el.removeAttribute('data-theme-color');
-          });
-        }
-      }
-
       const sel = window.getSelection();
       if (lineRangeToColor && sel && sel.rangeCount) {
         const coloredFrag = sel.getRangeAt(0).cloneContents();
@@ -11971,6 +11989,7 @@
     });
 
     function updateActiveFormatButtons() {
+      syncPhotoAlignment();
       if (!storyEl.isContentEditable) {
         document.querySelectorAll('.tool-btn.active').forEach(b => b.classList.remove('active'));
         return;
@@ -12955,7 +12974,27 @@
 
       if (!sel || !sel.rangeCount) return;
 
-           document.execCommand('removeFormat', false, null);
+      if (!storyEl.contains(sel.anchorNode) || !storyEl.contains(sel.focusNode)) return;
+      const cleanRange = sel.getRangeAt(0);
+      const affected = new Set();
+      if (!isSelectionInsideCodeBlock()) {
+        const base = cleanRange.startContainer;
+        const el = base.nodeType === 1 ? base : base.parentElement;
+        if (cleanRange.collapsed) {
+          const line = el.closest('h1,h2,h3,h4,h5,h6,li');
+          if (line && storyEl.contains(line)) affected.add(line);
+        } else {
+          storyEl.querySelectorAll('h1,h2,h3,h4,h5,h6,li').forEach(line => {
+            if (!cleanRange.intersectsNode(line) || line.closest('.tg-code-block')) return;
+            const part = cleanRange.cloneRange();
+            if (!line.contains(part.startContainer)) part.setStart(line, 0);
+            if (!line.contains(part.endContainer)) part.setEnd(line, line.childNodes.length);
+            if (part.toString().trim() && part.toString().trim() === line.textContent.trim()) affected.add(line);
+          });
+        }
+      }
+      if (affected.size) pushStoryUndoState();
+      document.execCommand('removeFormat', false, null);
       document.execCommand('unlink', false, null);
       const cleanNodeEl = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
       const codeTarget = cleanNodeEl?.closest('.tg-code-block code');
@@ -12974,7 +13013,63 @@
           });
         }
       }
-// Если выделение или курсор находится внутри списка — отключаем сп
+      if (affected.size) {
+        const lists = new Set();
+        let lastClean = null;
+        for (const line of affected) {
+          if (!storyEl.contains(line)) continue;
+          if (line.tagName === 'LI') {
+            if (line.parentElement.matches('ul,ol')) lists.add(line.parentElement);
+            continue;
+          }
+          const p = document.createElement('p');
+          p.append(...line.childNodes);
+          line.replaceWith(p);
+          lastClean = p;
+        }
+        for (const list of [...lists].reverse()) {
+          const result = document.createDocumentFragment();
+          let keep = null;
+          let number = list.start || 1;
+          for (const item of [...list.children]) {
+            if (affected.has(item)) {
+              keep = null;
+              const blocks = [...item.childNodes];
+              let p = null;
+              for (const child of blocks) {
+                if (child.nodeType === 1 && child.matches('p,div,ul,ol,blockquote,h1,h2,h3,h4,h5,h6')) {
+                  result.append(child);
+                  lastClean = child;
+                  p = null;
+                } else {
+                  if (!p) {
+                    p = document.createElement('p');
+                    result.append(p);
+                    lastClean = p;
+                  }
+                  p.append(child);
+                }
+              }
+              if (!blocks.length) {
+                lastClean = document.createElement('p');
+                lastClean.append(document.createElement('br'));
+                result.append(lastClean);
+              }
+            } else {
+              if (!keep) {
+                keep = list.cloneNode(false);
+                keep.removeAttribute('id');
+                if (list.tagName === 'OL') keep.start = number;
+                result.append(keep);
+              }
+              keep.append(item);
+            }
+            number++;
+          }
+          list.replaceWith(result);
+        }
+        if (lastClean && storyEl.contains(lastClean)) placeCaretAtEnd(lastClean);
+      }
       colorBar.style.backgroundColor = 'transparent';
 
       colorBar.style.backgroundImage = DEFAULT_RAINBOW;
@@ -14610,7 +14705,7 @@ document.addEventListener('click', e => {
           } else if (!e.shiftKey && e.code === 'KeyJ') {
             e.preventDefault();
             e.stopPropagation();
-            document.querySelector('.align-opt[data-align="justifyFull"]')?.click();
+            if (!syncPhotoAlignment()) document.querySelector('.align-opt[data-align="justifyFull"]')?.click();
             return;
           } else if (!e.shiftKey && e.code === 'Backslash') {
             e.preventDefault();
