@@ -11612,6 +11612,58 @@
       }
       const isThemeAccent = color === 'var(--accent)';
       const execColorVal = isThemeAccent ? '#123456' : color;
+      // Меняем цвет выделенных символов внутри акцентного текста.
+      if (!isThemeAccent && !lineRangeToColor && selBeforeColor?.rangeCount &&
+          !selBeforeColor.isCollapsed && storyEl.contains(selBeforeColor.anchorNode) &&
+          storyEl.contains(selBeforeColor.focusNode)) {
+        const picked = selBeforeColor.getRangeAt(0);
+        const common = picked.commonAncestorContainer;
+        const root = common.nodeType === 3 ? common.parentElement : common;
+        const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const pieces = [];
+        let accent = false, blocked = false;
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          if (!picked.intersectsNode(t)) continue;
+          const from = t === picked.startContainer ? picked.startOffset : 0;
+          const to = t === picked.endContainer ? picked.endOffset : t.length;
+          if (from >= to) continue;
+          if (t.parentElement.closest('.tg-code-block,[contenteditable="false"]')) {
+            blocked = true;
+            break;
+          }
+          if (t.parentElement.closest('[data-theme-color="accent"]')) accent = true;
+          pieces.push({t, from, to});
+        }
+        if (accent && !blocked && pieces.length) {
+          pushStoryUndoState();
+          const backwards = selBeforeColor.anchorNode === picked.endContainer &&
+            selBeforeColor.anchorOffset === picked.endOffset;
+          for (const piece of pieces) {
+            const {t, from, to} = piece;
+            if (to < t.length) t.splitText(to);
+            const chosen = from ? t.splitText(from) : t;
+            piece.text = chosen;
+            let wrap = chosen.parentElement;
+            if (!wrap.matches('span,font') || wrap.childNodes.length !== 1) {
+              wrap = document.createElement('span');
+              chosen.before(wrap);
+              wrap.append(chosen);
+            }
+            wrap.removeAttribute('data-theme-color');
+            wrap.removeAttribute('color');
+            wrap.style.color = color;
+          }
+          const first = pieces[0].text;
+          const last = pieces[pieces.length - 1].text;
+          if (backwards) selBeforeColor.setBaseAndExtent(last, last.length, first, 0);
+          else selBeforeColor.setBaseAndExtent(first, 0, last, last.length);
+          colorPopover.classList.remove('open');
+          updateActiveFormatButtons();
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
+      }
       if (!isThemeAccent && selBeforeColor?.rangeCount && !selBeforeColor.isCollapsed) {
         const picked = selBeforeColor.getRangeAt(0);
         storyEl.querySelectorAll('[data-theme-color="accent"]').forEach(part => {
@@ -12042,8 +12094,12 @@
       linkBtn?.classList.toggle('active', Boolean(el?.closest('a')));
 
       if (colorBar) {
-        const accentNode = el?.closest('[data-theme-color="accent"]');
-        if (accentNode && storyEl.contains(accentNode)) {
+        let accentNode = el;
+        while (accentNode && accentNode !== storyEl && !accentNode.style?.color &&
+               !accentNode.hasAttribute('color') && !accentNode.hasAttribute('data-theme-color')) {
+          accentNode = accentNode.parentElement;
+        }
+        if (accentNode?.dataset.themeColor === 'accent' && storyEl.contains(accentNode)) {
           colorBar.style.backgroundImage = 'none';
           colorBar.style.backgroundColor = 'var(--accent)';
         } else {
