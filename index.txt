@@ -14829,10 +14829,51 @@ document.addEventListener('click', e => {
             return;
           }
         }
-        const block = getActiveStoryBlock();
+                const block = getActiveStoryBlock();
         if (block && storyEl.contains(block)) {
           e.preventDefault();
           exitHeadingOrQuote();
+          return;
+        }
+        if (sel && sel.rangeCount && sel.isCollapsed && storyEl.contains(sel.anchorNode)) {
+          const curEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+          const colorWrap = curEl?.closest('span[style*="color"], font[color], [data-theme-color="accent"]');
+          if (colorWrap && storyEl.contains(colorWrap) && !colorWrap.closest('.tg-code-block, li')) {
+            e.preventDefault();
+            pushStoryUndoState();
+            const curR = sel.getRangeAt(0);
+            const hostBlock = colorWrap.closest('p, div');
+            const p = document.createElement('p');
+            if (hostBlock && hostBlock !== storyEl && storyEl.contains(hostBlock)) {
+              const afterR = document.createRange();
+              afterR.setStart(curR.endContainer, curR.endOffset);
+              afterR.setEndAfter(hostBlock.lastChild || hostBlock);
+              const tail = afterR.extractContents();
+              const tmp = document.createElement('div');
+              tmp.appendChild(tail);
+              tmp.querySelectorAll('span[style*="color"], font[color], [data-theme-color="accent"]').forEach(el => {
+                if (!el.textContent.replace(/[\u200B\u00A0\s]/g, '')) el.remove();
+              });
+              p.innerHTML = tmp.innerHTML.trim() ? tmp.innerHTML : '<br>';
+              if (!hostBlock.textContent.replace(/[\u200B\u00A0\s]/g, '') && !hostBlock.querySelector('img, iframe, .tg-code-block')) {
+                hostBlock.innerHTML = '<br>';
+              }
+              hostBlock.after(p);
+            } else {
+              colorWrap.after(p);
+              p.innerHTML = '<br>';
+            }
+            const nextR = document.createRange();
+            nextR.setStart(p, 0);
+            nextR.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(nextR);
+            colorBar.style.backgroundColor = 'transparent';
+            colorBar.style.backgroundImage = DEFAULT_RAINBOW;
+            updateActiveFormatButtons();
+            updatePublishState();
+            saveDraftToLocal();
+          }
         }
       }
     });
