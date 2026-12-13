@@ -103,9 +103,9 @@
         const clearCustomProps = () => {
         root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent', 'has-head-card', 'has-editor-card', 'no-quote-bar');
                       root.classList.remove('no-code-inner-lines');
-                [
+                        [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
-          '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-text',
+          '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-text', '--code-fade-color',
           '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border', '--emoji-color',
           '--quote-bg', '--quote-border', '--quote-text-dim',
           '--title-font', '--title-size', '--story-font', '--story-size',
@@ -220,11 +220,18 @@
         root.style.setProperty('--code-border', codeBorderHex);
         if (textHex) root.style.setProperty('--code-text', textHex);
         else root.style.removeProperty('--code-text');
-      } else {
+            } else {
         ['--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-text'].forEach(p => root.style.removeProperty(p));
       }
+      if (found.codeFadeEnabled) {
+        const fadeHex = validHex(found.codeFadeColor, codeHex || (isDarkBase ? '#1B1D21' : '#FFFFFF'));
+        const fadePct = Math.min(100, Math.max(0, Number(found.codeFadeOpacity ?? 88)));
+        root.style.setProperty('--code-fade-color', hexToRgba(fadeHex, Number((fadePct / 100).toFixed(2))));
+      } else {
+        root.style.removeProperty('--code-fade-color');
+      }
       root.classList.toggle('no-code-inner-lines', found.codeInnerLines === false);
-                 const accentHex = validHex(found.accentColor, '');
+      const accentHex = validHex(found.accentColor, '');
       const quoteFillHex = validHex(found.quoteBgColor, '') || accentHex;
       const quoteStrokeHex = validHex(found.quoteColor, '') || quoteFillHex;
       if (accentHex) {
@@ -423,6 +430,9 @@
       codeColor: '#FFFFFF',
       codeGutterColor: '#FFFFFF',
       codeBorderColor: '#E0E0E0',
+      codeFadeEnabled: false,
+      codeFadeColor: '#FFFFFF',
+      codeFadeOpacity: 88,
       accentColor: '#7C5DFA',
       emojiColorEnabled: false,
       emojiColor: '#7C5DFA',
@@ -460,6 +470,9 @@
       codeColor: "#1B1D21",
       codeGutterColor: "#1B1D21",
       codeBorderColor: "#363636",
+      codeFadeEnabled: false,
+      codeFadeColor: "#1B1D21",
+      codeFadeOpacity: 88,
       accentColor: "#9E86FF",
       emojiColorEnabled: true,
       emojiColor: "#7867BB",
@@ -4388,7 +4401,7 @@
       padding-bottom: 6px;
       overflow: hidden;
     }
-    #story .tg-code-block.is-collapsed .tg-code-body::after {
+        #story .tg-code-block.is-collapsed .tg-code-body::after {
       content: "";
       position: absolute;
       left: 2px;
@@ -4396,7 +4409,7 @@
       bottom: 1px;
       height: 26px;
       border-radius: 0 0 8px 8px;
-      background: linear-gradient(to bottom, transparent 0%, var(--code-inner-bg) 88%);
+      background: linear-gradient(to bottom, transparent 0%, var(--code-fade-color, var(--code-inner-bg)) 88%);
       pointer-events: none;
     }
         #story .tg-code-block pre {
@@ -24418,11 +24431,12 @@ if (text) {
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         </span>
                       </div>
-                      <div id="themePrevMiniCodeBody" class="tg-code-body">
+                                            <div id="themePrevMiniCodeBody" class="tg-code-body" style="position:relative;">
                         <div id="themePrevMiniCodeLines" class="tg-code-lines">1
 2</div>
                         <pre id="themePrevMiniCodePre" style="margin:0; padding:10px 14px; font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size:13px; line-height:1.55; flex:1;"><span style="color:#c792ea;">const</span> theme = <span style="color:#a5d6ff;">"live-preview"</span>;
- </pre>
+<span style="opacity:0.65;">return</span> theme;</pre>
+                        <div id="themePrevMiniCodeFade" style="position:absolute; left:2px; right:2px; bottom:1px; height:26px; border-radius:0 0 8px 8px; background:linear-gradient(to bottom, transparent 0%, #0d0f12 88%); pointer-events:none;"></div>
                       </div>
                     </div>
                   </div>
@@ -24572,7 +24586,7 @@ if (text) {
                     <input type="text" id="newThemeCodeGutterHexInput" class="theme-hex-mini" value="#0D0F12" maxlength="7">
                   </div>
                 </div>
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
+                               <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
                   <span style="font-size:12px; color:var(--muted);">Цвет обводки блока кода:</span>
                   <div class="theme-palette-item-controls">
                     <button type="button" class="theme-reset-dot-btn" data-reset-for="codeborder" title="Сбросить цвет">↺</button>
@@ -24580,6 +24594,26 @@ if (text) {
                       <input type="color" id="newThemeCodeBorderPicker" value="#262626">
                     </span>
                     <input type="text" id="newThemeCodeBorderHexInput" class="theme-hex-mini" value="#262626" maxlength="7">
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
+                  <label title="Свой цвет и интенсивность тени затухания внизу свёрнутого блока кода" style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none;">
+                    <input type="checkbox" id="newThemeCodeFadeEnabledCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
+                    <span>Тень внизу:</span>
+                  </label>
+                  <div id="newThemeCodeFadeControls" class="theme-palette-item-controls" style="opacity:0.45; pointer-events:none; transition:opacity 0.15s ease;">
+                    <button type="button" class="theme-reset-dot-btn" data-reset-for="codefade" title="Сбросить цвет">↺</button>
+                    <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Цвет тени внизу свёрнутого блока кода">
+                      <input type="color" id="newThemeCodeFadePicker" value="#0d0f12">
+                    </span>
+                    <input type="text" id="newThemeCodeFadeHexInput" class="theme-hex-mini" value="#0D0F12" maxlength="7">
+                  </div>
+                </div>
+                <div id="newThemeCodeFadeRangeRow" style="display:flex; align-items:center; justify-content:space-between; gap:8px; opacity:0.45; pointer-events:none; transition:opacity 0.15s ease;">
+                  <span style="font-size:11.5px; color:var(--muted);">Интенсивность тени:</span>
+                  <div style="display:inline-flex; align-items:center; gap:7px; flex:1; max-width:165px;">
+                    <input type="range" id="newThemeCodeFadeOpacityRange" min="0" max="100" step="2" value="88" style="flex:1; min-width:70px; accent-color:#58a6ff; cursor:pointer;">
+                    <span id="newThemeCodeFadeOpacityVal" style="font-size:11.5px; font-weight:700; min-width:34px; text-align:right; color:var(--text);">88%</span>
                   </div>
                 </div>
               </div>
@@ -26700,6 +26734,13 @@ if (text) {
       const newThemeCodeGutterHexInput = wrap.querySelector('#newThemeCodeGutterHexInput');
       const newThemeCodeBorderPicker = wrap.querySelector('#newThemeCodeBorderPicker');
       const newThemeCodeBorderHexInput = wrap.querySelector('#newThemeCodeBorderHexInput');
+      const newThemeCodeFadeEnabledCheck = wrap.querySelector('#newThemeCodeFadeEnabledCheck');
+      const newThemeCodeFadeControls = wrap.querySelector('#newThemeCodeFadeControls');
+      const newThemeCodeFadeRangeRow = wrap.querySelector('#newThemeCodeFadeRangeRow');
+      const newThemeCodeFadePicker = wrap.querySelector('#newThemeCodeFadePicker');
+      const newThemeCodeFadeHexInput = wrap.querySelector('#newThemeCodeFadeHexInput');
+      const newThemeCodeFadeOpacityRange = wrap.querySelector('#newThemeCodeFadeOpacityRange');
+      const newThemeCodeFadeOpacityVal = wrap.querySelector('#newThemeCodeFadeOpacityVal');
       const newThemeQuoteBarCheck = wrap.querySelector('#newThemeQuoteBarCheck');
       const newThemeAccentPicker = wrap.querySelector('#newThemeAccentPicker');
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
@@ -27405,6 +27446,9 @@ if (text) {
         codeColor: String(newThemeCodeHexInput?.value || '').trim().toUpperCase(),
         codeGutterColor: String(newThemeCodeGutterHexInput?.value || '').trim().toUpperCase(),
         codeBorderColor: String(newThemeCodeBorderHexInput?.value || '').trim().toUpperCase(),
+        codeFadeEnabled: Boolean(newThemeCodeFadeEnabledCheck?.checked),
+        codeFadeColor: String(newThemeCodeFadeHexInput?.value || '').trim().toUpperCase(),
+        codeFadeOpacity: Number(newThemeCodeFadeOpacityRange?.value ?? 88),
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
         emojiColorEnabled: Boolean(newThemeEmojiColorEnabledCheck?.checked),
         emojiColor: String(newThemeEmojiHexInput?.value || '').trim().toUpperCase(),
@@ -27484,6 +27528,9 @@ if (text) {
           codeColor: codeBodyVal,
           codeGutterColor: readValidHex(newThemeCodeGutterHexInput, codeBodyVal),
           codeBorderColor: readValidHex(newThemeCodeBorderHexInput, mainBordVal),
+          codeFadeEnabled: Boolean(newThemeCodeFadeEnabledCheck?.checked),
+          codeFadeColor: readValidHex(newThemeCodeFadeHexInput, codeBodyVal),
+          codeFadeOpacity: Math.min(100, Math.max(0, Number(newThemeCodeFadeOpacityRange?.value ?? 88))),
           accentColor: accVal,
           emojiColorEnabled: Boolean(newThemeEmojiColorEnabledCheck?.checked),
           emojiColor: readValidHex(newThemeEmojiHexInput, accVal),
@@ -27533,6 +27580,9 @@ if (text) {
           if (tCodeBody !== draft.codeColor) return false;
           if (normHex(t.codeGutterColor, tCodeBody) !== draft.codeGutterColor) return false;
           if (normHex(t.codeBorderColor, tMainBord) !== draft.codeBorderColor) return false;
+          if (Boolean(t.codeFadeEnabled) !== Boolean(draft.codeFadeEnabled)) return false;
+          if (draft.codeFadeEnabled && normHex(t.codeFadeColor, tCodeBody) !== draft.codeFadeColor) return false;
+          if (draft.codeFadeEnabled && Number(t.codeFadeOpacity ?? 88) !== draft.codeFadeOpacity) return false;
           const tAcc = normHex(t.accentColor, '#9E86FF');
           const tQBg = normHex(t.quoteBgColor, tAcc);
           if (tAcc !== draft.accentColor) return false;
@@ -27576,6 +27626,7 @@ if (text) {
         code: '#0D0F12',
         codegutter: '#0D0F12',
         codeborder: '#262626',
+        codefade: '#0D0F12',
         accent: '#9E86FF',
         emoji: '#9E86FF',
         quotebg: '#9E86FF',
@@ -27593,6 +27644,7 @@ if (text) {
         code: [newThemeCodePicker, newThemeCodeHexInput],
         codegutter: [newThemeCodeGutterPicker, newThemeCodeGutterHexInput],
         codeborder: [newThemeCodeBorderPicker, newThemeCodeBorderHexInput],
+        codefade: [newThemeCodeFadePicker, newThemeCodeFadeHexInput],
         accent: [newThemeAccentPicker, newThemeAccentHexInput],
         emoji: [newThemeEmojiPicker, newThemeEmojiHexInput],
         quotebg: [newThemeQuoteBgPicker, newThemeQuoteBgHexInput],
@@ -27601,7 +27653,13 @@ if (text) {
         headcard: [newThemeHeadCardPicker, newThemeHeadCardHexInput],
         card: [newThemeCardPicker, newThemeCardHexInput]
       };
-            const syncCardControlsState = () => {
+                  const syncCardControlsState = () => {
+        const isCodeFadeOn = Boolean(newThemeCodeFadeEnabledCheck?.checked);
+        [newThemeCodeFadeControls, newThemeCodeFadeRangeRow].forEach(el => {
+          if (!el) return;
+          el.style.opacity = isCodeFadeOn ? '1' : '0.45';
+          el.style.pointerEvents = isCodeFadeOn ? 'auto' : 'none';
+        });
         const isEmojiColorOn = Boolean(newThemeEmojiColorEnabledCheck?.checked);
         if (newThemeEmojiColorControls) {
           newThemeEmojiColorControls.style.opacity = isEmojiColorOn ? '1' : '0.45';
@@ -27675,8 +27733,13 @@ if (text) {
           : '#262626';
         setPickerHexVal(newThemeCodeHeaderPicker, newThemeCodeHeaderHexInput, thm.codeHeaderColor, resolvedCodeBody);
         setPickerHexVal(newThemeCodePicker, newThemeCodeHexInput, resolvedCodeBody, '#0D0F12');
-        setPickerHexVal(newThemeCodeGutterPicker, newThemeCodeGutterHexInput, thm.codeGutterColor, resolvedCodeBody);
+               setPickerHexVal(newThemeCodeGutterPicker, newThemeCodeGutterHexInput, thm.codeGutterColor, resolvedCodeBody);
         setPickerHexVal(newThemeCodeBorderPicker, newThemeCodeBorderHexInput, thm.codeBorderColor, resolvedMainBord);
+        const fadePctVal = Math.min(100, Math.max(0, Number(thm.codeFadeOpacity ?? 88)));
+        if (newThemeCodeFadeEnabledCheck) newThemeCodeFadeEnabledCheck.checked = Boolean(thm.codeFadeEnabled);
+        setPickerHexVal(newThemeCodeFadePicker, newThemeCodeFadeHexInput, thm.codeFadeColor, resolvedCodeBody);
+        if (newThemeCodeFadeOpacityRange) newThemeCodeFadeOpacityRange.value = String(fadePctVal);
+        if (newThemeCodeFadeOpacityVal) newThemeCodeFadeOpacityVal.textContent = `${fadePctVal}%`;
                 const resolvedAcc = /^#[0-9a-f]{6}$/i.test(String(thm.accentColor || '').trim())
           ? String(thm.accentColor).trim().toUpperCase()
           : '#9E86FF';
@@ -27709,8 +27772,9 @@ if (text) {
             text: newThemeTextHexInput.value,
             codeheader: newThemeCodeHeaderHexInput.value,
             code: newThemeCodeHexInput.value,
-            codegutter: newThemeCodeGutterHexInput.value,
+                        codegutter: newThemeCodeGutterHexInput.value,
             codeborder: newThemeCodeBorderHexInput.value,
+            codefade: newThemeCodeFadeHexInput.value,
             accent: newThemeAccentHexInput.value,
             emoji: newThemeEmojiHexInput.value,
             quotebg: newThemeQuoteBgHexInput.value,
@@ -28050,13 +28114,22 @@ if (text) {
             prevGutterEl.style.background = codeGutterHex;
             prevGutterEl.style.borderRight = isCodeLinesOn ? `1px solid ${codeBordHex}` : 'none';
           }
-          if (prevPreEl) {
+                    if (prevPreEl) {
             prevPreEl.style.background = codeHex;
             prevPreEl.style.color = txtHex;
           }
+          const prevCodeFadeEl = wrap.querySelector('#themePrevMiniCodeFade');
+          if (prevCodeFadeEl) {
+            const fadeHex = newThemeCodeFadeEnabledCheck?.checked
+              ? readValidHex(newThemeCodeFadeHexInput, codeHex)
+              : codeHex;
+            const fadeAlpha = newThemeCodeFadeEnabledCheck?.checked
+              ? Number((Math.min(100, Math.max(0, Number(newThemeCodeFadeOpacityRange?.value ?? 88))) / 100).toFixed(2))
+              : 1;
+            prevCodeFadeEl.style.background = `linear-gradient(to bottom, transparent 0%, ${hexRgba(fadeHex, fadeAlpha)} 88%)`;
+          }
         }
       };
-
       toggleThemePreviewBtn?.addEventListener('click', () => {
         isThemePreviewOpen = !isThemePreviewOpen;
         if (themeLivePreviewWrap) themeLivePreviewWrap.style.display = isThemePreviewOpen ? 'block' : 'none';
@@ -28181,8 +28254,20 @@ if (text) {
       bindColorPair(newThemeTextPicker, newThemeTextHexInput);
       bindColorPair(newThemeCodeHeaderPicker, newThemeCodeHeaderHexInput);
       bindColorPair(newThemeCodePicker, newThemeCodeHexInput);
-      bindColorPair(newThemeCodeGutterPicker, newThemeCodeGutterHexInput);
+            bindColorPair(newThemeCodeGutterPicker, newThemeCodeGutterHexInput);
       bindColorPair(newThemeCodeBorderPicker, newThemeCodeBorderHexInput);
+      bindColorPair(newThemeCodeFadePicker, newThemeCodeFadeHexInput);
+      newThemeCodeFadeEnabledCheck?.addEventListener('change', () => {
+        newThemeCodeFadeEnabledCheck.blur();
+        syncCardControlsState();
+        updateLiveThemePreview();
+      });
+      newThemeCodeFadeOpacityRange?.addEventListener('input', () => {
+        if (newThemeCodeFadeOpacityVal) {
+          newThemeCodeFadeOpacityVal.textContent = `${newThemeCodeFadeOpacityRange.value}%`;
+        }
+        updateLiveThemePreview();
+      });
       newThemeCodeInnerLinesCheck?.addEventListener('change', () => {
         newThemeCodeInnerLinesCheck.blur();
         updateLiveThemePreview();
@@ -28742,8 +28827,12 @@ if (text) {
         if (!codeColor) return;
         const codeGutterColor = readHexField(newThemeCodeGutterHexInput, 'Нумерация строк блока кода');
         if (!codeGutterColor) return;
-        const codeBorderColor = readHexField(newThemeCodeBorderHexInput, 'Цвет обводки блока кода');
+               const codeBorderColor = readHexField(newThemeCodeBorderHexInput, 'Цвет обводки блока кода');
         if (!codeBorderColor) return;
+        const codeFadeEnabled = Boolean(newThemeCodeFadeEnabledCheck?.checked);
+        const codeFadeColor = readHexField(newThemeCodeFadeHexInput, 'Цвет тени блока кода');
+        if (!codeFadeColor) return;
+        const codeFadeOpacity = Math.min(100, Math.max(0, Number(newThemeCodeFadeOpacityRange?.value ?? 88)));
         const accentColor = readHexField(newThemeAccentHexInput, 'Акцентный цвет');
         if (!accentColor) return;
         const emojiColorEnabled = Boolean(newThemeEmojiColorEnabledCheck?.checked);
@@ -28795,6 +28884,9 @@ if (text) {
             codeColor,
             codeGutterColor,
             codeBorderColor,
+            codeFadeEnabled,
+            codeFadeColor,
+            codeFadeOpacity,
             accentColor,
             emojiColorEnabled,
             emojiColor,
