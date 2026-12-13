@@ -12471,9 +12471,45 @@
       }
     });
 
-              window.addEventListener('keydown', e => {
+    // Удаляем явно выбранные карточки, независимо от стороны курсора.
+    let heldBlockDelete = '';
+    window.addEventListener('keyup', e => {
+      if (e.key === heldBlockDelete) heldBlockDelete = '';
+    }, true);
+    window.addEventListener('blur', () => { heldBlockDelete = ''; });
+
+    function deletePickedCards(e, edge, blocks) {
+      if (!edge || !blocks.includes(edge.block) || !storyEl.isContentEditable ||
+          !storyEl.contains(e.target) || e.isComposing) return false;
+      const sel = window.getSelection();
+      if (sel?.rangeCount && !sel.isCollapsed) return false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      heldBlockDelete = e.key;
+      const first = blocks[0];
+      const parent = first.parentNode;
+      const offset = Array.prototype.indexOf.call(parent.childNodes, first);
+      clearEdgeCaret();
+      for (const block of blocks) block.classList.remove('is-selected-block');
+      storyEl.focus({preventScroll:true});
+      sel?.collapse(parent, offset);
+      pushStoryUndoState();
+      for (const block of blocks) block.remove();
+      sel?.collapse(parent, Math.min(offset, parent.childNodes.length));
+      updateActiveFormatButtons();
+      updatePublishState();
+      saveDraftToLocal();
+      return true;
+    }
+
+    window.addEventListener('keydown', e => {
       if (isViewMode) return;
-      if (e.target && e.target.closest && e.target.closest('code, .tg-code-lang, .tg-code-tag, input, textarea, .modal-bg')) return;
+      if (e.target?.closest?.('code, .tg-code-lang, .tg-code-tag, .tg-cloud-audio-title, input, textarea, .modal-bg')) return;
+      if (heldBlockDelete && e.key === heldBlockDelete && e.repeat && storyEl.contains(e.target)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       if (e.target === titleEl || titleEl.contains(e.target) || e.target === metaInfoEl || metaInfoEl.contains(e.target)) return;
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyA') {
@@ -12495,6 +12531,7 @@
         const selAll = window.getSelection();
         const curEdge = getEdgeCaretState();
         const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block, .tg-hr-block.is-selected-block, .tg-ymusic-embed.is-selected-block, .tg-cloud-media.is-selected-block, .tg-archive-card.is-selected-block'));
+        if (deletePickedCards(e, curEdge, selectedBlocks)) return;
         const hasRangeInStory = selAll && selAll.rangeCount && !selAll.isCollapsed &&
           (selAll.anchorNode === storyEl || storyEl.contains(selAll.anchorNode));
         if (!curEdge && (hasRangeInStory || selectedBlocks.length > 0)) {
@@ -14085,7 +14122,7 @@ document.addEventListener('click', e => {
       }
                                       if (!isViewMode) {
         const clickedCodeBody = e.target.closest('.tg-code-body, pre');
-        if (clickedCodeBody && storyEl.contains(clickedCodeBody)) {
+        if (clickedCodeBody && storyEl.contains(clickedCodeBody) && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
           const codeBlock = clickedCodeBody.closest('.tg-code-block');
           if (codeBlock && codeBlock.classList.contains('is-collapsed')) {
             codeBlock.classList.remove('is-collapsed');
@@ -14111,11 +14148,9 @@ document.addEventListener('click', e => {
           e.preventDefault();
           if (e.ctrlKey || e.metaKey) {
             const nowSelected = clickedCard.classList.toggle('is-selected-block');
-            if (nowSelected) {
-              placeCaretAtBlockEdge(clickedCard, side);
-            } else {
-              clearEdgeCaret();
-            }
+            const remaining = nowSelected ? clickedCard : storyEl.querySelector('.is-selected-block');
+            if (remaining) placeCaretAtBlockEdge(remaining, side);
+            else clearEdgeCaret();
           } else if (e.shiftKey) {
             const allWidgets = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block, .tg-hr-block, .tg-cloud-media, .tg-archive-card'));
 
