@@ -15447,15 +15447,11 @@ document.addEventListener('click', e => {
         const isBoldWeight = tag === 'B' || tag === 'STRONG'
           || ownFw === 'bold' || ownFw === 'bolder' || Number(ownFw) >= 600
           || Boolean(ancestorH);
-        const inRegularBlock = Boolean(node.closest && node.closest('p, li, blockquote'));
         if (/^H[1-6]$/.test(tag)) {
           targetTag = headingTagFromSource(tag, effPx);
           if (effPx >= 14) pastedHeadingPx = effPx;
         } else if (ancestorH && (tag === 'SPAN' || tag === 'B' || tag === 'STRONG')) {
           targetTag = 'span';
-        } else if (!inRegularBlock && (tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && (effPx >= 17 || ownFw === 'bold' || ownFw === 'bolder' || Number(ownFw) >= 500)) {
-          targetTag = headingTagFromSource('', effPx);
-          if (effPx >= 14) pastedHeadingPx = effPx;
         } else if (tag === 'FONT') {
           targetTag = 'span';
         } else if ((tag === 'B' || tag === 'STRONG') && (ownFw === 'normal' || ownFw === '400' || ownFw === '300')) {
@@ -15538,7 +15534,29 @@ document.addEventListener('click', e => {
         el.appendChild(frag);
         return el;
       }
-
+      const meaningfulRoots = Array.from(doc.body.childNodes).filter(n =>
+        n.nodeType === 1 || (n.nodeType === 3 && n.nodeValue.trim())
+      );
+      if (meaningfulRoots.length === 1 && meaningfulRoots[0].nodeType === 1) {
+        const onlyEl = meaningfulRoots[0];
+        const onlyTag = onlyEl.tagName.toUpperCase();
+        if (!/^H[1-6]$/.test(onlyTag) && !['P', 'DIV', 'BLOCKQUOTE', 'UL', 'OL', 'PRE'].includes(onlyTag) && !onlyEl.classList?.contains('tg-code-block')) {
+          const st = String(onlyEl.getAttribute('style') || '');
+          const fsM = st.match(/font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*(px|pt|rem|em)?/i);
+          if (fsM) {
+            const v = parseFloat(fsM[1]);
+            const u = (fsM[2] || 'px').toLowerCase();
+            const px = Math.round(u === 'pt' ? v * (4 / 3) : ((u === 'rem' || u === 'em') ? v * 16 : v));
+            if (px >= 18) {
+              const hTag = px >= 24 ? 'h2' : (px >= 20 ? 'h3' : 'h4');
+              const hWrap = doc.createElement(hTag);
+              hWrap.setAttribute('style', st);
+              hWrap.innerHTML = onlyEl.innerHTML;
+              onlyEl.replaceWith(hWrap);
+            }
+          }
+        }
+      }
       const container = document.createElement('div');
       for (const child of Array.from(doc.body.childNodes)) {
         const cleaned = cleanNode(child);
