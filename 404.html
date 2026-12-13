@@ -15716,8 +15716,20 @@ document.addEventListener('click', e => {
             }
           } else if (activeRange) {
             const range = activeRange;
-
             range.deleteContents();
+            const startElForColor = range.startContainer.nodeType === 3
+              ? range.startContainer.parentElement
+              : range.startContainer;
+            let colorWrap = startElForColor?.closest('span[style*="color"], font[color], [data-theme-color="accent"]');
+            while (colorWrap && storyEl.contains(colorWrap)) {
+              const hasOwnText = (colorWrap.textContent || '').replace(/[\u200B\u00A0\s]/g, '').length > 0;
+              if (hasOwnText) break;
+              const parentWrap = colorWrap.parentElement?.closest('span[style*="color"], font[color], [data-theme-color="accent"]');
+              range.setStartBefore(colorWrap);
+              range.collapse(true);
+              colorWrap.remove();
+              colorWrap = parentWrap;
+            }
             const startElForBold = range.startContainer.nodeType === 3
               ? range.startContainer.parentElement
               : range.startContainer;
@@ -15815,8 +15827,21 @@ if (text) {
           const range = (sel && sel.rangeCount && (sel.anchorNode === storyEl || storyEl.contains(sel.anchorNode)))
             ? sel.getRangeAt(0)
             : savedPasteRange;
-          if (range) {
+                    if (range) {
             range.deleteContents();
+            const startElPlain = range.startContainer.nodeType === 3
+              ? range.startContainer.parentElement
+              : range.startContainer;
+            let plainColorWrap = startElPlain?.closest('span[style*="color"], font[color], [data-theme-color="accent"]');
+            while (plainColorWrap && storyEl.contains(plainColorWrap)) {
+              const hasOwnText = (plainColorWrap.textContent || '').replace(/[\u200B\u00A0\s]/g, '').length > 0;
+              if (hasOwnText) break;
+              const nextWrap = plainColorWrap.parentElement?.closest('span[style*="color"], font[color], [data-theme-color="accent"]');
+              range.setStartBefore(plainColorWrap);
+              range.collapse(true);
+              plainColorWrap.remove();
+              plainColorWrap = nextWrap;
+            }
             const lines = cleanText.split('\n');
             lines.forEach((line, idx) => {
               if (idx > 0) {
