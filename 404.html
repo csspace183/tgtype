@@ -24356,10 +24356,17 @@ if (text) {
                 <option value="color">Сплошной цвет</option>
                 <option value="image">Картинка с фоном</option>
               </select>
-                       <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#58a6ff; font-weight:600; cursor:pointer; padding:5px 9px; border:1px solid rgba(88, 166, 255, 0.35); border-radius:8px; background:rgba(88, 166, 255, 0.08); user-select:none;">
-                <input type="checkbox" id="newThemePremiumOnlyCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
-                <span>Премиум</span>
-              </label>
+                                     <div style="display:inline-flex; flex-direction:column; gap:6px; align-items:stretch;">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#58a6ff; font-weight:600; cursor:pointer; padding:5px 9px; border:1px solid rgba(88, 166, 255, 0.35); border-radius:8px; background:rgba(88, 166, 255, 0.08); user-select:none;">
+                  <input type="checkbox" id="newThemePremiumOnlyCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
+                  <span>Премиум</span>
+                </label>
+                <select id="defaultThemeSlotSelect" style="display:none; padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12px; outline:none;">
+                  <option value="">Сделать основной</option>
+                  <option value="light">Светлой</option>
+                  <option value="dark">Тёмной</option>
+                </select>
+              </div>
             </div>
                         <div id="newThemeImageControls" style="display:none; flex-direction:column; gap:8px;">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -24627,9 +24634,7 @@ if (text) {
             </div>
             <div id="panelCustomThemesList" style="border-top:1px dashed var(--border-light); padding-top:8px;"></div>
                        <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
-              <button type="button" id="setDefaultLightBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Сделать основной светлой</button>
-              <button type="button" id="setDefaultDarkBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Сделать основной тёмной</button>
-              <button type="button" id="duplicateThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Создать копию</button>
+                           <button type="button" id="duplicateThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Создать копию</button>
               <button type="button" id="cancelEditThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Закрыть</button>
               <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px;">Создать</button>
             </div>
@@ -26628,54 +26633,57 @@ if (text) {
       const pickThemeImageBtn = wrap.querySelector('#pickThemeImageBtn');
       const newThemeImageFileInput = wrap.querySelector('#newThemeImageFileInput');
       const newThemeImageStatus = wrap.querySelector('#newThemeImageStatus');
-            const setDefaultLightBtn = wrap.querySelector('#setDefaultLightBtn');
-      const setDefaultDarkBtn = wrap.querySelector('#setDefaultDarkBtn');
+      const defaultThemeSlotSelect = wrap.querySelector('#defaultThemeSlotSelect');
       const syncDefaultSlotBtns = () => {
+        if (!defaultThemeSlotSelect) return;
         const isSavedCustom = Boolean(
           editingThemeId &&
           !editingThemeId.startsWith('__builtin_') &&
           editingThemeId !== '__temp_preview__'
         );
+        defaultThemeSlotSelect.style.display = isSavedCustom ? 'block' : 'none';
         const curLight = String(liveState.cfg.defaultLightThemeId || '').trim();
         const curDark = String(liveState.cfg.defaultDarkThemeId || '').trim();
-        if (setDefaultLightBtn) {
-          setDefaultLightBtn.style.display = isSavedCustom ? 'inline-flex' : 'none';
-          const isCurL = curLight === editingThemeId;
-          setDefaultLightBtn.textContent = isCurL ? 'Снять основную светлую' : 'Сделать основной светлой';
-          setDefaultLightBtn.style.borderColor = isCurL ? '#2ea043' : '';
-          setDefaultLightBtn.style.color = isCurL ? '#2ea043' : '';
-        }
-        if (setDefaultDarkBtn) {
-          setDefaultDarkBtn.style.display = isSavedCustom ? 'inline-flex' : 'none';
-          const isCurD = curDark === editingThemeId;
-          setDefaultDarkBtn.textContent = isCurD ? 'Снять основную тёмную' : 'Сделать основной тёмной';
-          setDefaultDarkBtn.style.borderColor = isCurD ? '#2ea043' : '';
-          setDefaultDarkBtn.style.color = isCurD ? '#2ea043' : '';
-        }
+        const curVal = curLight === editingThemeId ? 'light' : (curDark === editingThemeId ? 'dark' : '');
+        defaultThemeSlotSelect.value = curVal;
+        defaultThemeSlotSelect.style.borderColor = curVal ? '#2ea043' : '';
+        defaultThemeSlotSelect.style.color = curVal ? '#2ea043' : '';
       };
-      const toggleDefaultThemeSlot = async (slotKey) => {
+      defaultThemeSlotSelect?.addEventListener('change', async () => {
         if (!editingThemeId || editingThemeId.startsWith('__builtin_') || editingThemeId === '__temp_preview__') return;
-        const fieldName = slotKey === 'dark' ? 'defaultDarkThemeId' : 'defaultLightThemeId';
-        const lsKey = slotKey === 'dark' ? 'tgtype_default_dark_theme_id' : 'tgtype_default_light_theme_id';
-        const nextId = String(liveState.cfg[fieldName] || '').trim() === editingThemeId ? '' : editingThemeId;
+        const choice = defaultThemeSlotSelect.value;
+        const patch = {};
+        if (choice === 'light') {
+          patch.defaultLightThemeId = editingThemeId;
+          if (String(liveState.cfg.defaultDarkThemeId || '').trim() === editingThemeId) patch.defaultDarkThemeId = '';
+        } else if (choice === 'dark') {
+          patch.defaultDarkThemeId = editingThemeId;
+          if (String(liveState.cfg.defaultLightThemeId || '').trim() === editingThemeId) patch.defaultLightThemeId = '';
+        } else {
+          if (String(liveState.cfg.defaultLightThemeId || '').trim() === editingThemeId) patch.defaultLightThemeId = '';
+          if (String(liveState.cfg.defaultDarkThemeId || '').trim() === editingThemeId) patch.defaultDarkThemeId = '';
+        }
         try {
-          await db.collection('settings').doc('global').set({ [fieldName]: nextId }, { merge: true });
-          liveState.cfg[fieldName] = nextId;
-          if (nextId) localStorage.setItem(lsKey, nextId);
-          else localStorage.removeItem(lsKey);
+          await db.collection('settings').doc('global').set(patch, { merge: true });
+          Object.assign(liveState.cfg, patch);
+          const nextLight = String(liveState.cfg.defaultLightThemeId || '').trim();
+          const nextDark = String(liveState.cfg.defaultDarkThemeId || '').trim();
+          if (nextLight) localStorage.setItem('tgtype_default_light_theme_id', nextLight);
+          else localStorage.removeItem('tgtype_default_light_theme_id');
+          if (nextDark) localStorage.setItem('tgtype_default_dark_theme_id', nextDark);
+          else localStorage.removeItem('tgtype_default_dark_theme_id');
           syncDefaultSlotBtns();
           const adminActor = getLoginName(currentUser);
-          const slotLabel = slotKey === 'dark' ? 'тёмной' : 'светлой';
-          writeSiteLog(adminActor
-            ? `${adminActor}: ${nextId ? `Назначена основная ${slotLabel} тема` : `Сброшена основная ${slotLabel} тема`}`
-            : (nextId ? `Назначена основная ${slotLabel} тема` : `Сброшена основная ${slotLabel} тема`));
-          showToast(nextId ? `Назначена основной ${slotLabel}` : `Основная ${slotLabel} сброшена на стандарт`);
+          const logMsg = choice === 'light'
+            ? 'Назначена основная светлая тема'
+            : (choice === 'dark' ? 'Назначена основная тёмная тема' : 'Сброшена основная тема на стандарт');
+          writeSiteLog(adminActor ? `${adminActor}: ${logMsg}` : logMsg);
+          showToast(logMsg);
         } catch (err) {
+          syncDefaultSlotBtns();
           showToast('Ошибка сохранения: ' + err.message, true);
         }
-      };
-      setDefaultLightBtn?.addEventListener('click', () => toggleDefaultThemeSlot('light'));
-      setDefaultDarkBtn?.addEventListener('click', () => toggleDefaultThemeSlot('dark'));
+      });
       const duplicateThemeBtn = wrap.querySelector('#duplicateThemeBtn');
       const addCustomThemeBtn = wrap.querySelector('#addCustomThemeBtn');
       const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
