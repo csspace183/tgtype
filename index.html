@@ -15386,16 +15386,32 @@ document.addEventListener('click', e => {
         if (tag === 'BUTTON' && (!node.classList || (!node.classList.contains('prem-del-row-btn') && !node.classList.contains('prem-add-row-btn') && !node.classList.contains('prem-drag-row-btn')))) {
           return frag;
         }
+                              const parseCssFontPx = (rawVal) => {
+          const s = String(rawVal || '').trim();
+          let px = 0;
+          if (/px$/i.test(s)) px = parseFloat(s);
+          else if (/pt$/i.test(s)) px = parseFloat(s) * (4 / 3);
+          else if (/r?em$/i.test(s)) px = parseFloat(s) * 16;
+          return (px > 0 && isFinite(px)) ? Math.min(64, Math.max(14, Math.round(px))) : 0;
+        };
+        const pickNearestHeadingTag = (px) => {
+          const levels = [
+            { tag: 'h2', px: 44 },
+            { tag: 'h3', px: 30 },
+            { tag: 'h4', px: 19 }
+          ];
+          levels.sort((a, b) => Math.abs(a.px - px) - Math.abs(b.px - px));
+          return levels[0].tag;
+        };
                               let targetTag = tag.toLowerCase();
+                              let pastedHeadingPx = 0;
                        if (/^H[1-6]$/.test(tag)) {
           const ownFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
           const childFsEl = !ownFs && node.querySelector ? node.querySelector('[style*="font-size"]') : null;
           const rawFsStr = ownFs || (childFsEl ? String(childFsEl.style.fontSize || '').trim() : '');
-          const px = /px$/i.test(rawFsStr) ? parseFloat(rawFsStr) : 0;
-          if (px > 0) {
-            if (px >= 26) targetTag = 'h2';
-            else if (px >= 20) targetTag = 'h3';
-            else targetTag = 'h4';
+          pastedHeadingPx = parseCssFontPx(rawFsStr);
+          if (pastedHeadingPx > 0) {
+            targetTag = pickNearestHeadingTag(pastedHeadingPx);
           } else {
             if (tag === 'H1' || tag === 'H2') targetTag = 'h2';
             else if (tag === 'H3') targetTag = 'h3';
@@ -15409,11 +15425,11 @@ document.addEventListener('click', e => {
           ? String(node.style.textDecorationLine || node.style.textDecoration).trim().toLowerCase()
           : '');
         const rawSpanFs = node.style && node.style.fontSize ? String(node.style.fontSize).trim() : '';
-        const spanPx = /px$/i.test(rawSpanFs) ? parseFloat(rawSpanFs) : 0;
+        const spanPx = parseCssFontPx(rawSpanFs);
         const isBoldWeight = tag === 'B' || tag === 'STRONG' || rawFw === 'bold' || rawFw === 'bolder' || Number(rawFw) >= 600;
         if ((tag === 'SPAN' || tag === 'B' || tag === 'STRONG') && spanPx >= 17 && isBoldWeight) {
-          if (spanPx >= 20) targetTag = 'h2';
-          else targetTag = 'h3';
+          targetTag = pickNearestHeadingTag(spanPx);
+          pastedHeadingPx = spanPx;
         } else if ((tag === 'B' || tag === 'STRONG') && (rawFw === 'normal' || rawFw === '400' || rawFw === '300')) {
           targetTag = 'span';
         } else if (tag === 'SPAN' && (rawFw === 'bold' || rawFw === 'bolder' || Number(rawFw) >= 600)) {
@@ -15449,12 +15465,14 @@ document.addEventListener('click', e => {
           }
 
         }
-
-        if (['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'BLOCKQUOTE'].includes(tag)) {
+        if (['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'].includes(tag) || pastedHeadingPx > 0) {
 
           const align = (node.style && node.style.textAlign) || node.getAttribute('align');
           if (align && ['center', 'right', 'left', 'justify'].includes(align.toLowerCase())) {
             el.style.textAlign = align.toLowerCase();
+          }
+          if (pastedHeadingPx > 0) {
+            el.style.fontSize = `${pastedHeadingPx}px`;
           }
         }
         const isAccentNode = node.getAttribute?.('data-theme-color') === 'accent' || /var\(--accent\)/i.test(node.style?.color || '');
