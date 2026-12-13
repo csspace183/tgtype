@@ -994,12 +994,37 @@
       color: #58a6ff;
       transform: scale(1.12);
     }
-    .theme-card-act-btn.is-del:hover {
+        .theme-card-act-btn.is-del:hover {
       border-color: #d9534f;
       color: #d9534f;
       transform: scale(1.12);
     }
-
+    .theme-default-slot-badge {
+      position: absolute;
+      top: -2px;
+      left: 11px;
+      z-index: 4;
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      border: 1px solid #2ea043;
+      background: var(--popover-bg);
+      color: #2ea043;
+      box-shadow: 0 2px 6px var(--shadow);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9.5px;
+      line-height: 1;
+      pointer-events: none;
+    }
+    .theme-choice-card.is-theme-dragging {
+      opacity: 0.45;
+    }
+    .theme-choice-card.is-theme-drag-over .theme-choice-swatch {
+      outline: 2px dashed #58a6ff;
+      outline-offset: 3px;
+    }
     html:not(.dark) .theme-prem-pill {
       background: #eef6ff;
     }
@@ -26672,10 +26697,11 @@ if (text) {
           else localStorage.removeItem('tgtype_default_light_theme_id');
                    if (nextDark) localStorage.setItem('tgtype_default_dark_theme_id', nextDark);
           else localStorage.removeItem('tgtype_default_dark_theme_id');
-          if (!localStorage.getItem('tgtype_custom_theme_id') && !localStorage.getItem('tgtype_temp_preview_theme_v1') && typeof window.applyBaseSiteTheme === 'function') {
+                    if (!localStorage.getItem('tgtype_custom_theme_id') && !localStorage.getItem('tgtype_temp_preview_theme_v1') && typeof window.applyBaseSiteTheme === 'function') {
             window.applyBaseSiteTheme(document.documentElement.classList.contains('dark'));
           }
           syncDefaultSlotBtns();
+          renderAdminCustomThemesList();
 
           const adminActor = getLoginName(currentUser);
           const logMsg = choice === 'light'
@@ -28239,6 +28265,9 @@ if (text) {
         }
         const activeCustomId = isTempThemeApplied ? '__temp_preview__' : (localStorage.getItem('tgtype_custom_theme_id') || '');
         const isDarkNow = document.documentElement.classList.contains('dark');
+        const curDefLightId = String(liveState.cfg.defaultLightThemeId || '').trim();
+        const curDefDarkId = String(liveState.cfg.defaultDarkThemeId || '').trim();
+        let draggedCustomThemeId = '';
 
         const combinedList = [
           ...BUILTIN_PANEL_THEMES,
@@ -28249,7 +28278,10 @@ if (text) {
         grid.className = 'theme-cards-grid';
         grid.style.marginTop = '4px';
         combinedList.forEach(t => {
-                    const isEditingCard = editingThemeId === t.id;
+          const isDraggableCustom = Boolean(!t.isBuiltin && !t.isTempPreview);
+          const isDefaultLight = isDraggableCustom && curDefLightId === t.id;
+          const isDefaultDark = isDraggableCustom && curDefDarkId === t.id;
+          const isEditingCard = editingThemeId === t.id;
           const isCurrentApplied = !isTempThemeApplied && !editingThemeId && (
             t.isBuiltin
               ? (!activeCustomId && ((t.id === '__builtin_dark__' && isDarkNow) || (t.id === '__builtin_light__' && !isDarkNow)))
@@ -28260,17 +28292,26 @@ if (text) {
           card.className = 'theme-choice-card'
             + (isEditingCard ? ' is-editing-theme' : '')
             + (isCurrentApplied && !isEditingCard ? ' is-selected' : '');
+          if (isDraggableCustom) {
+            card.draggable = true;
+            card.style.cursor = 'grab';
+          }
           card.title = t.isTempPreview
             ? `${t.name || 'Временная'} (активная временная тема — нажмите, чтобы продолжить настройку)`
             : (t.isBuiltin
               ? `${t.name} (стандартная — нажмите для просмотра или создания копии)`
-              : `${t.name || 'Тема'} (нажмите, чтобы изменить)`);
+              : `${t.name || 'Тема'} (нажмите для настройки, перетащите для смены порядка)`);
           const swatchStyle = (t.type === 'image' && t.imageUrl)
             ? `background-image:url("${escapeHtml(t.imageUrl)}");`
             : `background:${escapeHtml(t.color || '#000000')};`;
           const badgeHtml = t.isTempPreview
             ? '<span class="theme-prem-pill" style="color:#f5b014; border-color:rgba(245,176,20,0.65); background:rgba(245,176,20,0.14);">Временная</span>'
             : ((!t.isBuiltin && t.premiumOnly) ? '<span class="theme-prem-pill">Премиум</span>' : '');
+          const defaultSlotIconHtml = isDefaultLight
+            ? '<span class="theme-default-slot-badge" title="Выбрана основной светлой темой">☀</span>'
+            : (isDefaultDark
+              ? '<span class="theme-default-slot-badge" title="Выбрана основной тёмной темой">☾</span>'
+              : '');
           const hoverActionsHtml = !t.isBuiltin
             ? `<span class="theme-card-hover-actions">
                 <span role="button" tabindex="0" class="theme-card-act-btn is-del" title="${t.isTempPreview ? 'Отключить и удалить временную тему' : 'Удалить тему (потребуется нажать «Сохранить»)'}">
@@ -28278,15 +28319,69 @@ if (text) {
                 </span>
               </span>`
             : '';
-                    const liveDisplayName = (isEditingCard && newThemeNameInput && newThemeNameInput.value.trim())
+          const liveDisplayName = (isEditingCard && newThemeNameInput && newThemeNameInput.value.trim())
             ? newThemeNameInput.value
             : (t.name || 'Тема');
           card.innerHTML = `
             ${badgeHtml}
+            ${defaultSlotIconHtml}
             ${hoverActionsHtml}
             <div class="theme-choice-swatch" style="${swatchStyle}"></div>
             <div class="theme-choice-name">${escapeHtml(liveDisplayName)}</div>
           `;
+          if (isDraggableCustom) {
+            card.addEventListener('dragstart', ev => {
+              draggedCustomThemeId = t.id;
+              card.classList.add('is-theme-dragging');
+              if (ev.dataTransfer) {
+                ev.dataTransfer.effectAllowed = 'move';
+                ev.dataTransfer.setData('text/plain', t.id);
+              }
+            });
+            card.addEventListener('dragend', () => {
+              draggedCustomThemeId = '';
+              grid.querySelectorAll('.is-theme-dragging, .is-theme-drag-over').forEach(el => {
+                el.classList.remove('is-theme-dragging', 'is-theme-drag-over');
+              });
+            });
+            card.addEventListener('dragover', ev => {
+              if (!draggedCustomThemeId || draggedCustomThemeId === t.id) return;
+              ev.preventDefault();
+              if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+              card.classList.add('is-theme-drag-over');
+            });
+            card.addEventListener('dragleave', () => {
+              card.classList.remove('is-theme-drag-over');
+            });
+            card.addEventListener('drop', async ev => {
+              ev.preventDefault();
+              card.classList.remove('is-theme-drag-over');
+              const srcId = draggedCustomThemeId || (ev.dataTransfer ? ev.dataTransfer.getData('text/plain') : '');
+              draggedCustomThemeId = '';
+              if (!srcId || srcId === t.id) return;
+              const reordered = [...list];
+              const fromIdx = reordered.findIndex(x => x && x.id === srcId);
+              const toIdx = reordered.findIndex(x => x && x.id === t.id);
+              if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+              const [moved] = reordered.splice(fromIdx, 1);
+              reordered.splice(toIdx, 0, moved);
+              if (hasUnsavedThemeDeletions) {
+                workingCustomThemes = reordered;
+                renderAdminCustomThemesList();
+                return;
+              }
+              liveState.cfg.customThemes = reordered;
+              localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(reordered));
+              renderAdminCustomThemesList();
+              try {
+                await db.collection('settings').doc('global').set({ customThemes: reordered }, { merge: true });
+                showToast('Порядок тем сохранён');
+              } catch (err) {
+                showToast('Ошибка сохранения порядка: ' + err.message, true);
+              }
+            });
+          }
+
           card.querySelector('.theme-card-act-btn.is-del')?.addEventListener('click', ev => {
             ev.stopPropagation();
             if (t.isTempPreview) {
