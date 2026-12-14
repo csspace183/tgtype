@@ -11416,12 +11416,8 @@
       if (version) tagEl.textContent = version;
 
       const cleanBody = String(text || '').replace(/\r\n/g, '\n').replace(/\n+$/, '');
-      if (cleanBody) {
-        codeEl.textContent = cleanBody;
-        applyCodeHighlight(codeEl, false);
-      } else {
-        normalizeCodeBlockStructure(block);
-      }
+      codeEl.textContent = cleanBody;
+      applyCodeHighlight(codeEl, false);
 
       const afterP = document.createElement('p');
       afterP.innerHTML = '<br>';
@@ -13317,6 +13313,13 @@
       updateActiveFormatButtons();
       updateSelectedCodeBlocks();
     });
+    function selectedCodeHeaderField(range) {
+      if (!range) return null;
+      const n = range.startContainer;
+      const field = (n.nodeType === 1 ? n : n.parentElement)?.closest('.tg-code-block .tg-code-lang, .tg-code-block .tg-code-tag');
+      return field && storyEl.contains(field) && field.contains(range.endContainer) ? field : null;
+    }
+
     clearFormatBtn.addEventListener('mousedown', e => e.preventDefault());
          clearFormatBtn.addEventListener('click', () => {
       colorPopover.classList.remove('open');
@@ -13332,6 +13335,28 @@
 
       if (!storyEl.contains(sel.anchorNode) || !storyEl.contains(sel.focusNode)) return;
       const cleanRange = sel.getRangeAt(0);
+      const headerField = selectedCodeHeaderField(cleanRange);
+      if (headerField) {
+        if (cleanRange.collapsed) return;
+        pushStoryUndoState();
+        const isVersion = headerField.classList.contains('tg-code-tag');
+        const whole = cleanRange.toString().trim() === headerField.textContent.trim();
+        if (isVersion || whole) {
+          headerField.removeAttribute('style');
+          if (isVersion) headerField.closest('.tg-code-tag-wrap')?.style.removeProperty('color');
+          headerField.textContent = headerField.textContent;
+          cleanRange.selectNodeContents(headerField);
+          sel.removeAllRanges();
+          sel.addRange(cleanRange);
+        } else {
+          document.execCommand('removeFormat', false, null);
+          document.execCommand('unlink', false, null);
+        }
+        updateActiveFormatButtons();
+        updatePublishState();
+        saveDraftToLocal();
+        return;
+      }
       const affected = new Set();
       if (!isSelectionInsideCodeBlock()) {
         const base = cleanRange.startContainer;
@@ -16122,6 +16147,26 @@ document.addEventListener('click', e => {
 
     storyEl.addEventListener('paste', async e => {
       const cd = e.clipboardData || window.clipboardData;
+
+      const headerSel = window.getSelection();
+      const headerRange = headerSel?.rangeCount ? headerSel.getRangeAt(0) : null;
+      const header = selectedCodeHeaderField(headerRange);
+      if (header) {
+        e.preventDefault();
+        const text = (cd?.getData('text/plain') || '').replace(/[\r\n\t]+/g, ' ');
+        if (!text.trim()) return;
+        pushStoryUndoState();
+        headerRange.deleteContents();
+        const inserted = document.createTextNode(text);
+        headerRange.insertNode(inserted);
+        headerSel.collapse(inserted, text.length);
+        if (header.classList.contains('tg-code-lang')) header.dataset.customTitle = '1';
+        else header.closest('.tg-code-tag-wrap')?.classList.remove('is-empty');
+        updateActiveFormatButtons();
+        updatePublishState();
+        saveDraftToLocal();
+        return;
+      }
 
       // Вставка внутрь блока кода — сохраняем все переносы строк и отступы 1-в-1 как в Блокноте
       const targetCode = e.target.closest('.tg-code-block code');
