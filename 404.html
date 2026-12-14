@@ -25734,7 +25734,7 @@ updatePreview(theme);
             <div id="panelCustomThemesList" style="position:sticky; bottom:0; z-index:24; background:var(--bg); border-top:1px dashed var(--border-light); padding:8px 0;"></div>
                        <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
                            <button type="button" id="duplicateThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Создать копию</button>
-              <button type="button" id="cancelEditThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px;">Закрыть</button>
+              <button type="button" id="resetThemeChangesBtn" class="panel-online-btn" style="display:none; padding:6px 14px; font-size:12px;">Сброс</button>
               <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px;">Создать</button>
             </div>
           </div>
@@ -27975,6 +27975,8 @@ updatePreview(theme);
         }
       });
       const duplicateThemeBtn = wrap.querySelector('#duplicateThemeBtn');
+      const resetThemeChangesBtn = wrap.querySelector('#resetThemeChangesBtn');
+      let themeImageRevision = 0;
       const addCustomThemeBtn = wrap.querySelector('#addCustomThemeBtn');
       const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
       const toggleThemePreviewBtn = wrap.querySelector('#toggleThemePreviewBtn');
@@ -28755,6 +28757,8 @@ updatePreview(theme);
       const loadThemeIntoFormFields = (thm, targetEditId = '') => {
 
         if (!thm) return;
+        themeImageRevision++;
+        resetThemeChangesBtn.style.display = 'none';
         editingThemeId = targetEditId;
         newThemeNameInput.value = (thm.name && thm.name !== 'Временная' && thm.name !== 'Черновик темы') ? thm.name : '';
         syncThemeNameTextareaHeight();
@@ -28967,7 +28971,9 @@ updatePreview(theme);
             const updateLiveThemePreview = () => {
         syncColorResetButtons();
         if (editingThemeId && !editingThemeId.startsWith('__builtin_') && editingThemeId !== '__temp_preview__' && addCustomThemeBtn) {
-          const isModified = hasUnsavedThemeDeletions || (getEditingThemeFormSnapshot() !== editingThemeOriginalSnapshot);
+          const formChanged = getEditingThemeFormSnapshot() !== editingThemeOriginalSnapshot;
+          resetThemeChangesBtn.style.display = formChanged ? 'inline-flex' : 'none';
+          const isModified = hasUnsavedThemeDeletions || formChanged;
           addCustomThemeBtn.textContent = 'Сохранить';
           addCustomThemeBtn.style.display = isModified ? 'inline-flex' : 'none';
         }
@@ -29506,7 +29512,19 @@ updatePreview(theme);
         updateLiveThemePreview();
         newThemeNameInput.focus({ preventScroll: true });
       };
-        duplicateThemeBtn?.addEventListener('click', () => {
+      resetThemeChangesBtn.addEventListener('click', () => {
+        if (addCustomThemeBtn.disabled || !editingThemeId) return;
+        const saved = liveState.cfg.customThemes?.find(t => t && t.id === editingThemeId);
+        if (!saved) {
+          showToast('Не удалось найти сохранённую тему. Правки оставлены в форме.', true);
+          return;
+        }
+        isTempThemeApplied = false;
+        localStorage.removeItem('tgtype_temp_preview_theme_v1');
+        applyCustomThemeById(saved.id, [saved]);
+        startEditingTheme(saved, true);
+      });
+      duplicateThemeBtn?.addEventListener('click', () => {
         const baseName = (newThemeNameInput?.value || '').trim() || 'Тема';
         const copyName = /\(копия\)$/i.test(baseName) ? baseName : `${baseName} (копия)`.slice(0, 32);
         newThemeNameInput.value = copyName;
@@ -29531,6 +29549,7 @@ updatePreview(theme);
       newThemeImageFileInput?.addEventListener('change', async e => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
+        const revision = ++themeImageRevision;
         pickThemeImageBtn.disabled = true;
         newThemeImageStatus.textContent = 'Оптимизация изображения...';
         try {
@@ -29565,11 +29584,13 @@ updatePreview(theme);
 
             throw new Error('Картинка слишком тяжёлая для базы (подключите ImgBB или выберите файл легче)');
           }
+          if (revision !== themeImageRevision) return;
           pendingThemeImageUrl = finalBgUrl;
           newThemeImageStatus.style.color = '#28a745';
           newThemeImageStatus.textContent = `Готово: ${file.name}`;
           updateLiveThemePreview();
         } catch (err) {
+          if (revision !== themeImageRevision) return;
           pendingThemeImageUrl = '';
           newThemeImageStatus.style.color = '#d9534f';
           newThemeImageStatus.textContent = 'Ошибка: ' + err.message;
@@ -29738,6 +29759,7 @@ updatePreview(theme);
 
             if (editingThemeId === t.id) {
               editingThemeId = '';
+              resetThemeChangesBtn.style.display = 'none';
               newThemeNameInput.value = '';
               if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
             }
