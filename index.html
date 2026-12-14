@@ -2480,6 +2480,11 @@
       flex: none;
     }
     .tg-cloud-audio-head .tg-ap-actions .tg-admin-img-ui { position: static; }
+    body.is-admin-user #story:not([contenteditable="true"]) .tg-ap-actions > .tg-admin-img-ui {
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+    }
     #story .tg-cloud-audio-head .tg-ap-download {
       display: inline-flex;
       align-items: center;
@@ -5883,6 +5888,18 @@
       #blogImpersonateMenu { left: 0; right: auto; }
       .blog-heading { flex-direction: column; align-items: flex-start; }
     }
+    .blog-heading .blog-pins-toggle {
+      display:inline-flex; align-items:center; gap:6px; flex:none;
+      padding:6px 11px; border:1px solid var(--border); border-radius:999px;
+      color:var(--muted); background:transparent; cursor:pointer;
+      font-family:inherit; font-size:12px; font-weight:600;
+      letter-spacing:normal; line-height:1.3; white-space:nowrap;
+      transition:color .15s, border-color .15s, background .15s;
+    }
+    .blog-heading .blog-pins-toggle:is(:hover,:focus-visible) {
+      color:var(--text); border-color:var(--muted); background:var(--surface);
+    }
+    .blog-heading:has(.blog-pins-toggle) { justify-content:flex-start; }
     .blog-scope-toggle {
       appearance: none; font: inherit; letter-spacing: inherit; color: inherit;
       text-align: left; background: none; border: 0; padding: 0; margin: 0;
@@ -17203,6 +17220,7 @@ if (text) {
         });
         actions.appendChild(downloadBtn);
         headRow.append(autoBtn, actions);
+        syncAudioLogBadge(card, audio);
 
         const ui = document.createElement('div');
         ui.className = 'tg-ap-controls';
@@ -18407,6 +18425,25 @@ if (text) {
         }, 2000);
       } catch (logErr) {}
     }
+    function syncAudioLogBadge(card, audio) {
+      const actions = card.querySelector('.tg-ap-actions');
+      if (!actions || !audio) return;
+      const story = card.closest('#story');
+      if (!document.body.classList.contains('is-admin-user') || story?.isContentEditable) {
+        actions.querySelector('.tg-admin-img-ui')?.remove();
+        return;
+      }
+      const src = audio.dataset.tgOrigSrc || audio.getAttribute('src') || audio.currentSrc || '';
+      const info = detectImageStorageInfo(src, audio.dataset.tgFallbackDone === '1' || audio.src.startsWith('blob:'));
+      attachAdminDiagBadgeToBox(actions, audio, src, info.label, info.tone === 'fallback');
+      const badge = actions.querySelector('.tg-admin-img-src-badge');
+      if (badge) badge.title = 'Открыть логи загрузки аудио';
+    }
+    function syncStoryAudioLogs() {
+      document.querySelectorAll('#story .tg-cloud-media.is-audio').forEach(card => {
+        syncAudioLogBadge(card, card.querySelector('audio'));
+      });
+    }
     function renderAdminMediaSourceBadges(rootEl = storyEl) {
       if (!rootEl || (!isViewMode && !isSmsRoute)) return;
       rootEl.querySelectorAll('.tg-cloud-media').forEach(card => {
@@ -18416,7 +18453,8 @@ if (text) {
         if (!mediaEl.dataset.tgOrigSrc && origSrc) mediaEl.dataset.tgOrigSrc = origSrc;
         const isFb = mediaEl.dataset.tgFallbackDone === '1' || (mediaEl.src || '').startsWith('blob:');
         const info = detectImageStorageInfo(origSrc, isFb);
-        attachAdminDiagBadgeToBox(card.querySelector('.tg-ap-actions') || card, mediaEl, origSrc, info.label, info.tone === 'fallback');
+        if (card.querySelector('.tg-ap-actions')) syncAudioLogBadge(card, mediaEl);
+        else attachAdminDiagBadgeToBox(card, mediaEl, origSrc, info.label, info.tone === 'fallback');
       });
     }
            function renderAdminImageSourceBadges(rootEl = storyEl) {
@@ -20875,6 +20913,7 @@ if (text) {
           window.__tgAuthReady = true;
           localStorage.setItem('tgtype_is_admin', adminFlag ? '1' : '0');
           document.body.classList.toggle('is-admin-user', adminFlag);
+          syncStoryAudioLogs();
 
           if (!user) {
             imgbbApiKey = '';
@@ -21416,6 +21455,7 @@ if (text) {
             syncRolePreviewBarUI(defU);
             currentUser = getEffectiveUser(defU);
             document.body.classList.toggle('is-admin-user', Boolean(currentUser && isAdmin(currentUser)));
+          syncStoryAudioLogs();
             updateSwitchAccButtonVisibility();
             updateEditVisibility();
             updateViewsBadge();
@@ -34994,6 +35034,19 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       let activeTagFilter = normalizeSingleTag(blogParams.get('tag') || '');
       const initialAuthorFilter = adminMode ? cleanLogin(blogParams.get('author') || '') : '';
       let adminOnlyMine = false;
+      const pinPrefKey = 'tgtype_blog_hide_pins:' + (currentUser.uid || getLoginName(currentUser).toLowerCase());
+      const canTogglePins = () => adminMode || isLoginPremiumNow(getLoginName(currentUser));
+      let hidePins = false;
+      try { hidePins = localStorage.getItem(pinPrefKey) === '1'; } catch {}
+      let refreshPinOrder = null;
+      function pinToggleMarkup() {
+        if (!canTogglePins()) return '';
+        return `<button type="button" class="blog-pins-toggle">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 3h10M9 3v6l-4 5v1h14v-1l-4-5V3M12 15v6"/>
+            ${hidePins ? '<path d="M3 3l18 18"/>' : ''}
+          </svg>${hidePins ? 'Показать закреплённые' : 'Скрыть закреплённые'}</button>`;
+      }
       const searchInput = document.createElement('input');
       searchInput.type = 'text';
       searchInput.className = 'blog-search';
@@ -35002,7 +35055,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         : 'Поиск по вашим публикациям...';
       function updateBlogHeaderUI() {
         if (!adminMode) {
-          titleEl.textContent = 'Мои публикации';
+          if (canTogglePins()) titleEl.innerHTML = `<div class="blog-heading"><span>Мои публикации</span>${pinToggleMarkup()}</div>`;
+          else titleEl.textContent = 'Мои публикации';
           document.title = 'Мои публикации — tgtype';
           return;
         }
@@ -35013,6 +35067,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         titleEl.innerHTML = `
           <div class="blog-heading">
             <button type="button" id="blogScopeToggleBtn" class="blog-scope-toggle" title="Нажмите, чтобы переключить: Все публикации ↔ Мои публикации">${innerLabel}</button>
+            ${pinToggleMarkup()}
             <div id="blogImpersonateWrap" style="position:relative; display:inline-flex; align-items:center;">
               <button type="button" id="blogImpersonateBtn" class="author-impersonate-pill" title="Выберите логин, от имени которого будут создаваться новые статьи">
                 <span style="color:var(--muted); font-weight:400;">Автор:</span>
@@ -35170,6 +35225,17 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
 
       titleEl.onclick = e => {
+        const toggle = e.target.closest('.blog-pins-toggle');
+        if (toggle && canTogglePins()) {
+          e.preventDefault();
+          e.stopPropagation();
+          hidePins = !hidePins;
+          try { localStorage.setItem(pinPrefKey, hidePins ? '1' : '0'); } catch {}
+          toggle.outerHTML = pinToggleMarkup();
+          titleEl.querySelector('.blog-pins-toggle')?.focus({preventScroll:true});
+          refreshPinOrder?.();
+          return;
+        }
         if (!adminMode) return;
         const btn = e.target.closest('#blogScopeToggleBtn');
         if (!btn) return;
@@ -35519,10 +35585,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
                 return (viewerUid && p.ownerUid === viewerUid) || pLoginLow === ADMIN_LOGIN;
               })
             : posts;
+          const skipPins = hidePins && canTogglePins();
           const prioritizePrivate = !adminMode || adminOnlyMine;
           const orderedPosts = [...basePosts].sort((a, b) => {
-            const aPin = Number(a.pinnedAt) || 0;
-            const bPin = Number(b.pinnedAt) || 0;
+            const aPin = skipPins ? 0 : Number(a.pinnedAt) || 0;
+            const bPin = skipPins ? 0 : Number(b.pinnedAt) || 0;
             if ((aPin > 0) !== (bPin > 0)) return bPin > 0 ? 1 : -1;
             if (aPin > 0 && bPin > 0 && aPin !== bPin) return bPin - aPin;
             if (prioritizePrivate) {
@@ -36035,6 +36102,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           searchInput.value = initialAuthorFilter;
         }
         searchInput.addEventListener('input', () => renderList(searchInput.value));
+        refreshPinOrder = () => renderList(searchInput.value, true);
         storyEl.after(searchInput, tagsFilterRow, ul, loadMoreWrap);
         renderList(searchInput.value);
       } catch (e) {
@@ -36829,6 +36897,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
       titleEl.contentEditable = Boolean(canEdit);
       storyEl.contentEditable = Boolean(canEdit);
+      syncStoryAudioLogs();
            if (canEdit) {
         storyEl.querySelectorAll('.tg-yt-blocked-box').forEach(b => b.remove());
                 storyEl.querySelectorAll('iframe[data-yt-checked]').forEach(ifr => {
