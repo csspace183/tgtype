@@ -6473,18 +6473,82 @@
       text-underline-offset: 3px;
     }
     #todayRegBox .online-box-head { cursor: pointer; user-select: none; }
-    #todayRegBox :is(th, td):last-child {
-      position: sticky;
-      right: 0;
-      z-index: 1;
-      background: var(--surface);
-      box-shadow: -1px 0 var(--border-light);
+    #usersDirBox .online-table :is(td, th):nth-child(5),
+    #todayRegBox .online-table :is(td, th):nth-child(6) {
+      text-align: center;
+      padding-inline: 2px;
+      white-space: nowrap;
     }
+    #usersDirBox .online-table :is(td, th):nth-child(5) { width: 1%; }
+    .user-posts-count {
+      display: block;
+      width: 100%;
+      background: none;
+      color: inherit;
+      border: none;
+      padding: 3px 0;
+      font: inherit;
+      cursor: pointer;
+    }
+    .user-posts-count:is(:hover, :focus-visible) {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .user-posts-dialog {
+      width: min(460px, 92vw);
+      box-sizing: border-box;
+      max-height: 80vh;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .user-posts-dialog::backdrop { background: rgba(0,0,0,.54); }
+    .user-posts-dialog header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      padding: 12px 15px;
+    }
+    .user-posts-dialog a {
+      display: block;
+      padding: 10px 15px;
+      border-top: 1px solid var(--border-light);
+      color: inherit;
+      text-decoration: none;
+    }
+    .user-posts-dialog a:hover { background: var(--surface); }
+    .user-posts-dialog a:hover strong { text-decoration: underline; }
+    .user-posts-dialog small { display: block; margin-top: 3px; color: var(--muted); }
+    #todayRegBox .online-table {
+      table-layout: fixed;
+      min-width: 676px;
+    }
+    #todayRegBox :is(th, td) {
+      padding: 6px 3px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.3;
+      vertical-align: middle;
+    }
+    #todayRegBox th { font-size: 10.5px; }
+    #todayRegBox .os-cell-wrap { flex-wrap: wrap; max-width: 100%; }
+    #todayRegBox .ua-raw-input { min-width: 0; padding-inline: 3px; }
     #todayRegBox .reg-page {
-      max-width: 150px;
+      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    #todayRegBox :is(th, td):last-child { text-align: center; }
+    #todayRegBody td:last-child > div { flex-direction: column; width: 100%; }
+    #todayRegBody td:last-child button { padding: 3px 2px; width: 100%; }
     #todayRegBox .reg-ip-count {
       margin-left: 5px;
       font-size: 10px;
@@ -26013,10 +26077,11 @@ updatePreview(theme);
             </div>
             <div class="online-table-wrap" style="max-height:320px;">
               <table class="online-table" aria-labelledby="todayRegTitle">
+                <colgroup><col style="width:11.982%"><col style="width:11.095%"><col style="width:14.053%"><col style="width:10.059%"><col style="width:7.988%"><col style="width:6.509%"><col style="width:8.728%"><col style="width:10.059%"><col style="width:7.544%"><col style="width:11.982%"></colgroup>
                 <thead><tr>
                     <th>Пользователь</th><th>Регистрация</th><th>IP</th>
-                    <th>Браузер / ОС</th><th>User-Agent</th><th>Статей</th>
-                    <th>Страница</th><th>Последний вход</th><th>Время на сайте</th><th>Действия</th>
+                    <th>Браузер<br>/ ОС</th><th>User-<br>Agent</th><th>Статей</th>
+                    <th>Страница</th><th>Последний<br>вход</th><th>Время<br>на сайте</th><th>Действия</th>
                   </tr></thead>
                 <tbody id="todayRegBody"></tbody>
               </table>
@@ -31914,6 +31979,30 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
       toggleOnlineBoxBtn.addEventListener('click', toggleOnlineBoxState);
 
+      function showPanelUserPosts(login, posts) {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'user-posts-dialog';
+        dialog.setAttribute('aria-labelledby', 'panelPostsTitle');
+        dialog.innerHTML = '<header><strong id="panelPostsTitle"></strong><button type="button" class="panel-online-btn">Закрыть</button></header>';
+        dialog.querySelector('strong').textContent = `Статьи · ${login} (${posts.length})`;
+        dialog.querySelector('button').onclick = () => dialog.close();
+        dialog.addEventListener('close', () => dialog.remove(), { once: true });
+        posts.slice().sort((a, b) => b.created - a.created).forEach(post => {
+          const link = document.createElement('a');
+          link.href = '/' + encodeURIComponent(post.id);
+          link.target = '_blank';
+          link.rel = 'noopener';
+          const title = document.createElement('strong');
+          title.textContent = post.title;
+          const meta = document.createElement('small');
+          meta.textContent = '/' + post.id + (post.created ? ' · ' + formatRuDate(post.created) : '');
+          link.append(title, meta);
+          dialog.append(link);
+        });
+        document.body.append(dialog);
+        dialog.showModal();
+      }
+
       function renderLivePanel() {
         const now = Date.now();
         const dayStart = new Date();
@@ -31973,6 +32062,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             id: a.id || '',
             title: cleanName,
             owner: ownerStr,
+            uid: a.ownerUid,
+            author: a.ownerLogin ? String(ownerStr).toLowerCase() : '',
+            created: Number(a.createdAt || a.updatedAt || 0),
             bytes,
             imgCount
           };
@@ -32079,16 +32171,15 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         const regAll = liveState.userDocs.length;
         const userRegDateMap = {};
         const userUidByLogin = {};
-        const articlesCountByUid = {};
-        const articlesCountByLogin = {};
-        liveState.articleDocs.forEach(a => {
-          if (a?.ownerUid) articlesCountByUid[a.ownerUid] = (articlesCountByUid[a.ownerUid] || 0) + 1;
-          const lg = Array.isArray(a?.ownerLogin) ? a.ownerLogin[0] : a?.ownerLogin;
-          if (lg) {
-            const k = String(lg).toLowerCase();
-            articlesCountByLogin[k] = (articlesCountByLogin[k] || 0) + 1;
-          }
-        });
+        const postsByUid = new Map();
+        const postsByLogin = new Map();
+        for (const post of rankedArticles) {
+          const index = post.uid ? postsByUid : postsByLogin;
+          const key = post.uid || post.author;
+          if (!key) continue;
+          if (!index.has(key)) index.set(key, []);
+          index.get(key).push(post);
+        }
 
         liveState.userDocs.forEach(u => {
           const ts = Number(u?.createdAt || 0);
@@ -32716,7 +32807,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               (uLoginLow && uLoginLow !== '—' && bannedLoginLookup.has(uLoginLow))
             );
             const isUOnline = isUserNowOnline(u);
-            const postsCnt = (u.uid && articlesCountByUid[u.uid]) || articlesCountByLogin[uLoginLow] || 0;
+            const userPosts = [...(postsByUid.get(u.uid) || []), ...(postsByLogin.get(uLoginLow) || [])];
             const rawUaStr = u.userAgent || '';
             const rawUa = escapeHtml(rawUaStr || '—').replace(/"/g, '&quot;');
                        const hasUserAuthFail = Number(u.lastAuthFailedAt || 0) > 0;
@@ -32795,7 +32886,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               <td>${renderIpWithFlagHtml(u.ip, u.countryCode || '')}${ipBadge}</td>
               <td title="${rawUa}">${renderBrowserOsHtml(rawUaStr)}</td>
               <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
-              <td>${postsCnt}</td>
+              <td>${userPosts.length ? `<button type="button" class="user-posts-count" aria-haspopup="dialog" title="Показать все статьи">${userPosts.length}</button>` : '0'}</td>
               ${today ? `<td class="reg-page" title="${page}">${page}</td>` : `<td>${formatRuDate(u.createdAt)}</td>`}
               <td>${lastSeenHtml}</td>
               ${today ? `<td title="Текущий или последний визит">${uDurLabel || '—'}</td>` : ''}
@@ -32807,6 +32898,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               </td>
             `;
 
+            tr.querySelector('.user-posts-count')?.addEventListener('click', () => showPanelUserPosts(uLogin, userPosts));
             const uaInp = tr.querySelector('.ua-raw-input');
             if (uaInp) uaInp.addEventListener('click', () => uaInp.select());
             tr.querySelector('.udir-act-btn')?.addEventListener('click', () => {
