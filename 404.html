@@ -32040,11 +32040,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           if (!body) continue;
           const headers = Array.from(body.closest('table').tHead.rows[0].cells);
           let index = -1, dir = 1;
-          function apply() {
-            if (index < 0 || body.rows.length < 2) return;
+          const original = new WeakMap();
+          function apply(reset = false) {
+            if ((!reset && index < 0) || body.rows.length < 2) return;
             const rows = Array.from(body.rows).filter(row => row.panelKeys);
+            rows.forEach((row, pos) => { if (!original.has(row)) original.set(row, pos); });
             const missing = v => v == null || v === '' || v === '—' || v === 'не определён';
             const sorted = rows.slice().sort((a,b) => {
+              if (reset) return original.get(a) - original.get(b);
               const x = a.panelKeys[index], y = b.panelKeys[index];
               if (missing(x) || missing(y)) return Number(missing(x)) - Number(missing(y));
               const cmp = typeof x === 'number' && typeof y === 'number' ? x-y : collator.compare(x,y);
@@ -32067,10 +32070,17 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             const label = button.innerHTML.replace(/<br\s*\/?>/gi,' ').trim();
             const hint = i === headers.length-1 ? 'По доступным действиям и логину' :
               dates.includes(i) ? 'Сначала новые' : ['Статей','IP','Осталось'].includes(label) ? 'По возрастанию' : 'По алфавиту';
-            button.title = hint + '. Повторный клик меняет порядок';
+            button.title = hint + '. Второй клик меняет порядок, третий отключает сортировку';
             button.addEventListener('click', event => {
               event.stopPropagation();
-              dir = index === i ? -dir : dates.includes(i) ? -1 : 1;
+              const first = dates.includes(i) ? -1 : 1;
+              if (index === i && dir !== first) {
+                index = -1;
+                th.removeAttribute('aria-sort');
+                apply(true);
+                return;
+              }
+              dir = index === i ? -dir : first;
               index = i;
               headers.forEach(h => h.removeAttribute('aria-sort'));
               th.setAttribute('aria-sort',dir === 1 ? 'ascending' : 'descending');
