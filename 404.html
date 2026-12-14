@@ -534,33 +534,63 @@
 
     (function () {
       const savedTheme = localStorage.getItem('tgtype_theme');
-      const savedCustomId = localStorage.getItem('tgtype_custom_theme_id');
       const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-      const syncSystemTheme = () => {
-        if (!localStorage.getItem('tgtype_theme') && !localStorage.getItem('tgtype_custom_theme_id') && mq) {
-          document.documentElement.classList.toggle('dark', mq.matches);
-        }
-      };
-            const tempPreviewRaw = localStorage.getItem('tgtype_temp_preview_theme_v1');
-      if (tempPreviewRaw && applyCustomThemeById('__temp_preview__')) {
-        return;
-      }
-      if (savedCustomId && applyCustomThemeById(savedCustomId)) {
-        return;
-      }
-           const applyDefaultSlotTheme = (wantDark) => {
+      const applyDefaultSlotTheme = (wantDark) => {
         document.documentElement.classList.toggle('dark', Boolean(wantDark));
         applyCustomThemeById(wantDark ? '__static_dark__' : '__static_light__');
       };
       window.applyBaseSiteTheme = applyDefaultSlotTheme;
 
+      function syncStoredTheme() {
+        const preview = localStorage.getItem('tgtype_temp_preview_theme_v1');
+        if (preview) {
+          try {
+            const draft = JSON.parse(preview);
+            if (draft && typeof draft === 'object' && !Array.isArray(draft)) {
+              applyCustomThemeById('__temp_preview__', [{...draft, id: '__temp_preview__'}]);
+              return;
+            }
+          } catch {}
+        }
+        const id = localStorage.getItem('tgtype_custom_theme_id');
+        if (id) {
+          let list;
+          try { list = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]'); } catch {}
+          if (Array.isArray(list) && list.some(t => t && t.id === id)) {
+            applyCustomThemeById(id, list);
+            return;
+          }
+        }
+        const mode = localStorage.getItem('tgtype_theme');
+        applyDefaultSlotTheme(mode ? mode === 'dark' : mq?.matches);
+      }
+      window.syncStoredTheme = syncStoredTheme;
+      const themeKeys = new Set(['tgtype_theme', 'tgtype_custom_theme_id', 'tgtype_custom_themes_v1', 'tgtype_temp_preview_theme_v1']);
+      let themeQueued = false;
+      function queueThemeSync() {
+        if (themeQueued) return;
+        themeQueued = true;
+        requestAnimationFrame(() => {
+          themeQueued = false;
+          syncStoredTheme();
+          document.getElementById('settingsThemesGrid')?.dispatchEvent(new Event('tg-theme-sync'));
+        });
+      }
+      window.addEventListener('storage', e => {
+        if (e.storageArea === localStorage && (e.key === null || themeKeys.has(e.key))) queueThemeSync();
+      });
+      window.addEventListener('pageshow', e => { if (e.persisted) queueThemeSync(); });
+      if (localStorage.getItem('tgtype_temp_preview_theme_v1') || localStorage.getItem('tgtype_custom_theme_id')) {
+        syncStoredTheme();
+        return;
+      }
       if (savedTheme === 'dark') {
         applyDefaultSlotTheme(true);
       } else if (savedTheme === 'light') {
         applyDefaultSlotTheme(false);
       } else if (!savedTheme) {
         const applySys = () => {
-          if (!localStorage.getItem('tgtype_theme') && !localStorage.getItem('tgtype_custom_theme_id') && mq) {
+          if (!localStorage.getItem('tgtype_theme') && !localStorage.getItem('tgtype_custom_theme_id') && !localStorage.getItem('tgtype_temp_preview_theme_v1') && mq) {
             applyDefaultSlotTheme(mq.matches);
           }
         };
@@ -9617,20 +9647,6 @@
         window.addEventListener('storage', e => {
       if (e.key === 'tgtype_live_sync_evt' && e.newValue) {
         try { handleIncomingLiveEdit(JSON.parse(e.newValue)); } catch (err) {}
-      } else if (e.key === 'tgtype_temp_preview_theme_v1') {
-        if (e.newValue) {
-          applyCustomThemeById('__temp_preview__');
-        } else {
-          const savedCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
-          if (!savedCustomId || !applyCustomThemeById(savedCustomId)) {
-            applyCustomThemeById('');
-                        const st = localStorage.getItem('tgtype_theme');
-            document.documentElement.classList.toggle('dark', st === 'dark');
-          }
-        }
-        if (pathSlug === 'settings' && !document.querySelector('.panel-wrap')) {
-          loadSettingsPage();
-        }
       }
     });
 
@@ -19746,7 +19762,9 @@ if (text) {
               localStorage.removeItem('tgtype_custom_theme_id');
               applyCustomThemeById('');
             } else {
-              applyCustomThemeById(activeCustomThemeId, incomingThemes);
+              if (!localStorage.getItem('tgtype_temp_preview_theme_v1')) {
+                applyCustomThemeById(activeCustomThemeId, incomingThemes);
+              }
             }
           }
           const showBuildAll = Boolean(cfg.showBuildForAll);
@@ -22922,6 +22940,13 @@ if (text) {
       };
             let cachedCustomThemes = [];
       try { cachedCustomThemes = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]') || []; } catch (e) {}
+      themesGridEl?.addEventListener('tg-theme-sync', () => {
+        try {
+          const list = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]');
+          if (Array.isArray(list)) cachedCustomThemes = list;
+        } catch {}
+        renderSettingsThemeCards(cachedCustomThemes);
+      });
       renderSettingsThemeCards(cachedCustomThemes);
       if (db) {
         db.collection('settings').doc('global').onSnapshot(gDoc => {
@@ -29040,15 +29065,7 @@ updatePreview(theme);
         syncTempApplyBtnUI();
         const savedCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
         if (savedCustomId && applyCustomThemeById(savedCustomId)) return;
-        applyCustomThemeById('');
-        const savedTheme = localStorage.getItem('tgtype_theme');
-        if (savedTheme === 'dark') {
-          document.documentElement.classList.add('dark');
-        } else if (savedTheme === 'light') {
-          document.documentElement.classList.remove('dark');
-        } else if (window.matchMedia) {
-          document.documentElement.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches);
-        }
+        window.syncStoredTheme();
       };
 
       const applyTempDraftToWholePage = () => {
