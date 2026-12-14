@@ -5888,6 +5888,25 @@
       #blogImpersonateMenu { left: 0; right: auto; }
       .blog-heading { flex-direction: column; align-items: flex-start; }
     }
+    .own-logins {
+      color:var(--text); background:var(--surface); border:1px solid var(--border);
+      border-radius:18px; padding:22px; box-sizing:border-box; width:min(400px,94vw);
+      max-height:85dvh; box-shadow:0 20px 70px #0005; font:inherit;
+    }
+    .own-logins::backdrop { background:#0008; }
+    .own-logins h2 { font-size:19px; margin:0; }
+    .own-logins p { font-size:13px; color:var(--muted); line-height:1.45; margin:8px 0 15px; }
+    .own-logins :is(form,footer,li) {display:flex; align-items:center; gap:8px;}
+    .own-logins input {min-width:0; flex:1; color:inherit; font:inherit; font-size:14px; background:transparent; padding:9px; border:1px solid var(--border); border-radius:9px;}
+    .own-logins button {cursor:pointer; color:inherit; background:transparent; border:1px solid var(--border); border-radius:10px; padding:9px 12px; font-size:13px;}
+    .own-logins button:hover {border-color:var(--muted);}
+    .own-logins ul {list-style:none; margin:8px 0 18px; padding:0; max-height:32dvh; overflow:auto;}
+    .own-logins li {justify-content:space-between; border-bottom:1px solid var(--border); padding:7px 0; font-size:14px; overflow-wrap:anywhere;}
+    .own-logins li button {border:none; color:var(--muted); padding:4px 8px; font-size:18px;}
+    .own-logins li button:hover {color:#eb6565;}
+    .own-logins footer {justify-content:flex-end;}
+    .own-logins footer button:last-child {color:white; background:#2965ce; border-color:transparent;}
+    .own-logins [role=alert] {font-size:13px; color:#e76262; margin-top:5px;}
     .blog-heading .blog-pins-toggle {
       display:inline-flex; align-items:center; gap:6px; flex:none;
       padding:6px 11px; border:1px solid var(--border); border-radius:999px;
@@ -35036,12 +35055,82 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       let adminOnlyMine = false;
       const pinPrefKey = 'tgtype_blog_hide_pins:' + (currentUser.uid || getLoginName(currentUser).toLowerCase());
       const canTogglePins = () => adminMode;
+      const accountKey = pinPrefKey + ':accounts';
+      const validAccount = name => typeof name === 'string' && /^[a-z0-9_-]+$/i.test(name);
+      let ownAccounts = new Set(['lordman','admin']);
+      if (adminMode) {
+        try {
+          const saved = JSON.parse(localStorage.getItem(accountKey) || 'null');
+          if (Array.isArray(saved)) ownAccounts = new Set(saved.filter(validAccount).map(n => n.toLowerCase()));
+        } catch {}
+      }
+      function editOwnAccounts() {
+        if (!adminMode || !currentUser || !isAdmin(currentUser)) return;
+        const draft = new Set(ownAccounts);
+        const dlg = document.createElement('dialog');
+        dlg.className = 'own-logins';
+        dlg.setAttribute('aria-labelledby','ownAccountsTitle');
+        dlg.innerHTML = `<h2 id="ownAccountsTitle">Свои аккаунты</h2>
+          <p>«Скрыть свои» убирает из ленты записи этих авторов и все закреплённые публикации.</p>
+          <form><input aria-label="Логин" placeholder="Логин" autocomplete="off" autofocus><button>Добавить</button></form>
+          <div role="alert"></div><ul></ul>
+          <footer><button type="button">Отмена</button><button type="button">Сохранить</button></footer>`;
+        const input = dlg.querySelector('input'), list = dlg.querySelector('ul'), error = dlg.querySelector('[role=alert]');
+        const render = () => {
+          list.replaceChildren();
+          if (!draft.size) list.textContent = 'Будут скрыты только закреплённые публикации.';
+          for (const login of draft) {
+            const row = document.createElement('li'), remove = document.createElement('button');
+            remove.type = 'button';
+            remove.title = 'Убрать из списка';
+            remove.setAttribute('aria-label', 'Убрать ' + login + ' из списка');
+            remove.textContent = '×';
+            remove.onclick = () => { draft.delete(login); error.textContent = ''; render(); };
+            row.append(login,remove);
+            list.append(row);
+          }
+        };
+        const add = () => {
+          const login = input.value.trim().replace(/^@/,'').toLowerCase();
+          if (!validAccount(login)) { error.textContent = 'Введите логин. Допустимы латинские буквы, цифры, дефис и _.'; return false; }
+          if (draft.has(login)) { error.textContent = 'Этот логин уже есть в списке.'; return false; }
+          draft.add(login);
+          input.value = '';
+          error.textContent = '';
+          render();
+          input.focus();
+          list.scrollTop = list.scrollHeight;
+          return true;
+        };
+        dlg.querySelector('form').onsubmit = e => { e.preventDefault(); add(); };
+        const [cancel, save] = dlg.querySelectorAll('footer button');
+        cancel.onclick = () => dlg.close();
+        save.onclick = () => {
+          if (!currentUser || !isAdmin(currentUser)) return dlg.close();
+          if (input.value.trim() && !add()) return;
+          try { localStorage.setItem(accountKey, JSON.stringify([...draft])); }
+          catch { error.textContent = 'Браузер не смог сохранить список.'; return; }
+          ownAccounts = draft;
+          dlg.close();
+          if (hidePins) refreshPinOrder?.();
+        };
+        dlg.onclose = () => dlg.remove();
+        document.body.append(dlg);
+        render();
+        dlg.showModal();
+      }
+      titleEl.oncontextmenu = adminMode ? e => {
+        if (!e.target.closest('.blog-pins-toggle')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        editOwnAccounts();
+      } : null;
       let hidePins = false;
       try { hidePins = localStorage.getItem(pinPrefKey) === '1'; } catch {}
       let refreshPinOrder = null;
       function pinToggleMarkup() {
         if (!canTogglePins()) return '';
-        return `<button type="button" class="blog-pins-toggle" title="${hidePins ? 'Показать' : 'Скрыть'} закреплённые публикации и записи lordman и admin">
+        return `<button type="button" class="blog-pins-toggle" title="${hidePins ? 'Показать' : 'Скрыть'} свои и закреплённые публикации. Правая кнопка мыши — настройки аккаунтов">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M7 3h10M9 3v6l-4 5v1h14v-1l-4-5V3M12 15v6"/>
             ${hidePins ? '<path d="M3 3l18 18"/>' : ''}
@@ -35587,7 +35676,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             : posts;
           const basePosts = hidePins && canTogglePins() ? scopedPosts.filter(post => {
             const login = String((Array.isArray(post.ownerLogin) ? post.ownerLogin[0] : post.ownerLogin) || '').trim().toLowerCase();
-            return !(Number(post.pinnedAt) > 0) && login !== 'lordman' && login !== 'admin';
+            return !(Number(post.pinnedAt) > 0) && !ownAccounts.has(login);
           }) : scopedPosts;
           const prioritizePrivate = !adminMode || adminOnlyMine;
           const orderedPosts = [...basePosts].sort((a, b) => {
