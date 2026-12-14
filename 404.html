@@ -541,7 +541,7 @@
       };
       window.applyBaseSiteTheme = applyDefaultSlotTheme;
 
-      function syncStoredTheme() {
+      function syncStoredTheme(keepCurrent = false) {
         const preview = localStorage.getItem('tgtype_temp_preview_theme_v1');
         if (preview) {
           try {
@@ -560,6 +560,8 @@
             applyCustomThemeById(id, list);
             return;
           }
+          // The selected ID can arrive before the list in another window.
+          if (keepCurrent) return;
         }
         const mode = localStorage.getItem('tgtype_theme');
         applyDefaultSlotTheme(mode ? mode === 'dark' : mq?.matches);
@@ -572,7 +574,7 @@
         themeQueued = true;
         requestAnimationFrame(() => {
           themeQueued = false;
-          syncStoredTheme();
+          syncStoredTheme(true);
           document.getElementById('settingsThemesGrid')?.dispatchEvent(new Event('tg-theme-sync'));
         });
       }
@@ -19736,34 +19738,37 @@ if (text) {
         db.collection('settings').doc('global').onSnapshot(doc => {
           if (doc.exists) recordFirestoreOps(1, 0);
           const cfg = doc.exists ? doc.data() : {};
-                                      const incomingThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes : [];
-          localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(incomingThemes));
-          const defLightId = String(cfg.defaultLightThemeId || '').trim();
-          const defDarkId = String(cfg.defaultDarkThemeId || '').trim();
-          if (defLightId) localStorage.setItem('tgtype_default_light_theme_id', defLightId);
-          else localStorage.removeItem('tgtype_default_light_theme_id');
-          if (defDarkId) localStorage.setItem('tgtype_default_dark_theme_id', defDarkId);
-          else localStorage.removeItem('tgtype_default_dark_theme_id');
-          if (!localStorage.getItem('tgtype_custom_theme_id') && !localStorage.getItem('tgtype_temp_preview_theme_v1') && typeof window.applyBaseSiteTheme === 'function') {
-            window.applyBaseSiteTheme(document.documentElement.classList.contains('dark'));
-          }
-                              const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
-          if (activeCustomThemeId) {
-            const targetThm = incomingThemes.find(t => t && t.id === activeCustomThemeId);
-            const isRealAdm = Boolean((typeof auth !== 'undefined' && auth && isRealLordman(auth.currentUser)) || localStorage.getItem('tgtype_is_admin') === '1');
-            const isViewerAdm = Boolean(isRealAdm || (currentUser && isAdmin(currentUser)));
-            const viewerCanPrem = Boolean(isViewerAdm || (currentUser && isLoginPremiumNow(getLoginName(currentUser))));
-            if (!targetThm) {
-              if (!doc.metadata?.fromCache) {
+          // A cached snapshot may be empty while another tab is already using a saved theme.
+          const incomingThemes = Array.isArray(cfg.customThemes) ? cfg.customThemes : [];
+          if (!doc.metadata?.fromCache || (incomingThemes.length && !localStorage.getItem('tgtype_custom_themes_v1'))) {
+            localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(incomingThemes));
+            const defLightId = String(cfg.defaultLightThemeId || '').trim();
+            const defDarkId = String(cfg.defaultDarkThemeId || '').trim();
+            if (defLightId) localStorage.setItem('tgtype_default_light_theme_id', defLightId);
+            else localStorage.removeItem('tgtype_default_light_theme_id');
+            if (defDarkId) localStorage.setItem('tgtype_default_dark_theme_id', defDarkId);
+            else localStorage.removeItem('tgtype_default_dark_theme_id');
+            if (!localStorage.getItem('tgtype_custom_theme_id') && !localStorage.getItem('tgtype_temp_preview_theme_v1') && typeof window.applyBaseSiteTheme === 'function') {
+              window.applyBaseSiteTheme(document.documentElement.classList.contains('dark'));
+            }
+            const activeCustomThemeId = localStorage.getItem('tgtype_custom_theme_id') || '';
+            if (activeCustomThemeId) {
+              const targetThm = incomingThemes.find(t => t && t.id === activeCustomThemeId);
+              const isRealAdm = Boolean((typeof auth !== 'undefined' && auth && isRealLordman(auth.currentUser)) || localStorage.getItem('tgtype_is_admin') === '1');
+              const isViewerAdm = Boolean(isRealAdm || (currentUser && isAdmin(currentUser)));
+              const viewerCanPrem = Boolean(isViewerAdm || (currentUser && isLoginPremiumNow(getLoginName(currentUser))));
+              if (!targetThm) {
+                if (!doc.metadata?.fromCache) {
+                  localStorage.removeItem('tgtype_custom_theme_id');
+                  window.syncStoredTheme();
+                }
+              } else if (window.__tgAuthReady && !isRealAdm && ((!targetThm.premiumOnly && !isViewerAdm) || (targetThm.premiumOnly && !viewerCanPrem))) {
                 localStorage.removeItem('tgtype_custom_theme_id');
-                applyCustomThemeById('');
-              }
-            } else if (window.__tgAuthReady && !isRealAdm && ((!targetThm.premiumOnly && !isViewerAdm) || (targetThm.premiumOnly && !viewerCanPrem))) {
-              localStorage.removeItem('tgtype_custom_theme_id');
-              applyCustomThemeById('');
-            } else {
-              if (!localStorage.getItem('tgtype_temp_preview_theme_v1')) {
-                applyCustomThemeById(activeCustomThemeId, incomingThemes);
+                window.syncStoredTheme();
+              } else {
+                if (!localStorage.getItem('tgtype_temp_preview_theme_v1')) {
+                  applyCustomThemeById(activeCustomThemeId, incomingThemes);
+                }
               }
             }
           }
@@ -22950,7 +22955,7 @@ if (text) {
       renderSettingsThemeCards(cachedCustomThemes);
       if (db) {
         db.collection('settings').doc('global').onSnapshot(gDoc => {
-          if (gDoc && gDoc.exists && Array.isArray(gDoc.data()?.customThemes)) {
+          if (gDoc && !gDoc.metadata?.fromCache && gDoc.exists && Array.isArray(gDoc.data()?.customThemes)) {
             cachedCustomThemes = gDoc.data().customThemes;
             localStorage.setItem('tgtype_custom_themes_v1', JSON.stringify(cachedCustomThemes));
             renderSettingsThemeCards(cachedCustomThemes);
