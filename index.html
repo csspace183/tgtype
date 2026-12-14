@@ -27996,7 +27996,6 @@ updatePreview(theme);
       const themePrevMiniCodeHead = wrap.querySelector('#themePrevMiniCodeHead');
       let pendingThemeImageUrl = '';
       let editingThemeId = '';
-      let autoOpenedThemeId = '';
       let editingThemeOriginalSnapshot = '';
       let isThemePreviewOpen = true;
       let isTempThemeApplied = Boolean(localStorage.getItem('tgtype_temp_preview_theme_v1'));
@@ -28756,7 +28755,6 @@ updatePreview(theme);
       const loadThemeIntoFormFields = (thm, targetEditId = '') => {
 
         if (!thm) return;
-        autoOpenedThemeId = '';
         editingThemeId = targetEditId;
         newThemeNameInput.value = (thm.name && thm.name !== 'Временная' && thm.name !== 'Черновик темы') ? thm.name : '';
         syncThemeNameTextareaHeight();
@@ -28970,7 +28968,6 @@ updatePreview(theme);
         syncColorResetButtons();
         if (editingThemeId && !editingThemeId.startsWith('__builtin_') && editingThemeId !== '__temp_preview__' && addCustomThemeBtn) {
           const isModified = hasUnsavedThemeDeletions || (getEditingThemeFormSnapshot() !== editingThemeOriginalSnapshot);
-          if (isModified) autoOpenedThemeId = '';
           addCustomThemeBtn.textContent = 'Сохранить';
           addCustomThemeBtn.style.display = isModified ? 'inline-flex' : 'none';
         }
@@ -29467,6 +29464,10 @@ updatePreview(theme);
         editingThemeId = '';
         editingThemeOriginalSnapshot = '';
         const baseThm = getCurrentActiveBaseTheme() || BUILTIN_PANEL_THEMES[1];
+        if (baseThm.id && !baseThm.isBuiltin && baseThm.id === localStorage.getItem('tgtype_custom_theme_id')) {
+          startEditingTheme(baseThm, true);
+          return;
+        }
         loadThemeIntoFormFields(baseThm, '');
         newThemeNameInput.value = '';
         if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
@@ -29483,7 +29484,7 @@ updatePreview(theme);
         drawThemePreview();
         renderAdminCustomThemesList();
       };
-      const startEditingTheme = (thm, onPanelOpen = false) => {
+      const startEditingTheme = (thm, onPanelOpen = false, refreshList = true) => {
         if (!thm) return;
         loadThemeIntoFormFields(thm, thm.id);
         const premLabelBoxEdit = newThemePremiumOnlyCheck?.closest('label');
@@ -29497,10 +29498,9 @@ updatePreview(theme);
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
         syncDefaultSlotBtns();
         if (onPanelOpen) {
-          autoOpenedThemeId = thm.id;
           syncColorResetButtons();
           drawThemePreview();
-          renderAdminCustomThemesList();
+          if (refreshList) renderAdminCustomThemesList();
           return;
         }
         updateLiveThemePreview();
@@ -29607,6 +29607,11 @@ updatePreview(theme);
           } catch (e) {}
         }
         const activeCustomId = isTempThemeApplied ? '__temp_preview__' : (localStorage.getItem('tgtype_custom_theme_id') || '');
+        // A saved theme highlighted in the list must own the form, even after a late settings update.
+        if (activeCustomId && !editingThemeId && !isTempThemeApplied && !hasUnsavedThemeDeletions) {
+          const selected = list.find(t => t && !t.isBuiltin && t.id === activeCustomId);
+          if (selected) startEditingTheme(selected, true, false);
+        }
         const isDarkNow = document.documentElement.classList.contains('dark');
         const curDefLightId = String(liveState.cfg.defaultLightThemeId || '').trim();
         const curDefDarkId = String(liveState.cfg.defaultDarkThemeId || '').trim();
@@ -29766,8 +29771,7 @@ updatePreview(theme);
               newThemeNameInput.focus({ preventScroll: true });
               return;
             }
-            if (isEditingCard && autoOpenedThemeId === t.id) {
-              autoOpenedThemeId = '';
+            if (isEditingCard && !t.isBuiltin) {
               newThemeNameInput.focus({ preventScroll: true });
               return;
             }
