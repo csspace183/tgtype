@@ -17218,7 +17218,7 @@ if (text) {
           e.stopPropagation();
           downloadAudioTrack(card, audio, downloadBtn);
         });
-        actions.appendChild(downloadBtn);
+        actions.prepend(downloadBtn);
         headRow.append(autoBtn, actions);
         syncAudioLogBadge(card, audio);
 
@@ -18351,7 +18351,7 @@ if (text) {
         uiBox = document.createElement('span');
         uiBox.className = 'tg-admin-img-ui';
         uiBox.innerHTML = `<button type="button" class="tg-admin-img-src-badge"></button>`;
-        targetContainer.insertBefore(uiBox, targetContainer.querySelector(':scope > .tg-ap-download'));
+        targetContainer.appendChild(uiBox);
         const bBtn = uiBox.querySelector('.tg-admin-img-src-badge');
         bBtn.addEventListener('click', ev => {
           ev.preventDefault();
@@ -35035,13 +35035,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const initialAuthorFilter = adminMode ? cleanLogin(blogParams.get('author') || '') : '';
       let adminOnlyMine = false;
       const pinPrefKey = 'tgtype_blog_hide_pins:' + (currentUser.uid || getLoginName(currentUser).toLowerCase());
-      const canTogglePins = () => adminMode || isLoginPremiumNow(getLoginName(currentUser));
+      const canTogglePins = () => adminMode;
       let hidePins = false;
       try { hidePins = localStorage.getItem(pinPrefKey) === '1'; } catch {}
       let refreshPinOrder = null;
       function pinToggleMarkup() {
         if (!canTogglePins()) return '';
-        return `<button type="button" class="blog-pins-toggle">
+        return `<button type="button" class="blog-pins-toggle" title="${hidePins ? 'Показать' : 'Скрыть'} закреплённые публикации и записи lordman и admin">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M7 3h10M9 3v6l-4 5v1h14v-1l-4-5V3M12 15v6"/>
             ${hidePins ? '<path d="M3 3l18 18"/>' : ''}
@@ -35567,7 +35567,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           if (!keepLimit) blogVisibleLimit = BLOG_PAGE_STEP;
 
           const q = filterText.toLowerCase().trim();
-          if ((q || onlyTodayFilter || activeTagFilter || (adminMode && adminOnlyMine)) && hasMoreServerPosts && !isFetchingMorePosts) {
+          if ((q || onlyTodayFilter || activeTagFilter || (hidePins && canTogglePins()) || (adminMode && adminOnlyMine)) && hasMoreServerPosts && !isFetchingMorePosts) {
             fetchServerPostsChunk(true).then(() => renderList(searchInput.value, true));
             return;
           }
@@ -35576,7 +35576,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           let count = 0;
           const viewerUid = currentUser?.uid || '';
           const selectedAuthorLow = getSelectedImpersonateAuthor().toLowerCase();
-          const basePosts = (adminMode && adminOnlyMine)
+          const scopedPosts = (adminMode && adminOnlyMine)
             ? posts.filter(p => {
                 const pLoginLow = String(Array.isArray(p.ownerLogin) ? p.ownerLogin.at(0) : (p.ownerLogin || '')).trim().toLowerCase();
                 if (selectedAuthorLow && selectedAuthorLow !== ADMIN_LOGIN) {
@@ -35585,11 +35585,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
                 return (viewerUid && p.ownerUid === viewerUid) || pLoginLow === ADMIN_LOGIN;
               })
             : posts;
-          const skipPins = hidePins && canTogglePins();
+          const basePosts = hidePins && canTogglePins() ? scopedPosts.filter(post => {
+            const login = String((Array.isArray(post.ownerLogin) ? post.ownerLogin[0] : post.ownerLogin) || '').trim().toLowerCase();
+            return !(Number(post.pinnedAt) > 0) && login !== 'lordman' && login !== 'admin';
+          }) : scopedPosts;
           const prioritizePrivate = !adminMode || adminOnlyMine;
           const orderedPosts = [...basePosts].sort((a, b) => {
-            const aPin = skipPins ? 0 : Number(a.pinnedAt) || 0;
-            const bPin = skipPins ? 0 : Number(b.pinnedAt) || 0;
+            const aPin = Number(a.pinnedAt) || 0;
+            const bPin = Number(b.pinnedAt) || 0;
             if ((aPin > 0) !== (bPin > 0)) return bPin > 0 ? 1 : -1;
             if (aPin > 0 && bPin > 0 && aPin !== bPin) return bPin - aPin;
             if (prioritizePrivate) {
