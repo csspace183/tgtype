@@ -29121,7 +29121,7 @@ updatePreview(theme);
           const rawTypedName = String(newThemeNameInput?.value || '');
           const isBuiltinTitle = rawTypedName === 'Светлая' || rawTypedName === 'Тёмная';
           const hasTypedNewName = rawTypedName.length > 0 && !isBuiltinTitle && (!editingThemeId || editingThemeId === '__temp_preview__' || editingThemeId.startsWith('__builtin_'));
-          const isUniqueSettings = !isDraftMatchingAnyExistingTheme(curDraft) || hasTypedNewName;
+          const isUniqueSettings = Boolean(baseFormStart) || !isDraftMatchingAnyExistingTheme(curDraft) || hasTypedNewName;
           if (isUniqueSettings) {
             isTempThemeApplied = true;
             try {
@@ -29763,22 +29763,25 @@ updatePreview(theme);
           ...(tempThemeObj ? [{ ...tempThemeObj, id: '__temp_preview__', isTempPreview: true }] : [])
         ];
 
+        // The form can be open without any edits. Mark only the active card.
+        const defaultId = isDarkNow ? '__builtin_dark__' : '__builtin_light__';
+        const slotId = isDarkNow ? curDefDarkId : curDefLightId;
+        const fallbackId = visibleBuiltins.some(t => t.id === defaultId) ? defaultId : slotId;
+        const previewId = tempThemeObj ? '__temp_preview__' : '';
+        const ringId = previewId || editingThemeId || activeCustomId || fallbackId;
+        const dirtyRing = Boolean(previewId || (editingThemeId && !editingThemeId.startsWith('__builtin_') &&
+          editingThemeId !== '__temp_preview__' && getEditingThemeFormSnapshot() !== editingThemeOriginalSnapshot));
+
         const grid = document.createElement('div');
         grid.className = 'theme-cards-grid';
         grid.style.marginTop = '4px';
         combinedList.forEach(t => {
           const isDraggableCustom = Boolean(!t.isBuiltin && !t.isTempPreview);
           const isEditingCard = editingThemeId === t.id;
-          const isCurrentApplied = !isTempThemeApplied && !editingThemeId && (
-            t.isBuiltin
-              ? (!activeCustomId && ((t.id === '__builtin_dark__' && isDarkNow) || (t.id === '__builtin_light__' && !isDarkNow)))
-              : (activeCustomId === t.id)
-          );
           const card = document.createElement('button');
           card.type = 'button';
-          card.className = 'theme-choice-card'
-            + (isEditingCard ? ' is-editing-theme' : '')
-            + (isCurrentApplied && !isEditingCard ? ' is-selected' : '');
+          card.className = 'theme-choice-card';
+          if (t.id === ringId) card.classList.add(dirtyRing ? 'is-editing-theme' : 'is-selected');
           if (isDraggableCustom) {
             card.draggable = true;
             card.style.cursor = 'grab';
@@ -29896,6 +29899,10 @@ updatePreview(theme);
           });
                              card.addEventListener('click', () => {
             if (t.isTempPreview) {
+              if (baseFormStart) {
+                newThemeNameInput.focus({ preventScroll: true });
+                return;
+              }
               loadThemeIntoFormFields(t, '__temp_preview__');
               addCustomThemeBtn.textContent = 'Сохранить';
               addCustomThemeBtn.style.display = 'inline-flex';
@@ -29913,6 +29920,7 @@ updatePreview(theme);
               return;
             }
             if (isEditingCard) {
+              if (!isTempThemeApplied) return;
               resetThemeEditorForm();
               return;
             }
