@@ -843,9 +843,12 @@
       gap: 12px 10px;
       margin-top: 12px;
     }
-    .theme-cards-grid.is-single-row-collapsed {
-      max-height: 92px;
-      overflow: hidden;
+    #panelCustomThemesList .theme-cards-grid {
+      padding-top: 14px;
+      row-gap: 18px;
+    }
+    #panelCustomThemesList .theme-choice-card.is-extra-row {
+      display: none;
     }
           .theme-choice-card {
       position: relative;
@@ -29765,6 +29768,7 @@ updatePreview(theme);
           newThemeImageFileInput.value = '';
         }
       });
+      let themeGridObserver;
       const renderAdminCustomThemesList = () => {
         if (!panelCustomThemesList) return;
         const list = (hasUnsavedThemeDeletions && Array.isArray(workingCustomThemes))
@@ -30029,29 +30033,34 @@ updatePreview(theme);
 
         const isThemesExpanded = window.__panelThemesExpanded === true;
 
-        const firstCard = grid.querySelector('.theme-choice-card');
-        const hasWrappedRows = Boolean(
-          firstCard &&
-          Array.from(grid.querySelectorAll('.theme-choice-card')).some(c => c.offsetTop > firstCard.offsetTop + 8)
-        );
-        if (hasWrappedRows) {
-          grid.classList.toggle('is-single-row-collapsed', !isThemesExpanded);
-          const expandRow = document.createElement('div');
-          expandRow.style.cssText = 'display:flex; justify-content:flex-start; margin-top:8px;';
-          const expandBtn = document.createElement('button');
-          expandBtn.type = 'button';
-          expandBtn.className = 'panel-online-btn';
-          expandBtn.style.cssText = 'padding:3px 10px; font-size:11.5px;';
-          expandBtn.textContent = isThemesExpanded ? 'Свернуть ▴' : 'Развернуть ▾';
-          expandBtn.addEventListener('click', () => {
-            window.__panelThemesExpanded = !isThemesExpanded;
-            renderAdminCustomThemesList();
-          });
-                   expandRow.appendChild(expandBtn);
-          panelCustomThemesList.appendChild(expandRow);
-                } else {
-          grid.classList.remove('is-single-row-collapsed');
-        }
+        const expandRow = document.createElement('div');
+        expandRow.style.cssText = 'display:flex; justify-content:flex-start; margin-top:8px;';
+        const expandBtn = document.createElement('button');
+        expandBtn.type = 'button';
+        expandBtn.className = 'panel-online-btn';
+        expandBtn.style.cssText = 'padding:3px 10px; font-size:11.5px;';
+        expandBtn.textContent = isThemesExpanded ? 'Свернуть ▴' : 'Развернуть ▾';
+        expandBtn.addEventListener('click', () => {
+          window.__panelThemesExpanded = !isThemesExpanded;
+          renderAdminCustomThemesList();
+        });
+        expandRow.appendChild(expandBtn);
+        panelCustomThemesList.appendChild(expandRow);
+        const cards = Array.from(grid.children);
+        let lastWidth = -1;
+        const fitThemeRows = () => {
+          if (grid.clientWidth === lastWidth) return;
+          lastWidth = grid.clientWidth;
+          cards.forEach(card => card.classList.remove('is-extra-row'));
+          const firstTop = cards[0]?.offsetTop ?? 0;
+          const extra = cards.filter(card => card.offsetTop > firstTop + 8);
+          if (!isThemesExpanded) extra.forEach(card => card.classList.add('is-extra-row'));
+          expandRow.style.display = extra.length ? 'flex' : 'none';
+        };
+        themeGridObserver?.disconnect();
+        fitThemeRows();
+        themeGridObserver = new ResizeObserver(fitThemeRows);
+        themeGridObserver.observe(grid);
         panelCustomThemesList.style.minHeight = '';
         if (Math.abs(window.scrollY - savedScrollY) > 1) {
           window.scrollTo(window.scrollX, savedScrollY);
