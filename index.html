@@ -28866,6 +28866,13 @@ updatePreview(theme);
       };
             const getCurrentActiveBaseTheme = () => {
         const savedCustomId = localStorage.getItem('tgtype_custom_theme_id') || '';
+        if (savedCustomId && !loadedFlags.settings) {
+          try {
+            const cached = JSON.parse(localStorage.getItem('tgtype_custom_themes_v1') || '[]');
+            const match = Array.isArray(cached) && cached.find(t => t && t.id === savedCustomId);
+            if (match) return match;
+          } catch {}
+        }
         if (savedCustomId && Array.isArray(liveState.cfg.customThemes)) {
           const activeCustom = liveState.cfg.customThemes.find(t => t && t.id === savedCustomId);
           if (activeCustom) return activeCustom;
@@ -29013,6 +29020,9 @@ updatePreview(theme);
 
         renderAdminCustomThemesList();
 
+        drawThemePreview();
+      };
+      function drawThemePreview() {
         if (!isThemePreviewOpen || !themeLivePreviewStage) return;
 
         const readValidHex = (inp, fb) => (/^#[0-9a-f]{6}$/i.test(String(inp?.value || '').trim()) ? inp.value.trim().toUpperCase() : fb);
@@ -29231,7 +29241,7 @@ updatePreview(theme);
         toggleThemePreviewBtn.textContent = isThemePreviewOpen ? 'Выключить предпросмотр' : 'Включить предпросмотр';
         toggleThemePreviewBtn.style.borderColor = isThemePreviewOpen ? '#58a6ff' : '';
         toggleThemePreviewBtn.style.color = isThemePreviewOpen ? '#58a6ff' : '';
-        if (isThemePreviewOpen) updateLiveThemePreview();
+        if (isThemePreviewOpen) drawThemePreview();
       });
         newThemeNameInput?.addEventListener('keydown', e => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -29466,37 +29476,8 @@ updatePreview(theme);
         const isImg = newThemeTypeSelect.value === 'image';
         newThemeColorControls.style.display = isImg ? 'none' : 'flex';
         newThemeImageControls.style.display = isImg ? 'flex' : 'none';
-        if (isThemePreviewOpen && themeLivePreviewStage) {
-          themeLivePreviewStage.style.backgroundImage = 'none';
-          themeLivePreviewStage.style.backgroundColor = '#000000';
-          themeLivePreviewStage.style.color = '#E4E4E4';
-                    [themePrevHeadCard, themePrevBodyCard].forEach(cardBox => {
-            if (!cardBox) return;
-            cardBox.style.background = 'transparent';
-            cardBox.style.border = '1px solid transparent';
-            cardBox.style.borderRadius = '0';
-            cardBox.style.padding = '0';
-            cardBox.style.backdropFilter = '';
-          });
-          if (themePrevMiniLink) themePrevMiniLink.style.color = '#6EB5FF';
-          if (themePrevMiniStar) themePrevMiniStar.style.textShadow = '0 0 0 #9E86FF';
-          if (themePrevMiniTag) {
-            themePrevMiniTag.style.color = '#9E86FF';
-            themePrevMiniTag.style.borderColor = 'rgba(158, 134, 255, 0.45)';
-            themePrevMiniTag.style.background = 'rgba(158, 134, 255, 0.16)';
-          }
-          if (themePrevMiniQuote) {
-            themePrevMiniQuote.style.borderLeftColor = '#9E86FF';
-            themePrevMiniQuote.style.background = 'rgba(158, 134, 255, 0.14)';
-          }
-          if (themePrevMiniScrollThumb) themePrevMiniScrollThumb.style.background = '#9E86FF';
-          if (themePrevMiniCode && themePrevMiniCodeHead) {
-            themePrevMiniCode.style.background = '#0D0F12';
-            themePrevMiniCode.style.borderColor = '#262626';
-            themePrevMiniCodeHead.style.background = '#17191C';
-            themePrevMiniCodeHead.style.borderBottomColor = '#262626';
-          }
-        }
+        syncColorResetButtons();
+        drawThemePreview();
         renderAdminCustomThemesList();
       };
         const startEditingTheme = (thm) => {
@@ -29872,7 +29853,24 @@ updatePreview(theme);
           window.scrollTo(window.scrollX, savedScrollY);
         }
       };
-      if (isThemePreviewOpen) updateLiveThemePreview();
+      // Opening the panel must never turn a saved theme into a draft.
+      let waitingForPanelTheme = !isTempThemeApplied && !editingThemeId;
+      function syncInitialPanelTheme() {
+        if (!waitingForPanelTheme) return;
+        if (editingThemeId || isTempThemeApplied || hasUnsavedThemeDeletions) {
+          waitingForPanelTheme = false;
+          return;
+        }
+        const id = localStorage.getItem('tgtype_custom_theme_id');
+        const base = getCurrentActiveBaseTheme();
+        if (id && base.id !== id) return;
+        waitingForPanelTheme = false;
+        resetThemeEditorForm();
+      }
+      if (waitingForPanelTheme) {
+        syncColorResetButtons();
+        drawThemePreview();
+      } else if (isThemePreviewOpen) updateLiveThemePreview();
             addCustomThemeBtn?.addEventListener('click', async () => {
         const name = String(newThemeNameInput.value || '')
           .replace(/\r\n/g, '\n')
@@ -33385,6 +33383,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           recordFirestoreOps(1, 0);
           liveState.cfg = doc.exists ? doc.data() : {};
           loadedFlags.settings = true;
+          syncInitialPanelTheme();
           renderLivePanel();
         }, err => {
           hasFirestoreError = true;
