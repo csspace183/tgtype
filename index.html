@@ -6458,6 +6458,22 @@
       align-items: center;
       gap: 8px;
     }
+    #todayRegCount {
+      background: none;
+      border: 0;
+      padding: 0;
+      font: inherit;
+      font-weight: 700;
+      color: #28a745;
+      cursor: pointer;
+    }
+    #todayRegCount:disabled { color: inherit; cursor: default; }
+    #todayRegCount:enabled:is(:hover, :focus-visible) {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    #todayRegBox .online-box-head { cursor: pointer; user-select: none; }
+    #todayRegBody a { color: inherit; font-weight: 600; }
     .quota-heavy-summary {
       font-size: 11.5px;
       color: var(--muted);
@@ -25953,7 +25969,10 @@ updatePreview(theme);
               <div class="panel-stat-val" id="statUniqueTodayVal">0</div>
               <div class="panel-stat-lbl" id="todayVisitorsHead" style="cursor:pointer; user-select:none;" title="Нажмите, чтобы показать или скрыть посетителей за сегодня">Уникальных посетителей за сегодня</div>
               <div id="todayVisitorsSummaryBox" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border-light);">
-                <span class="quota-heavy-summary" id="todayVisitorsSummary" style="line-height:1.4; display:block;"><div>Регистрации за сегодня: <b>0</b></div><div>Последний: <b>—</b></div></span>
+                <div class="quota-heavy-summary" id="todayVisitorsSummary" style="line-height:1.4;">
+                  <div>Регистрации за сегодня: <button type="button" id="todayRegCount" aria-controls="todayRegBox" aria-expanded="false" disabled>0</button></div>
+                  <div>Последний: <span id="latestRegLogin"><b>—</b></span></div>
+                </div>
               </div>
             </div>
                                                <div class="panel-stat-card">
@@ -25965,6 +25984,18 @@ updatePreview(theme);
                   <button type="button" id="toggleHeavyListBtn" class="panel-online-btn" style="white-space:nowrap; flex-shrink:0;">Развернуть ▾</button>
                 </div>
               </div>
+            </div>
+          </div>
+          <div class="online-box" id="todayRegBox" hidden>
+            <div class="online-box-head">
+              <span id="todayRegTitle">Регистрации за сегодня</span>
+              <button type="button" class="panel-online-btn">Свернуть ▴</button>
+            </div>
+            <div class="online-table-wrap" style="max-height:320px;">
+              <table class="online-table" aria-labelledby="todayRegTitle">
+                <thead><tr><th>Пользователь</th><th>Время регистрации</th></tr></thead>
+                <tbody id="todayRegBody"></tbody>
+              </table>
             </div>
           </div>
           <div class="online-box" id="quotaHeavyExpandedBox" style="display:none; margin-top:10px; background:var(--bg);">
@@ -26811,6 +26842,7 @@ updatePreview(theme);
       const toggleHeavyListBtn = wrap.querySelector('#toggleHeavyListBtn');
       const toggleHeavyListState = () => {
         const willOpen = quotaHeavyExpandedBox.style.display === 'none';
+        if (willOpen) setTodayRegOpen(false);
         if (willOpen && todayVisitorsBox && todayVisitorsBox.style.display !== 'none') {
           todayVisitorsBox.classList.add('is-collapsed');
           todayVisitorsBox.style.display = 'none';
@@ -26915,14 +26947,44 @@ updatePreview(theme);
       manualPingNowBtn?.addEventListener('click', triggerGlobalManualPing);
       settingPingNowBtn?.addEventListener('click', triggerGlobalManualPing);
       const todayVisitorsHead = wrap.querySelector('#todayVisitorsHead');
-      const todayVisitorsSummary = wrap.querySelector('#todayVisitorsSummary');
+      const latestRegLogin = wrap.querySelector('#latestRegLogin');
       const toggleTodayVisitorsBtn = wrap.querySelector('#toggleTodayVisitorsBtn');
       const todayVisitorsBox = wrap.querySelector('#todayVisitorsBox');
       const todayVisitorsBoxTitle = wrap.querySelector('#todayVisitorsBoxTitle');
       const todayVisitorsBody = wrap.querySelector('#todayVisitorsBody');
       const collapseTodayVisitorsBtn = wrap.querySelector('#collapseTodayVisitorsBtn');
+      const todayRegCount = wrap.querySelector('#todayRegCount');
+      const todayRegBox = wrap.querySelector('#todayRegBox');
+      const todayRegTitle = wrap.querySelector('#todayRegTitle');
+      const todayRegBody = wrap.querySelector('#todayRegBody');
+      let todayRegs = [];
+      function renderTodayRegs() {
+        const rows = todayRegs.slice().sort((a, b) => b.createdAt - a.createdAt).map(u => {
+          const login = String(u.login || '');
+          const name = login ? `<a href="/user/${encodeURIComponent(login.toLowerCase())}" target="_blank" rel="noopener">${escapeHtml(login)}</a>` : '—';
+          const time = new Date(Number(u.createdAt)).toLocaleTimeString('ru-RU');
+          return `<tr><td>${name}</td><td>${time}</td></tr>`;
+        }).join('');
+        if (todayRegBody.innerHTML !== rows) todayRegBody.innerHTML = rows;
+      }
+      function setTodayRegOpen(open) {
+        if (open) {
+          if (!todayRegs.length) return;
+          if (quotaHeavyExpandedBox.style.display !== 'none') toggleHeavyListState();
+          if (todayVisitorsBox.style.display !== 'none') toggleTodayVisitorsVisibility();
+          renderTodayRegs();
+        }
+        todayRegBox.hidden = !open;
+        todayRegCount.setAttribute('aria-expanded', String(open));
+      }
+      todayRegCount.addEventListener('click', () => setTodayRegOpen(todayRegBox.hidden));
+      todayRegBox.querySelector('.online-box-head').addEventListener('click', () => {
+        setTodayRegOpen(false);
+        todayRegCount.focus({ preventScroll: true });
+      });
       let onlyNewTodayVisitors = false;
       const openTodayVisitorsWithFilter = (newOnlyMode = false) => {
+        setTodayRegOpen(false);
         onlyNewTodayVisitors = Boolean(newOnlyMode);
         if (quotaHeavyExpandedBox && quotaHeavyExpandedBox.style.display !== 'none') {
           quotaHeavyExpandedBox.style.display = 'none';
@@ -31998,7 +32060,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         }
 
                // 2. Пользователи, даты регистрации и подсчёт статей на пользователя
-        let regDay = 0;
+        todayRegs = [];
         let regWeek = 0;
         let regMonth = 0;
         const regAll = liveState.userDocs.length;
@@ -32022,10 +32084,17 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             if (ts > 0) userRegDateMap[lk] = ts;
             if (u.uid) userUidByLogin[lk] = u.uid;
           }
-          if (ts >= dayStartTs) regDay++;
+          if (ts >= dayStartTs) todayRegs.push(u);
           if (ts >= weekAgoTs) regWeek++;
           if (ts >= monthAgoTs) regMonth++;
         });
+        const regDay = todayRegs.length;
+        todayRegCount.textContent = String(regDay);
+        todayRegCount.disabled = !regDay;
+        todayRegTitle.textContent = `Регистрации за сегодня (${regDay})`;
+        todayRegCount.setAttribute('aria-label', todayRegTitle.textContent);
+        if (!regDay) setTodayRegOpen(false);
+        else if (!todayRegBox.hidden) renderTodayRegs();
         statRegDayVal.textContent = String(regDay);
         statRegWeekVal.textContent = String(regWeek);
         statRegMonthVal.textContent = String(regMonth);
@@ -32248,19 +32317,16 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             ? `Новые посетители за сегодня (${newTodayVisitorsCount})`
             : `Посетители за сегодня (${uniqueTodayTotal})`;
         }
-               if (todayVisitorsSummary) {
+               if (latestRegLogin) {
           const usersByReg = [...liveState.userDocs]
             .filter(u => u && u.login)
             .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
           const latestRegUser = usersByReg[0];
           const latestRegName = latestRegUser ? String(latestRegUser.login) : '';
-          const regCountHtml = regDay > 0
-            ? `<b style="color:#28a745;">${regDay}</b>`
-            : `<b>0</b>`;
           const latestUserHtml = latestRegName
             ? `<a href="/user/${encodeURIComponent(latestRegName.toLowerCase())}" target="_blank" onclick="event.stopPropagation()" style="color:inherit; font-weight:700; text-decoration:none;">${escapeHtml(latestRegName)}</a>`
             : `<b>—</b>`;
-          todayVisitorsSummary.innerHTML = `<div>Регистрации за сегодня: ${regCountHtml}</div><div>Последний: ${latestUserHtml}</div>`;
+          latestRegLogin.innerHTML = latestUserHtml;
         }
                 if (todayVisitorsBody) {
           const uniqueMap = new Map();
