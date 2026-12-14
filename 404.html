@@ -2472,10 +2472,45 @@
       top: 10px;
       right: 12px;
     }
-    .tg-cloud-media.is-audio .tg-cloud-audio-head {
-      padding-right: 96px;
+    .tg-cloud-audio-head .tg-ap-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-left: auto;
+      flex: none;
     }
-            body.is-admin-user #story[contenteditable="false"] .tg-admin-img-ui,
+    .tg-cloud-audio-head .tg-ap-actions .tg-admin-img-ui { position: static; }
+    #story .tg-cloud-audio-head .tg-ap-download {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 0;
+      border-radius: 7px;
+      color: #9cacc2;
+      background: transparent;
+      cursor: pointer;
+      transition: color .15s, background-color .15s;
+    }
+    #story .tg-cloud-audio-head .tg-ap-download:is(:hover, :focus-visible) {
+      color: #60a5fa;
+      background: rgba(59,130,246,.14);
+    }
+    #story .tg-cloud-audio-head .tg-ap-download:disabled { opacity: .55; cursor: progress; }
+    #story .tg-cloud-media.is-audio { container-type: inline-size; }
+    @container (max-width: 420px) {
+      #story .tg-cloud-media.is-audio .tg-cloud-audio-head {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px;
+      }
+      #story .tg-cloud-media.is-audio .tg-cloud-audio-head .tg-cloud-audio-title { min-width: 0; max-width: 100%; }
+      #story .tg-cloud-audio-head .tg-ap-actions { grid-area: 1 / 2; }
+      #story .tg-cloud-audio-head .tg-ap-auto-btn { grid-area: 2 / 1 / 3 / 3; justify-self: start; }
+    }
+    body.is-admin-user #story[contenteditable="false"] .tg-admin-img-ui,
     body.is-admin-user .sms-msg-media .tg-admin-img-ui,
     body.is-admin-user .tg-img-load-box .tg-admin-img-ui,
     body.is-admin-user .tg-media-fallback-card .tg-admin-img-ui,
@@ -9919,7 +9954,7 @@
     function normalizeHtmlForDiff(rawHtml) {
       const box = document.createElement('div');
       box.innerHTML = String(rawHtml || '');
-      box.querySelectorAll('.tg-ap-controls, .tg-ap-auto-btn, .tg-vp-center-btn, .tg-vp-controls, .tg-img-load-box, .tg-admin-img-ui, .tg-edge-anchor').forEach(el => el.remove());
+      box.querySelectorAll('.tg-ap-controls, .tg-ap-auto-btn, .tg-ap-actions, .tg-vp-center-btn, .tg-vp-controls, .tg-img-load-box, .tg-admin-img-ui, .tg-edge-anchor').forEach(el => el.remove());
       box.querySelectorAll('.tg-code-lines, .tg-code-line-count').forEach(el => el.remove());
       box.querySelectorAll('.tg-img-block').forEach(w => {
         const im = w.querySelector('img');
@@ -17078,6 +17113,42 @@ if (text) {
           : 'Вкл.аудио при открытии страницы выключено';
       });
     }
+    async function downloadAudioTrack(card, audio, button) {
+      if (button.disabled) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.title = 'Скачивание…';
+      try {
+        const original = audio.dataset.tgOrigSrc || audio.getAttribute('src') || '';
+        const src = audio.currentSrc || audio.src || original;
+        if (!src) throw new Error('Missing audio');
+        const response = await fetch(src);
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const file = await response.blob();
+        if (!file.size || /^(text\/|application\/json)/i.test(file.type)) throw new Error('Invalid audio');
+        const title = card.querySelector('.tg-cloud-audio-title')?.textContent?.trim() || card.dataset.title || 'Аудиозапись';
+        const ext = /\.(mp3|wav|flac|ogg|opus|m4a|aac|webm|weba|aiff|wma)$/i;
+        const suffix = original.split(/[?#]/)[0].match(ext)?.[0] ||
+          ({'audio/mpeg':'.mp3','audio/mp4':'.m4a','audio/wav':'.wav','audio/ogg':'.ogg','audio/flac':'.flac'}[file.type] || '');
+        const link = document.createElement('a');
+        link.download = title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/, '') + (ext.test(title) ? '' : suffix);
+        const url = URL.createObjectURL(file);
+        try {
+          link.href = url;
+          document.body.appendChild(link);
+          link.click();
+        } finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
+      } catch {
+        showToast('Не удалось скачать трек. Попробуйте ещё раз.');
+      } finally {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        button.title = 'Скачать трек';
+      }
+    }
     let autoplayedAudioEl = null;
     function initCustomAudioPlayers(rootEl = storyEl) {
       const scopeEl = rootEl || storyEl;
@@ -17086,7 +17157,7 @@ if (text) {
 
         const audio = card.querySelector('audio');
         if (!audio) return;
-        card.querySelectorAll('.tg-ap-controls, .tg-ap-auto-btn').forEach(old => old.remove());
+        card.querySelectorAll('.tg-ap-controls, .tg-ap-auto-btn, .tg-ap-download').forEach(old => old.remove());
 
         const titleElInCard = card.querySelector('.tg-cloud-audio-title');
         let headRow = card.querySelector('.tg-cloud-audio-head');
@@ -17112,7 +17183,26 @@ if (text) {
           syncAllAudioAutoButtons();
           showToast(nextState ? 'Автостарт включен' : 'Автостарт отключен');
         });
-        headRow.appendChild(autoBtn);
+        let actions = headRow.querySelector('.tg-ap-actions');
+        if (!actions) {
+          actions = document.createElement('span');
+          actions.className = 'tg-ap-actions';
+        }
+        const badge = card.querySelector(':scope > .tg-admin-img-ui');
+        if (badge) actions.appendChild(badge);
+        const downloadBtn = document.createElement('button');
+        downloadBtn.type = 'button';
+        downloadBtn.className = 'tg-ap-download';
+        downloadBtn.title = 'Скачать трек';
+        downloadBtn.setAttribute('aria-label', 'Скачать трек');
+        downloadBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>';
+        downloadBtn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          downloadAudioTrack(card, audio, downloadBtn);
+        });
+        actions.appendChild(downloadBtn);
+        headRow.append(autoBtn, actions);
 
         const ui = document.createElement('div');
         ui.className = 'tg-ap-controls';
@@ -18243,7 +18333,7 @@ if (text) {
         uiBox = document.createElement('span');
         uiBox.className = 'tg-admin-img-ui';
         uiBox.innerHTML = `<button type="button" class="tg-admin-img-src-badge"></button>`;
-        targetContainer.appendChild(uiBox);
+        targetContainer.insertBefore(uiBox, targetContainer.querySelector(':scope > .tg-ap-download'));
         const bBtn = uiBox.querySelector('.tg-admin-img-src-badge');
         bBtn.addEventListener('click', ev => {
           ev.preventDefault();
@@ -18326,7 +18416,7 @@ if (text) {
         if (!mediaEl.dataset.tgOrigSrc && origSrc) mediaEl.dataset.tgOrigSrc = origSrc;
         const isFb = mediaEl.dataset.tgFallbackDone === '1' || (mediaEl.src || '').startsWith('blob:');
         const info = detectImageStorageInfo(origSrc, isFb);
-        attachAdminDiagBadgeToBox(card, mediaEl, origSrc, info.label, info.tone === 'fallback');
+        attachAdminDiagBadgeToBox(card.querySelector('.tg-ap-actions') || card, mediaEl, origSrc, info.label, info.tone === 'fallback');
       });
     }
            function renderAdminImageSourceBadges(rootEl = storyEl) {
