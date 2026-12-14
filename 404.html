@@ -6655,6 +6655,25 @@
       background: var(--muted);
     }
 
+    .online-table th:has(.panel-column-sort) {
+      position: relative;
+      cursor: pointer;
+    }
+    .online-table .panel-column-sort {
+      appearance: none; display: block; width: 100%; margin: 0; padding: 0;
+      border: 0; background: transparent; color: inherit; font: inherit;
+      text-align: inherit; white-space: inherit; cursor: pointer;
+    }
+    .panel-column-sort::before { content: ""; position: absolute; inset: 0; }
+    .online-table th[aria-sort] .panel-column-sort,
+    .online-table .panel-column-sort:is(:hover, :focus-visible) { color: var(--accent, #58a6ff); }
+    .online-table th[aria-sort] .panel-column-sort::after {
+      content: ""; position: absolute; bottom: 1px; left: 50%; transform: translateX(-50%);
+      border-inline: 4px solid transparent; border-bottom: 4px solid currentColor;
+    }
+    .online-table th[aria-sort="descending"] .panel-column-sort::after {
+      border-bottom: 0; border-top: 4px solid currentColor;
+    }
     .online-table {
       width: 100%;
       border-collapse: collapse;
@@ -32009,6 +32028,71 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         dialog.showModal();
       }
 
+      function setupPanelSorting() {
+        const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+        const rules = {
+          todayRegBody: [1, 7], todayVisitorsBody: [5, 6],
+          inlineOnlineBody: [5, 6], usersDirBody: [5, 6], premListBody: [1]
+        };
+        const refresh = [];
+        for (const [id, dates] of Object.entries(rules)) {
+          const body = wrap.querySelector('#' + id);
+          if (!body) continue;
+          const headers = Array.from(body.closest('table').tHead.rows[0].cells);
+          let index = -1, dir = 1;
+          function apply() {
+            if (index < 0 || body.rows.length < 2) return;
+            const rows = Array.from(body.rows).filter(row => row.panelKeys);
+            const missing = v => v == null || v === '' || v === '—' || v === 'не определён';
+            const sorted = rows.slice().sort((a,b) => {
+              const x = a.panelKeys[index], y = b.panelKeys[index];
+              if (missing(x) || missing(y)) return Number(missing(x)) - Number(missing(y));
+              const cmp = typeof x === 'number' && typeof y === 'number' ? x-y : collator.compare(x,y);
+              return dir * (cmp || collator.compare(a.panelKeys[0], b.panelKeys[0]));
+            });
+            if (sorted.some((row,i) => row !== rows[i])) {
+              const fragment = document.createDocumentFragment();
+              sorted.forEach(row => fragment.append(row));
+              body.append(fragment);
+            }
+          }
+          refresh.push(apply);
+          headers.forEach((th,i) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'panel-column-sort';
+            button.append(...th.childNodes);
+            th.append(button);
+            th.scope = 'col';
+            const label = button.innerHTML.replace(/<br\s*\/?>/gi,' ').trim();
+            const hint = i === headers.length-1 ? 'По доступным действиям и логину' :
+              dates.includes(i) ? 'Сначала новые' : ['Статей','IP','Осталось'].includes(label) ? 'По возрастанию' : 'По алфавиту';
+            button.title = hint + '. Повторный клик меняет порядок';
+            button.addEventListener('click', event => {
+              event.stopPropagation();
+              dir = index === i ? -dir : dates.includes(i) ? -1 : 1;
+              index = i;
+              headers.forEach(h => h.removeAttribute('aria-sort'));
+              th.setAttribute('aria-sort',dir === 1 ? 'ascending' : 'descending');
+              apply();
+            });
+          });
+        }
+        return () => refresh.forEach(fn => fn());
+      }
+      const refreshPanelSorting = setupPanelSorting();
+
+      function panelRowKeys(row, values) {
+        const actions = row.cells[row.cells.length-1].textContent.trim().replace(/\s+/g,' ');
+        row.panelKeys = [...values, actions];
+      }
+      function panelBrowserKey(ua) {
+        if (!ua) return '';
+        const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad|iPod|Macintosh|Mac OS/i.test(ua) ? 'Apple' :
+          /Windows/i.test(ua) ? 'Windows' : /Linux|X11|CrOS/i.test(ua) ? 'Linux' : '';
+        return getBrowserName(ua) + ' ' + os;
+      }
+
       function renderLivePanel() {
         const now = Date.now();
         const dayStart = new Date();
@@ -32357,6 +32441,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
                   alert('Ошибка: ' + err.message);
                 }
               });
+              panelRowKeys(tr, [pLogin, untilTs, untilTs - now]);
               premListBody.appendChild(tr);
             });
           }
@@ -32594,6 +32679,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               });
             }
 
+            panelRowKeys(tr, [u.user || "Гость", rawPathStr, u.ip, panelBrowserKey(rawUaStr), rawUaStr, Number(regTs) || null, Number(u.lastSeen) || null]);
             todayVisitorsBody.appendChild(tr);
           });
         }
@@ -32758,6 +32844,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             });
           }
 
+          panelRowKeys(tr, [u.user || "Гость", rawPathStr, u.ip, panelBrowserKey(rawUaStr), rawUaStr, Number(regTs) || null, Number(u.lastSeen) || null]);
           inlineOnlineBody.appendChild(tr);
         });
                 // 3.5. Отрисовка компактной таблицы «Все пользователи» с поиском
@@ -32904,6 +32991,12 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               </td>
             `;
 
+            const registered = Number(u.createdAt) || null;
+            const lastLogin = isUOnline ? Number(matchedOnlineSess?.lastSeen) || now : Number(u.lastLoginAt || u.createdAt) || null;
+            const commonKeys = [u.ip, panelBrowserKey(rawUaStr), rawUaStr, userPosts.length];
+            panelRowKeys(tr, today
+              ? [uLogin, registered, ...commonKeys, matchedOnlineSess?.path || '', lastLogin]
+              : [uLogin, ...commonKeys, registered, lastLogin]);
             tr.querySelector('.user-posts-count')?.addEventListener('click', () => showPanelUserPosts(uLogin, userPosts, counts.daily));
             tr.querySelector('.user-posts-today')?.addEventListener('click', () => showPanelUserPosts(uLogin, counts.daily));
             const uaInp = tr.querySelector('.ua-raw-input');
@@ -32943,6 +33036,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
           .forEach(u => regRows.appendChild(buildPanelUserRow(u, true)));
         todayRegBody.replaceChildren(regRows);
+        refreshPanelSorting();
 
         // 4. Переключатели настроек
                 snowToggle.checked = Boolean(snowActive);
