@@ -25812,7 +25812,7 @@ updatePreview(theme);
                        <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
                            <button type="button" id="duplicateThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Создать копию</button>
               <button type="button" id="resetThemeChangesBtn" class="panel-online-btn" style="display:none; padding:6px 14px; font-size:12px;">Сброс</button>
-              <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px;">Сохранить</button>
+              <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="display:none; padding:6px 14px; font-size:12px;">Сохранить</button>
             </div>
           </div>
         </div>
@@ -28076,6 +28076,14 @@ updatePreview(theme);
       let pendingThemeImageUrl = '';
       let editingThemeId = '';
       let editingThemeOriginalSnapshot = '';
+      let baseFormStart = '';
+      let baseFormId = '';
+      function rememberBaseForm() {
+        baseFormStart = getEditingThemeFormSnapshot();
+        baseFormId = editingThemeId;
+        addCustomThemeBtn.style.display = hasUnsavedThemeDeletions ? 'inline-flex' : 'none';
+        resetThemeChangesBtn.style.display = 'none';
+      }
       let copyStart = '';
       const serializeThemePreview = draft => JSON.stringify(
         editingThemeId === '__temp_preview__' && copyStart ? {...draft, copyStart} : draft
@@ -28840,6 +28848,7 @@ updatePreview(theme);
         if (!thm) return;
         themeImageRevision++;
         editingThemeId = targetEditId;
+        baseFormStart = '';
         copyStart = targetEditId === '__temp_preview__' && typeof thm.copyStart === 'string' ? thm.copyStart : '';
         resetThemeChangesBtn.style.display = copyStart ? 'inline-flex' : 'none';
         newThemeNameInput.value = (thm.name && thm.name !== 'Временная' && thm.name !== 'Черновик темы') ? thm.name : '';
@@ -28986,7 +28995,7 @@ updatePreview(theme);
                 if (premLabelInit) premLabelInit.style.display = 'none';
                 if (addCustomThemeBtn) {
                   addCustomThemeBtn.textContent = 'Сохранить';
-                  addCustomThemeBtn.style.display = 'inline-flex';
+                  rememberBaseForm();
                 }
                 if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
               }
@@ -29020,7 +29029,7 @@ updatePreview(theme);
           if (premLabelInit) premLabelInit.style.display = 'none';
           if (addCustomThemeBtn) {
             addCustomThemeBtn.textContent = 'Сохранить';
-            addCustomThemeBtn.style.display = 'inline-flex';
+            rememberBaseForm();
           }
           if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
         }
@@ -29058,9 +29067,24 @@ updatePreview(theme);
           const isModified = hasUnsavedThemeDeletions || formChanged;
           addCustomThemeBtn.textContent = 'Сохранить';
           addCustomThemeBtn.style.display = isModified ? 'inline-flex' : 'none';
+        } else if (baseFormStart) {
+          const changed = getEditingThemeFormSnapshot() !== baseFormStart;
+          resetThemeChangesBtn.style.display = changed ? 'inline-flex' : 'none';
+          addCustomThemeBtn.style.display = changed || hasUnsavedThemeDeletions ? 'inline-flex' : 'none';
+          if (!changed) {
+            editingThemeId = baseFormId;
+            if (isTempThemeApplied) restoreRealUserTheme();
+            const access = newThemePremiumOnlyCheck?.closest('label');
+            if (access) access.style.display = 'none';
+            if (duplicateThemeBtn) duplicateThemeBtn.style.display = baseFormId ? 'inline-flex' : 'none';
+            renderAdminCustomThemesList();
+            drawThemePreview();
+            return;
+          }
         } else {
-          resetThemeChangesBtn.style.display =
-            editingThemeId === '__temp_preview__' && copyStart ? 'inline-flex' : 'none';
+          const temp = editingThemeId === '__temp_preview__';
+          resetThemeChangesBtn.style.display = temp && copyStart ? 'inline-flex' : 'none';
+          addCustomThemeBtn.style.display = temp || hasUnsavedThemeDeletions ? 'inline-flex' : 'none';
         }
         const curDraft = buildDraftThemeObject();
                                 const isEditingSavedCustom = Boolean(
@@ -29565,7 +29589,7 @@ updatePreview(theme);
         const premLabelBoxReset = newThemePremiumOnlyCheck?.closest('label');
         if (premLabelBoxReset) premLabelBoxReset.style.display = 'none';
         addCustomThemeBtn.textContent = 'Сохранить';
-        addCustomThemeBtn.style.display = 'inline-flex';
+        rememberBaseForm();
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
         syncDefaultSlotBtns();
         const isImg = newThemeTypeSelect.value === 'image';
@@ -29598,7 +29622,15 @@ updatePreview(theme);
         newThemeNameInput.focus({ preventScroll: true });
       };
       resetThemeChangesBtn.addEventListener('click', () => {
-        if (addCustomThemeBtn.disabled || !editingThemeId) return;
+        if (addCustomThemeBtn.disabled) return;
+        if (baseFormStart) {
+          const snapshot = baseFormStart;
+          loadThemeIntoFormFields(JSON.parse(snapshot), baseFormId);
+          baseFormStart = snapshot;
+          syncThemeTypeUI();
+          return;
+        }
+        if (!editingThemeId) return;
         if (editingThemeId === '__temp_preview__') {
           if (!copyStart) return;
           const original = JSON.parse(copyStart);
@@ -29627,6 +29659,7 @@ updatePreview(theme);
         addCustomThemeBtn.textContent = 'Сохранить';
         addCustomThemeBtn.style.display = 'inline-flex';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+        baseFormStart = '';
         copyStart = getEditingThemeFormSnapshot();
         resetThemeChangesBtn.style.display = 'inline-flex';
         isTempThemeApplied = true;
@@ -29904,7 +29937,7 @@ updatePreview(theme);
               loadThemeIntoFormFields(slotTheme ? { ...slotTheme, name: t.name } : t, t.id);
               const premLabelBox = newThemePremiumOnlyCheck?.closest('label');
               if (premLabelBox) premLabelBox.style.display = 'none';
-              addCustomThemeBtn.style.display = 'none';
+              rememberBaseForm();
               if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'inline-flex';
               syncDefaultSlotBtns();
               const isImg = newThemeTypeSelect.value === 'image';
