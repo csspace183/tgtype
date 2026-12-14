@@ -6480,9 +6480,15 @@
       white-space: nowrap;
     }
     #usersDirBox .online-table :is(td, th):nth-child(5) { width: 1%; }
+    .user-posts-today.panel-today-articles-link {
+      background: none;
+      border: 0;
+      padding: 3px 0;
+      font: inherit;
+      font-weight: 600;
+    }
     .user-posts-count {
-      display: block;
-      width: 100%;
+      display: inline-block;
       background: none;
       color: inherit;
       border: none;
@@ -21733,7 +21739,7 @@ if (text) {
                                <div class="social-stat-pill">
                   <div class="social-stat-val">${isLordmanViewer
                     ? `<a href="/blog?author=${encodeURIComponent(displayLoginLow)}" style="color:inherit; text-decoration:none;" title="Показать все публикации автора">${publicCount}</a>${todayPublicCount > 0 ? ` <a href="/blog?author=${encodeURIComponent(displayLoginLow)}&today=1" class="panel-today-articles-link" style="font-size:13px;" title="Статьи автора за сегодня">(+${todayPublicCount})</a>` : ''}`
-                    : `${publicCount}`}</div>
+                    : `${publicCount}${todayPublicCount > 0 ? ` <span style="color:#f5b014;font-size:13px" title="Статьи автора за сегодня">(+${todayPublicCount})</span>` : ''}`}</div>
                   <div class="social-stat-lbl">Опубликовано статей</div>
                 </div>
 
@@ -31965,12 +31971,26 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
       toggleOnlineBoxBtn.addEventListener('click', toggleOnlineBoxState);
 
-      function showPanelUserPosts(login, posts) {
+      function userArticleCounts(posts, start) {
+        const daily = posts.filter(post => post.created >= start);
+        const total = posts.length ? `<button type="button" class="user-posts-count" aria-haspopup="dialog" title="Показать все статьи">${posts.length}</button>` : '0';
+        const extra = daily.length ? ` <button type="button" class="user-posts-today panel-today-articles-link" aria-haspopup="dialog" title="Показать статьи автора за сегодня">(+${daily.length})</button>` : '';
+        return { daily, html: total + extra };
+      }
+
+      function showPanelUserPosts(login, posts, daily = null) {
         const dialog = document.createElement('dialog');
         dialog.className = 'user-posts-dialog';
         dialog.setAttribute('aria-labelledby', 'panelPostsTitle');
         dialog.innerHTML = '<header><strong id="panelPostsTitle"></strong><button type="button" class="panel-online-btn">Закрыть</button></header>';
-        dialog.querySelector('strong').textContent = `Статьи · ${login} (${posts.length})`;
+        const heading = dialog.querySelector('strong');
+        heading.textContent = `${daily === null ? 'Статьи за сегодня' : 'Статьи'} · ${login} (${posts.length})`;
+        if (daily?.length) {
+          const badge = document.createElement('span');
+          badge.style.color = '#f5b014';
+          badge.textContent = ` (+${daily.length})`;
+          heading.append(badge);
+        }
         dialog.querySelector('button').onclick = () => dialog.close();
         dialog.addEventListener('close', () => dialog.remove(), { once: true });
         posts.slice().sort((a, b) => b.created - a.created).forEach(post => {
@@ -32794,6 +32814,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             );
             const isUOnline = isUserNowOnline(u);
             const userPosts = [...(postsByUid.get(u.uid) || []), ...(postsByLogin.get(uLoginLow) || [])];
+            const counts = userArticleCounts(userPosts, dayStartTs);
             const rawUaStr = u.userAgent || '';
             const rawUa = escapeHtml(rawUaStr || '—').replace(/"/g, '&quot;');
                        const hasUserAuthFail = Number(u.lastAuthFailedAt || 0) > 0;
@@ -32872,7 +32893,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               <td>${renderIpWithFlagHtml(u.ip, u.countryCode || '')}${ipBadge}</td>
               <td title="${rawUa}">${renderBrowserOsHtml(rawUaStr)}</td>
               <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
-              <td>${userPosts.length ? `<button type="button" class="user-posts-count" aria-haspopup="dialog" title="Показать все статьи">${userPosts.length}</button>` : '0'}</td>
+              <td>${counts.html}</td>
               ${today ? `<td class="reg-page" title="${page}">${page}</td>` : `<td>${formatRuDate(u.createdAt)}</td>`}
               <td>${lastSeenHtml}</td>
               <td>
@@ -32883,7 +32904,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               </td>
             `;
 
-            tr.querySelector('.user-posts-count')?.addEventListener('click', () => showPanelUserPosts(uLogin, userPosts));
+            tr.querySelector('.user-posts-count')?.addEventListener('click', () => showPanelUserPosts(uLogin, userPosts, counts.daily));
+            tr.querySelector('.user-posts-today')?.addEventListener('click', () => showPanelUserPosts(uLogin, counts.daily));
             const uaInp = tr.querySelector('.ua-raw-input');
             if (uaInp) uaInp.addEventListener('click', () => uaInp.select());
             tr.querySelector('.udir-act-btn')?.addEventListener('click', () => {
