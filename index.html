@@ -6200,6 +6200,58 @@
     .panel-section-head .panel-section-title {
       margin: 0;
     }
+    #themesHeader {
+      margin: -16px -18px 0;
+      padding: 16px 18px 12px;
+      cursor: pointer;
+      user-select: none;
+      flex-wrap: wrap;
+      row-gap: 8px;
+    }
+    #themesHeader.is-collapsed { margin-bottom: -16px; padding-bottom: 16px; }
+    #themesHeader.is-collapsed + #themesBody,
+    #themesHeader.is-collapsed #toggleThemePreviewBtn { display: none; }
+    #themesHeader:hover .panel-section-title { color: var(--text); }
+    #themesHeader .theme-actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-left: auto;
+      flex-wrap: wrap;
+    }
+    #toggleThemePreviewBtn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 0;
+      border: 0;
+      cursor: pointer;
+    }
+    #toggleThemePreviewBtn:hover, #toggleThemePreviewBtn[aria-checked="true"] { color: var(--text); }
+    #toggleThemePreviewBtn span {
+      width: 28px;
+      height: 16px;
+      border-radius: 12px;
+      background: var(--border);
+      transition: background .16s ease;
+    }
+    #toggleThemePreviewBtn span::before {
+      content: "";
+      display: block;
+      width: 12px;
+      height: 12px;
+      margin: 2px;
+      border-radius: 50%;
+      background: var(--surface);
+      transition: transform .16s ease;
+    }
+    #toggleThemePreviewBtn[aria-checked="true"] span { background: var(--text); }
+    #toggleThemePreviewBtn[aria-checked="true"] span::before { transform: translateX(12px); }
     .panel-live-time {
       font-size: 11px;
       color: var(--muted);
@@ -25451,11 +25503,14 @@ if (text) {
 
       wrap.innerHTML = `
                     <div class="panel-section">
-          <div class="panel-section-head">
+          <div class="panel-section-head is-collapsed" id="themesHeader">
             <h4 class="panel-section-title" id="customThemesSectionTitle">Темы оформления сайта (0)</h4>
-                        <button type="button" id="toggleThemePreviewBtn" class="panel-online-btn" style="padding:4px 11px; font-size:11.5px; border-color:#58a6ff; color:#58a6ff;">Выключить предпросмотр</button>
+            <div class="theme-actions">
+              <button type="button" id="toggleThemePreviewBtn" role="switch" aria-checked="true" aria-controls="themeLivePreviewWrap">Предпросмотр<span aria-hidden="true"></span></button>
+              <button type="button" id="toggleThemesBtn" class="panel-online-btn" aria-expanded="false" aria-controls="themesBody">Развернуть ▾</button>
+            </div>
           </div>
-          <div style="display:flex; flex-direction:column; gap:10px; background:var(--bg); border-radius:10px; padding:12px;">
+          <div id="themesBody" style="display:flex; flex-direction:column; gap:10px; background:var(--bg); border-radius:10px; padding:12px;">
                        <div id="themeLivePreviewWrap" style="display:block;">
               <div id="themeLivePreviewStage" class="theme-live-preview-stage" style="position:relative; padding:18px 28px 20px 22px;">
                 <div id="themePrevMiniScrollbar" style="position:absolute; top:12px; bottom:12px; right:8px; width:5px; border-radius:999px; background:rgba(128,128,128,0.16); overflow:hidden;">
@@ -29409,12 +29464,19 @@ updatePreview(theme);
           }
         }
       };
-                toggleThemePreviewBtn?.addEventListener('click', () => {
+      const themesHeader = wrap.querySelector('#themesHeader');
+      const toggleThemesBtn = wrap.querySelector('#toggleThemesBtn');
+      themesHeader.addEventListener('click', e => {
+        if (toggleThemePreviewBtn.contains(e.target)) return;
+        const collapsed = themesHeader.classList.toggle('is-collapsed');
+        toggleThemesBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
+        toggleThemesBtn.setAttribute('aria-expanded', String(!collapsed));
+        if (!collapsed && isThemePreviewOpen) drawThemePreview();
+      });
+      toggleThemePreviewBtn.addEventListener('click', () => {
         isThemePreviewOpen = !isThemePreviewOpen;
-        if (themeLivePreviewWrap) themeLivePreviewWrap.style.display = isThemePreviewOpen ? 'block' : 'none';
-        toggleThemePreviewBtn.textContent = isThemePreviewOpen ? 'Выключить предпросмотр' : 'Включить предпросмотр';
-        toggleThemePreviewBtn.style.borderColor = isThemePreviewOpen ? '#58a6ff' : '';
-        toggleThemePreviewBtn.style.color = isThemePreviewOpen ? '#58a6ff' : '';
+        themeLivePreviewWrap.style.display = isThemePreviewOpen ? 'block' : 'none';
+        toggleThemePreviewBtn.setAttribute('aria-checked', String(isThemePreviewOpen));
         if (isThemePreviewOpen) drawThemePreview();
       });
         newThemeNameInput?.addEventListener('keydown', e => {
@@ -30076,7 +30138,9 @@ updatePreview(theme);
         };
         themeGridObserver?.disconnect();
         fitThemeRows();
-        themeGridObserver = new ResizeObserver(fitThemeRows);
+        themeGridObserver = new ResizeObserver(() => {
+          if (grid.clientWidth !== lastWidth) requestAnimationFrame(fitThemeRows);
+        });
         themeGridObserver.observe(grid);
         panelCustomThemesList.style.minHeight = '';
         if (Math.abs(window.scrollY - savedScrollY) > 1) {
