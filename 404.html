@@ -28076,6 +28076,10 @@ updatePreview(theme);
       let pendingThemeImageUrl = '';
       let editingThemeId = '';
       let editingThemeOriginalSnapshot = '';
+      let copyStart = '';
+      const serializeThemePreview = draft => JSON.stringify(
+        editingThemeId === '__temp_preview__' && copyStart ? {...draft, copyStart} : draft
+      );
       let isThemePreviewOpen = true;
       let isTempThemeApplied = Boolean(localStorage.getItem('tgtype_temp_preview_theme_v1'));
       let workingCustomThemes = null;
@@ -28837,6 +28841,7 @@ updatePreview(theme);
         themeImageRevision++;
         resetThemeChangesBtn.style.display = 'none';
         editingThemeId = targetEditId;
+        copyStart = targetEditId === '__temp_preview__' && typeof thm.copyStart === 'string' ? thm.copyStart : '';
         newThemeNameInput.value = (thm.name && thm.name !== 'Временная' && thm.name !== 'Черновик темы') ? thm.name : '';
         syncThemeNameTextareaHeight();
         newThemeTypeSelect.value = thm.type === 'image' ? 'image' : 'color';
@@ -29041,7 +29046,7 @@ updatePreview(theme);
         if (!isTempThemeApplied) return;
         const draftObj = buildDraftThemeObject();
         try {
-          localStorage.setItem('tgtype_temp_preview_theme_v1', JSON.stringify(draftObj));
+          localStorage.setItem('tgtype_temp_preview_theme_v1', serializeThemePreview(draftObj));
         } catch (e) {}
         applyCustomThemeById('__temp_preview__', [draftObj]);
       };
@@ -29053,8 +29058,12 @@ updatePreview(theme);
           const isModified = hasUnsavedThemeDeletions || formChanged;
           addCustomThemeBtn.textContent = 'Сохранить';
           addCustomThemeBtn.style.display = isModified ? 'inline-flex' : 'none';
+        } else {
+          const changedCopy = editingThemeId === '__temp_preview__' && copyStart &&
+            getEditingThemeFormSnapshot() !== copyStart;
+          resetThemeChangesBtn.style.display = changedCopy ? 'inline-flex' : 'none';
         }
-                const curDraft = buildDraftThemeObject();
+        const curDraft = buildDraftThemeObject();
                                 const isEditingSavedCustom = Boolean(
           editingThemeId &&
           !editingThemeId.startsWith('__builtin_') &&
@@ -29093,7 +29102,7 @@ updatePreview(theme);
           if (isUniqueSettings) {
             isTempThemeApplied = true;
             try {
-              localStorage.setItem('tgtype_temp_preview_theme_v1', JSON.stringify(curDraft));
+              localStorage.setItem('tgtype_temp_preview_theme_v1', serializeThemePreview(curDraft));
             } catch (e) {}
             applyCustomThemeById('__temp_preview__', [curDraft]);
           } else if (isTempThemeApplied) {
@@ -29591,6 +29600,13 @@ updatePreview(theme);
       };
       resetThemeChangesBtn.addEventListener('click', () => {
         if (addCustomThemeBtn.disabled || !editingThemeId) return;
+        if (editingThemeId === '__temp_preview__') {
+          if (!copyStart) return;
+          const original = JSON.parse(copyStart);
+          loadThemeIntoFormFields({...original, copyStart}, '__temp_preview__');
+          syncThemeTypeUI();
+          return;
+        }
         const saved = liveState.cfg.customThemes?.find(t => t && t.id === editingThemeId);
         if (!saved) {
           showToast('Не удалось найти сохранённую тему. Правки оставлены в форме.', true);
@@ -29612,6 +29628,8 @@ updatePreview(theme);
         addCustomThemeBtn.textContent = 'Сохранить';
         addCustomThemeBtn.style.display = 'inline-flex';
         if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
+        copyStart = getEditingThemeFormSnapshot();
+        resetThemeChangesBtn.style.display = 'none';
         isTempThemeApplied = true;
         applyTempDraftToWholePage();
         renderAdminCustomThemesList();
