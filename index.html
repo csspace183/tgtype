@@ -6473,6 +6473,26 @@
       text-underline-offset: 3px;
     }
     #todayRegBox .online-box-head { cursor: pointer; user-select: none; }
+    #todayRegBox :is(th, td):last-child {
+      position: sticky;
+      right: 0;
+      z-index: 1;
+      background: var(--surface);
+      box-shadow: -1px 0 var(--border-light);
+    }
+    #todayRegBox .reg-page {
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #todayRegBox .reg-ip-count {
+      margin-left: 5px;
+      font-size: 10px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1px 4px;
+    }
     #todayRegBody a { color: inherit; font-weight: 600; }
     .quota-heavy-summary {
       font-size: 11.5px;
@@ -25993,7 +26013,11 @@ updatePreview(theme);
             </div>
             <div class="online-table-wrap" style="max-height:320px;">
               <table class="online-table" aria-labelledby="todayRegTitle">
-                <thead><tr><th>Пользователь</th><th>Время регистрации</th></tr></thead>
+                <thead><tr>
+                    <th>Пользователь</th><th>Регистрация</th><th>IP</th>
+                    <th>Браузер / ОС</th><th>User-Agent</th><th>Статей</th>
+                    <th>Страница</th><th>Последний вход</th><th>Время на сайте</th><th>Действия</th>
+                  </tr></thead>
                 <tbody id="todayRegBody"></tbody>
               </table>
             </div>
@@ -26957,22 +26981,11 @@ updatePreview(theme);
       const todayRegBox = wrap.querySelector('#todayRegBox');
       const todayRegTitle = wrap.querySelector('#todayRegTitle');
       const todayRegBody = wrap.querySelector('#todayRegBody');
-      let todayRegs = [];
-      function renderTodayRegs() {
-        const rows = todayRegs.slice().sort((a, b) => b.createdAt - a.createdAt).map(u => {
-          const login = String(u.login || '');
-          const name = login ? `<a href="/user/${encodeURIComponent(login.toLowerCase())}" target="_blank" rel="noopener">${escapeHtml(login)}</a>` : '—';
-          const time = new Date(Number(u.createdAt)).toLocaleTimeString('ru-RU');
-          return `<tr><td>${name}</td><td>${time}</td></tr>`;
-        }).join('');
-        if (todayRegBody.innerHTML !== rows) todayRegBody.innerHTML = rows;
-      }
       function setTodayRegOpen(open) {
         if (open) {
-          if (!todayRegs.length) return;
+          if (todayRegCount.disabled) return;
           if (quotaHeavyExpandedBox.style.display !== 'none') toggleHeavyListState();
           if (todayVisitorsBox.style.display !== 'none') toggleTodayVisitorsVisibility();
-          renderTodayRegs();
         }
         todayRegBox.hidden = !open;
         todayRegCount.setAttribute('aria-expanded', String(open));
@@ -32060,7 +32073,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         }
 
                // 2. Пользователи, даты регистрации и подсчёт статей на пользователя
-        todayRegs = [];
+        let regDay = 0;
         let regWeek = 0;
         let regMonth = 0;
         const regAll = liveState.userDocs.length;
@@ -32084,17 +32097,15 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             if (ts > 0) userRegDateMap[lk] = ts;
             if (u.uid) userUidByLogin[lk] = u.uid;
           }
-          if (ts >= dayStartTs) todayRegs.push(u);
+          if (ts >= dayStartTs) regDay++;
           if (ts >= weekAgoTs) regWeek++;
           if (ts >= monthAgoTs) regMonth++;
         });
-        const regDay = todayRegs.length;
         todayRegCount.textContent = String(regDay);
         todayRegCount.disabled = !regDay;
         todayRegTitle.textContent = `Регистрации за сегодня (${regDay})`;
         todayRegCount.setAttribute('aria-label', todayRegTitle.textContent);
         if (!regDay) setTodayRegOpen(false);
-        else if (!todayRegBox.hidden) renderTodayRegs();
         statRegDayVal.textContent = String(regDay);
         statRegWeekVal.textContent = String(regWeek);
         statRegMonthVal.textContent = String(regMonth);
@@ -32691,10 +32702,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           return lStr.includes(uQuery) || ipStr.includes(uQuery) || uaStr.includes(uQuery);
         });
 
-        if (filteredUsers.length === 0) {
-          usersDirBody.innerHTML = '<tr><td colspan="8" style="color:var(--muted); padding:10px 7px;">Пользователи не найдены.</td></tr>';
-        } else {
-          filteredUsers.forEach(u => {
+        const ipCounts = new Map();
+        for (const { ip } of mergedUsersList) {
+          if (ip && !['—', 'не определён', 'unknown'].includes(ip)) {
+            ipCounts.set(ip, (ipCounts.get(ip) || 0) + 1);
+          }
+        }
+        const buildPanelUserRow = (u, today = false) => {
             const uLogin = u.login || (u.uid === currentUser?.uid ? getLoginName(currentUser) : '—');
             const uLoginLow = String(uLogin).toLowerCase();
             const isUBanned = uLoginLow !== ADMIN_LOGIN && Boolean(
@@ -32704,22 +32718,23 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             const isUOnline = isUserNowOnline(u);
             const postsCnt = (u.uid && articlesCountByUid[u.uid]) || articlesCountByLogin[uLoginLow] || 0;
             const rawUaStr = u.userAgent || '';
-            const rawUa = escapeHtml(rawUaStr || '—');
+            const rawUa = escapeHtml(rawUaStr || '—').replace(/"/g, '&quot;');
                        const hasUserAuthFail = Number(u.lastAuthFailedAt || 0) > 0;
             const authFailBadgeHtml = hasUserAuthFail
               ? ` <span style="color:#d9534f; font-weight:700;" title="Неудачная попытка входа: ${formatRuDate(u.lastAuthFailedAt)}">(Неудачный вход)</span>`
               : '';
                         const matchedOnlineSess = onlineUsersList.find(ou =>
               (u.uid && ou.uid === u.uid) ||
-              (uLoginLow && String(ou.user || '').trim().toLowerCase() === uLoginLow)
+              ((!today || !u.uid || !ou.uid) && uLoginLow && String(ou.user || '').trim().toLowerCase() === uLoginLow)
             );
                         const matchedAnyPres = matchedOnlineSess || liveState.presenceDocs.find(pd =>
               (u.uid && pd.uid === u.uid) ||
-              (uLoginLow && String(pd.user || '').trim().toLowerCase() === uLoginLow) ||
-              (uLoginLow && String(pd.lastKnownAccount || '').trim().toLowerCase() === uLoginLow) ||
-              (u.ip && u.ip !== 'не определён' && u.ip !== '—' && pd.ip === u.ip)
+              ((!today || !u.uid || !pd.uid) && uLoginLow && String(pd.user || '').trim().toLowerCase() === uLoginLow) ||
+              ((!today || !u.uid || !pd.uid) && uLoginLow && String(pd.lastKnownAccount || '').trim().toLowerCase() === uLoginLow) ||
+              (!today && u.ip && u.ip !== 'не определён' && u.ip !== '—' && pd.ip === u.ip)
             );
-            const uVStart = Number(matchedAnyPres?.visitStartedAt) || 0;
+            const visitStart = Number(matchedAnyPres?.visitStartedAt) || 0;
+            const uVStart = today && visitStart ? Math.max(visitStart, Number(u.createdAt)) : visitStart;
             const uVEnd = isUOnline ? now : (Number(matchedAnyPres?.lastSeen) || now);
 
             let uDurLabel = '';
@@ -32738,7 +32753,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
                 }
               }
             }
-            const uDurSubHtml = uDurLabel
+            const uDurSubHtml = !today && uDurLabel
               ? `<div style="font-size:10.5px; color:var(--muted); font-weight:400; margin-top:1px;">${isUOnline ? `на сайте ${uDurLabel}` : `был ${uDurLabel}`}</div>`
               : '';
             const lastSeenHtml = isUOnline
@@ -32765,16 +32780,25 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             if (isUIpBanned) uBanTags.push('ip');
             if (isUUaBanned) uBanTags.push('u.agent');
             const uPrevSuffixHtml = buildBanTagsSuffix(uBanTags);
+            const loginHtml = today && u.login
+              ? `<a href="/user/${encodeURIComponent(uLoginLow)}" target="_blank" rel="noopener">${escapeHtml(uLogin)}</a>`
+              : escapeHtml(uLogin);
+            const matches = today ? (ipCounts.get(u.ip) || 0) - 1 : 0;
+            const ipBadge = matches > 0
+              ? `<span class="reg-ip-count" title="Других аккаунтов с этим IP: ${matches}">+${matches}</span>` : '';
+            const page = today ? escapeHtml(String(matchedOnlineSess?.path || '—')).replace(/"/g, '&quot;') : '';
             const tr = document.createElement('tr');
             tr.innerHTML = `
-              <td><span class="${isUBanned ? 'banned-author-tag' : ''}"><b>${escapeHtml(uLogin)}</b></span>${uPrevSuffixHtml}</td>
+              <td><span class="${isUBanned ? 'banned-author-tag' : ''}"><b>${loginHtml}</b></span>${uPrevSuffixHtml}</td>
 
-              <td>${renderIpWithFlagHtml(u.ip, u.countryCode || '')}</td>
+              ${today ? `<td>${new Date(Number(u.createdAt)).toLocaleTimeString('ru-RU')}</td>` : ''}
+              <td>${renderIpWithFlagHtml(u.ip, u.countryCode || '')}${ipBadge}</td>
               <td title="${rawUa}">${renderBrowserOsHtml(rawUaStr)}</td>
               <td class="ua-cell" title="${rawUa}"><input type="text" readonly class="ua-raw-input" value="${rawUa}" title="${rawUa}"></td>
               <td>${postsCnt}</td>
-                            <td>${formatRuDate(u.createdAt)}</td>
+              ${today ? `<td class="reg-page" title="${page}">${page}</td>` : `<td>${formatRuDate(u.createdAt)}</td>`}
               <td>${lastSeenHtml}</td>
+              ${today ? `<td title="Текущий или последний визит">${uDurLabel || '—'}</td>` : ''}
               <td>
                 <div style="display:inline-flex; align-items:center; gap:5px;">
                   <button type="button" class="panel-online-btn udir-act-btn">Активность</button>
@@ -32808,9 +32832,18 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               });
             }
 
-            usersDirBody.appendChild(tr);
-          });
+            return tr;
+        };
+        if (filteredUsers.length === 0) {
+          usersDirBody.innerHTML = '<tr><td colspan="8" style="color:var(--muted); padding:10px 7px;">Пользователи не найдены.</td></tr>';
+        } else {
+          filteredUsers.forEach(u => usersDirBody.appendChild(buildPanelUserRow(u)));
         }
+        const regRows = document.createDocumentFragment();
+        mergedUsersList.filter(u => Number(u.createdAt) >= dayStartTs)
+          .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+          .forEach(u => regRows.appendChild(buildPanelUserRow(u, true)));
+        todayRegBody.replaceChildren(regRows);
 
         // 4. Переключатели настроек
                 snowToggle.checked = Boolean(snowActive);
