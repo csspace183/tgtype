@@ -1436,11 +1436,12 @@
       pointer-events: none;
       transition: opacity 0.25s ease, transform 0.25s ease;
     }
-    .missing-create{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;color:var(--text);font:16px monospace}
-    .missing-create span{color:var(--muted);overflow-wrap:anywhere}
-    .missing-create b{color:var(--text)}
-    .missing-create a{border:2px solid currentColor;border-radius:22px;padding:7px 17px;color:var(--text);font:700 13px system-ui;text-decoration:none;margin-left:10px}
-    .missing-create a:hover{background:var(--hover-bg)}
+    .status a.missing-create{display:inline-block;position:relative;color:inherit;font:inherit;text-decoration:none}
+    .status a.missing-create:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+    .missing-create-tip{position:absolute;bottom:calc(100% + 8px);left:0;z-index:10;pointer-events:none;visibility:hidden;opacity:0;transform:translateY(3px);width:max-content;max-width:min(340px,80vw);overflow-wrap:anywhere;box-sizing:border-box;padding:8px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface,var(--bg));box-shadow:0 4px 16px #0002;color:var(--muted);font:13px/1.45 system-ui}
+    .missing-create-tip b{color:var(--text);font-weight:650}
+    .missing-create:is(:hover,:focus-visible) .missing-create-tip{opacity:1;visibility:visible;transform:none}
+    @media(prefers-reduced-motion:no-preference){.missing-create-tip{transition:opacity .16s ease,transform .16s ease}}
     #requestedAddress{color:var(--muted);font:13px monospace;margin:8px 0;overflow-wrap:anywhere}
     #backupLabel{position:absolute;top:calc(100% + 5px);left:var(--publish-center,50%);transform:translateX(-50%);display:inline-flex;align-items:center;gap:5px;font:500 12px/16px system-ui;color:var(--muted);background:none;white-space:nowrap;cursor:pointer;border:none;padding:0}
     #backupLabel[hidden],#backupMenu[hidden]{display:none!important}
@@ -37017,16 +37018,20 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           setStatus('Этой страницы не существует.', 'error');
           if (availablePathName(slug) && !isSmsRoute && !isUserProfileRoute) {
             statusEl.className = 'status';
-            statusEl.textContent = 'Создать страницу по этому адресу?';
-            const row = document.createElement('div');
-            row.className = 'missing-create';
-            row.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg><span></span><a>СОЗДАТЬ →</a>';
-            row.querySelector('span').textContent = location.host;
+            const link = document.createElement('a');
+            link.className = 'missing-create';
+            link.href = '/?create=' + encodeURIComponent(slug);
+            link.textContent = 'Создать страницу по этому адресу?';
+            const tip = document.createElement('span');
+            tip.className = 'missing-create-tip';
+            tip.textContent = 'Создать ' + location.host;
             const suffix = document.createElement('b');
             suffix.textContent = '/' + slug;
-            row.querySelector('span').append(suffix);
-            row.querySelector('a').href = '/?create=' + encodeURIComponent(slug);
-            statusEl.append(row);
+            tip.append(suffix);
+            tip.setAttribute('aria-hidden','true');
+            link.setAttribute('aria-label',link.textContent + ' ' + location.host + '/' + slug);
+            link.append(tip);
+            statusEl.replaceChildren(link);
           }
         }
       } catch (e) {
