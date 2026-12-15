@@ -4637,6 +4637,15 @@
       overflow-x: hidden;
     }
 
+    /* Keep the complete source in code for copy, save and expansion. */
+    #story .tg-code-block.is-collapsed pre[data-code-preview] > code {
+      display: none;
+    }
+    #story .tg-code-block.is-collapsed pre[data-code-preview]::before {
+      content: attr(data-code-preview);
+      display: block;
+      white-space: inherit;
+    }
     #story .tg-code-block code {
       font-family: inherit;
       display: block;
@@ -10001,6 +10010,7 @@
     });
 
     let initialSnapshot = { title: '', story: '', meta: '' };
+    let diffBase = null, normalizedBase = '';
     function getCurrentSnapshot() {
       return {
         title: titleEl.innerHTML,
@@ -10013,7 +10023,9 @@
         function captureInitialSnapshot() {
       storyDirtyFast = false;
       initialSnapshot = getCurrentSnapshot();
-      updatePublishState();
+      diffBase = null;
+      normalizedBase = "";
+      updatePublishState(true);
     }
     let storyDirtyFast = false;
     function syncTrackTitlesForSave(root) {
@@ -10056,10 +10068,16 @@
       if (normalizeHtmlForDiff(titleEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.title)) return true;
       if (JSON.stringify(currentArticleTags) !== (initialSnapshot.tags || '[]')) return true;
       if (currentUser && isAdmin(currentUser) && metaInfoEl.innerText.trim() !== initialSnapshot.meta) return true;
-      return normalizeHtmlForDiff(storyEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.story);
+      const current = storyEl.innerHTML;
+      if (current === initialSnapshot.story) return false;
+      if (diffBase !== initialSnapshot) {
+        diffBase = initialSnapshot;
+        normalizedBase = normalizeHtmlForDiff(initialSnapshot.story);
+      }
+      return normalizeHtmlForDiff(current) !== normalizedBase;
     }
 
-    function updatePublishState() {
+    function updatePublishState(justCaptured = false) {
       if (actionBtn.classList.contains('is-saved')) {
         actionBtn.disabled = false;
         return;
@@ -10081,7 +10099,7 @@
         setActionBtnText('ОПУБЛИКОВАТЬ');
       }
 
-      actionBtn.disabled = !hasUnsavedChanges();
+      actionBtn.disabled = justCaptured === true || !hasUnsavedChanges();
     }
         function syncNewPostAuthorPickerUI() {
       const pickWrap = document.getElementById('newPostAuthorPickWrap');
@@ -11220,7 +11238,10 @@
       if (/^\s*[\{\[][\s\S]*[\}\]]\s*$/.test(s) && /"[^"]+"\s*:/.test(s)) return 'json';
       if (/^\s*(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE)\b/im.test(s)) return 'sql';
       if (/^#!\/bin\/(?:ba)?sh\b|^\s*(?:sudo|apt|npm|pip|git|docker|curl)\s+/m.test(s)) return 'bash';
-      if (/\{[\s\S]*?:[\s\S]*?;[\s\S]*?\}/.test(s) && !/\bfunction\b/.test(s)) return 'css';
+      const brace = s.indexOf('{');
+      const colon = brace < 0 ? -1 : s.indexOf(':', brace + 1);
+      const semi = colon < 0 ? -1 : s.indexOf(';', colon + 1);
+      if (semi >= 0 && s.indexOf('}', semi + 1) >= 0 && !/\bfunction\b/.test(s)) return 'css';
       return 'text';
     }
 
@@ -11300,13 +11321,19 @@
       const preEl = block.querySelector('pre');
       if (!preEl) return;
       const linesCol = block.querySelector('.tg-code-lines');
-      const explicitLines = linesCol ? linesCol.textContent.split('\n').length : 1;
-      const style = getComputedStyle(preEl);
-      const lineHeightPx = parseFloat(style.lineHeight) || 20.925;
-      const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-      const visualLines = Math.round((preEl.scrollHeight - padding) / lineHeightPx);
-      const effectiveLines = Math.max(explicitLines, visualLines);
-      const isShort = effectiveLines <= 3 && preEl.clientWidth > 0;
+      const knownLines = Number(linesCol?.dataset.totalLines);
+      const explicitLines = knownLines || (linesCol ? linesCol.textContent.split('\n').length : 1);
+      if (knownLines) renderCodeNumbers(linesCol, knownLines, block.classList.contains('is-collapsed'));
+      let effectiveLines = explicitLines;
+      let isShort = false;
+      // Beyond 50 lines neither toggle depends on wrapping. Avoid a forced layout.
+      if (explicitLines <= 50) {
+        const style = getComputedStyle(preEl);
+        const lineHeightPx = parseFloat(style.lineHeight) || 20.925;
+        const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+        effectiveLines = Math.max(explicitLines, Math.round((preEl.scrollHeight - padding) / lineHeightPx));
+        isShort = effectiveLines <= 3 && preEl.clientWidth > 0;
+      }
       block.classList.toggle('is-short', isShort);
       if (isShort) {
         block.classList.remove('is-collapsed', 'is-compact-toggle');
@@ -11387,6 +11414,17 @@
       updateCodeToggleUI(block);
     }
 
+    function codeLineCount(text) {
+      let count = 1;
+      for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) count++;
+      return count;
+    }
+    function renderCodeNumbers(column, count, collapsed) {
+      const shown = collapsed && count > 50 ? 5 : count;
+      if (column._shownLines === shown) return;
+      column.textContent = Array.from({length:shown}, (_, i) => i + 1).join('\n');
+      column._shownLines = shown;
+    }
     function updateCodeLineNumbers(block) {
       if (!block) return;
       const codeEl = block.querySelector('code');
@@ -11402,17 +11440,26 @@
         bodyEl.prepend(linesCol);
       }
       syncCodeEndBreak(codeEl);
-      const cloneCode = cloneCodeForText(codeEl);
-      cloneCode.querySelectorAll('p, div, li').forEach((el, idx) => {
-        if (idx > 0) el.before('\n');
-      });
-      const rawText = (cloneCode.textContent || '').replace(/\r\n/g, '\n');
-      const lineCount = Math.max(1, rawText ? rawText.split('\n').length : 1);
-      block.classList.toggle('is-empty-code', !rawText.replace(/[\s\u200B]/g, ''));
+      let rawText = codeEl.textContent || '';
+      if (codeEl.querySelector('br:not([data-code-end]), p, div, li')) {
+        const cloneCode = cloneCodeForText(codeEl);
+        cloneCode.querySelectorAll('p, div, li').forEach((el, idx) => {
+          if (idx > 0) el.before('\n');
+        });
+        rawText = cloneCode.textContent || '';
+      }
+      rawText = rawText.replace(/\r\n/g, '\n');
+      const lineCount = codeLineCount(rawText);
       const charCount = rawText.length;
-      const nums = [];
-      for (let i = 1; i <= lineCount; i++) nums.push(i);
-      linesCol.textContent = nums.join('\n');
+      block.classList.toggle('is-empty-code', !/[^\s\u200B]/.test(rawText));
+      if (charCount > 100000 && lineCount > 50) {
+        const preview = rawText.slice(0, 2048).split('\n', 5).join('\n');
+        if (preEl.dataset.codePreview !== preview) preEl.dataset.codePreview = preview;
+      } else if (preEl.hasAttribute('data-code-preview')) {
+        preEl.removeAttribute('data-code-preview');
+      }
+      linesCol.dataset.totalLines = String(lineCount);
+      renderCodeNumbers(linesCol, lineCount, block.classList.contains('is-collapsed'));
 
       block.querySelector('.tg-code-head-right .tg-code-line-count')?.remove();
 
@@ -11554,7 +11601,6 @@
         function applyCodeHighlight(codeEl, preserveCaret = false) {
       if (!codeEl) return;
       const block = codeEl.closest('.tg-code-block');
-      updateCodeLineNumbers(block);
       const hasCustomColoredSpan = Array.from(codeEl.querySelectorAll('span[style*="color"]')).some(sp => {
         const c = (sp.style.color || '').replace(/\s+/g, '').toLowerCase();
         return c && c !== 'rgb(228,228,228)' && c !== '#e4e4e4' && c !== 'rgb(34,34,34)' && c !== '#222222' && c !== '#222' && c !== 'inherit';
@@ -11562,7 +11608,11 @@
       const hasManualRich = Boolean(codeEl.querySelector('b, strong, i, em, u, s, strike, del, font, a')) || hasCustomColoredSpan;
       const raw = (codeEl.textContent || '').replace(/class="hl-(?:com|str|tag|kw|num)">/g, '');
 
-      if (!hasManualRich) {
+      const large = raw.length > 100000;
+      if (large && !hasManualRich && !preserveCaret && codeEl.querySelector('span[class^="hl-"]')) {
+        codeEl.textContent = raw;
+      }
+      if (!large && !hasManualRich) {
         const caretPos = preserveCaret ? getCaretOffsetIn(codeEl) : null;
         codeEl.innerHTML = raw ? highlightCodeText(raw) : '';
         if (preserveCaret && caretPos !== null) {
@@ -11571,7 +11621,7 @@
       }
       normalizeCodeBlockStructure(block);
                  const forcedLang = (block?.dataset?.forcedLang || '').toLowerCase();
-      const effectiveKind = (forcedLang && CODE_LANG_MAP[forcedLang]) ? forcedLang : detectCodeLanguage(raw);
+      const effectiveKind = (forcedLang && CODE_LANG_MAP[forcedLang]) ? forcedLang : detectCodeLanguage(large ? raw.slice(0, 8192) : raw);
       const langMeta = CODE_LANG_MAP[effectiveKind] || CODE_LANG_MAP.text;
       const iconColor = langMeta.color || '';
 
@@ -11602,11 +11652,13 @@
 
     function refreshAllCodeBlocks(collapseAll = false, highlight = true) {
       storyEl.querySelectorAll('.tg-code-block').forEach(block => {
-        normalizeCodeBlockStructure(block);
+        if (collapseAll) block.classList.add('is-collapsed');
         const code = block.querySelector('code');
         if (highlight && code) applyCodeHighlight(code, false);
-        if (collapseAll) block.classList.add('is-collapsed');
-        updateCodeToggleUI(block);
+        else {
+          normalizeCodeBlockStructure(block);
+          updateCodeToggleUI(block);
+        }
       });
     }
         function syncCodeEditableState() {
@@ -37148,7 +37200,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
     });
 
-    function setEditable(canEdit, animateOpen = false) {
+    function setEditable(canEdit, animateOpen = false, capturing = false) {
       if (!canEdit) {
         hideHoverLinkPencil(true);
         document.querySelectorAll('.tg-paste-link-bar, .tg-link-btn-edit-bar, .tg-paste-code-suggest').forEach(el => {
@@ -37295,7 +37347,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       if (typeof syncNewPostAuthorPickerUI === 'function') syncNewPostAuthorPickerUI();
       updateFixedHeader(animateOpen);
       updateTitleSideLabel();
-      updatePublishState();
+      if (!capturing) updatePublishState();
     }
        function slugify(text) {
       const map = {'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'};
@@ -37357,7 +37409,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         titleSideLabel.classList.add('is-hiding');
         storyEl.classList.add('is-hiding-code-del');
       }
-      setEditable(true, inMiddle);
+      setEditable(true, inMiddle, true);
       setActionBtnText('ОПУБЛИКОВАТЬ');
       delete metaInfoEl.dataset.chosenAuthor;
       storyUndoStack.length = 0;
@@ -37416,14 +37468,16 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         } catch (err) {}
       }
 
-      if (currentSlug && !hasUnsavedChanges()) {
+      if (currentSlug) {
         try {
           const freshSnap = await db.collection('articles').doc(currentSlug).get();
-          if (freshSnap.exists && !isViewMode && !hasUnsavedChanges()) {
+          if (freshSnap.exists && !isViewMode && freshSnap.id === currentSlug) {
                         const fresh = freshSnap.data();
             const freshTs = Number(fresh.updatedAt) || 0;
-            if (freshTs > currentArticleUpdatedAt) {
-              const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
+            if (freshTs > currentArticleUpdatedAt && !hasUnsavedChanges()) {
+              const editingSlug = currentSlug;
+              const freshStoryHtml = await hydrateChunkedStory(editingSlug, fresh);
+              if (isViewMode || currentSlug !== editingSlug || hasUnsavedChanges()) return;
               titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
               storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
               storyUndoStack.length = storyRedoStack.length = 0;
