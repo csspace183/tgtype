@@ -1451,7 +1451,21 @@
     .toolbar-row:not(.view-mode):has(#backupLabel[data-session]){padding-bottom:33px;margin-bottom:0}
     .editor-header.is-fixed:has(#backupLabel[data-session]){padding-bottom:0}
     #backupLabel:hover{color:var(--text)}
-    #backupLabel[data-on="true"]::before{content:"✓ ";color:#56bb7c}
+    #backupCloud{width:30px;height:32px;padding:0;border:0;background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer;flex:none}
+    #backupCloud[hidden],.view-mode #backupCloud{display:none}
+    #backupCloud svg{grid-area:1/1;transition:opacity .22s ease,transform .28s ease}
+    #backupCloud .on{color:#55bf84}
+    #backupCloud[data-on=true] .off,#backupCloud:not([data-on=true]) .on{opacity:0;transform:scale(.8)}
+    #backupCloud:hover{background:var(--hover-bg);border-radius:8px}
+    #backupLabel[data-on=true]::before{content:"";width:11px;height:6px;border:solid #55bf84;border-width:0 0 2px 2px;transform:translateY(-2px) rotate(-45deg);margin-right:3px}
+    #backupLabel[data-on=false]{color:#db736c}
+    #backupLabel span{min-width:5.2ch;text-align:left;font-variant-numeric:tabular-nums}
+    @keyframes backupRoll{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+    @media(prefers-reduced-motion:no-preference){#backupLabel span{animation:backupRoll .27s ease-out}}
+    @media(prefers-reduced-motion:reduce){#backupCloud svg{transition:none}}
+    #backupMenu #backupTimes{background:var(--hover-bg);border-radius:11px;padding:3px;gap:0}
+    #backupMenu #backupTimes button{flex:1;padding:7px 0;border-radius:8px;border-color:transparent;font-size:12px;white-space:nowrap;color:var(--muted)}
+    #backupMenu #backupTimes button[aria-pressed=true]{background:var(--border);color:var(--text);font-weight:600}
     .view-mode #backupLabel,.publish-group:has(.title-error-hint.show) #backupLabel{display:none}
     #backupMenu{position:fixed;z-index:10000;width:min(298px,94vw);padding:16px;box-sizing:border-box;background:var(--surface,#252525);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 10px 32px #0005;font:14px/1.5 system-ui}
     #backupMenu header{display:flex;align-items:center;justify-content:space-between;font-weight:650;padding-bottom:12px;border-bottom:1px solid var(--border)}
@@ -1460,7 +1474,7 @@
     #backupMenu button[aria-pressed=true]{background:var(--accent,#9e86ff);color:#17151e}
     #backupMenu button:disabled{opacity:.5;cursor:default}
     #backupMenu #backupSwitch{width:38px;height:22px;padding:2px;background:#777}
-    #backupMenu #backupSwitch[aria-checked=true]{background:var(--accent,#9e86ff)}
+    #backupMenu #backupSwitch[aria-checked=true]{background:#419b68}
     #backupSwitch:before{content:"";display:block;width:16px;height:16px;border-radius:50%;background:white}
     #backupSwitch[aria-checked=true]:before{margin-left:auto}
     #backupTimes{display:flex;justify-content:space-between;gap:3px;margin-top:8px}
@@ -37866,13 +37880,39 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     backupLabel.id = 'backupLabel';
     backupLabel.hidden = true;
     backupLabel.setAttribute('aria-expanded','false');
-    actionBtn.after(backupLabel);
+    const backupCloud=document.createElement('button');
+    backupCloud.type='button';
+    backupCloud.id='backupCloud';
+    backupCloud.hidden=true;
+    backupCloud.setAttribute('aria-expanded','false');
+    for(const el of [backupCloud,backupLabel])el.setAttribute('aria-controls','backupMenu');
+    backupCloud.innerHTML='<svg class="off" aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 3l18 18M6 9a5 5 0 0 0 0 10h10M9 4.5A7 7 0 0 1 19 9a5 5 0 0 1 2 8"/></svg><svg class="on" aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 19H6a4.6 4.6 0 0 1-.6-9.16A6.8 6.8 0 0 1 18.7 9a5.1 5.1 0 0 1-.8 10H16M8.5 15l2.5 2.5 5-5"/></svg>';
+    actionBtn.after(backupCloud,backupLabel);
+    function backupTime(n){return n<60?n+' сек':n/60+' мин'}
+    function renderBackup(n,error=false){
+      const on=n>0;
+      backupCloud.dataset.on=String(on&&!error);
+      backupLabel.dataset.on=String(on&&!error);
+      const desc=error?'Не удалось сохранить черновик':on?'Автосохранение · '+backupTime(n):'Автосохранение отключено';
+      backupCloud.title=desc+' — настройки';
+      backupCloud.setAttribute('aria-label',backupCloud.title);
+      if(backupLabel.textContent!==desc){
+        if(on&&!error){
+          const value=document.createElement('span');
+          value.textContent=backupTime(n);
+          backupLabel.replaceChildren('Автосохранение · ',value);
+        }else backupLabel.textContent=error?desc:'';
+      }
+      centerBackupLabel();
+    }
     function centerBackupLabel(){
       const visible = !!backupSession && !isViewMode && actionBtn.offsetWidth > 0 &&
         !actionBtn.disabled && !actionBtn.classList.contains('is-saved') &&
         getComputedStyle(actionBtn).visibility !== 'hidden';
-      backupLabel.hidden = !visible;
-      if(!visible){closeBackupMenu();return;}
+      backupCloud.hidden = !backupSession || isViewMode;
+      backupLabel.hidden = !visible || !backupSession?.seconds;
+      if(backupCloud.hidden){closeBackupMenu();return;}
+      if(backupLabel.hidden)return;
       const center=actionBtn.offsetLeft+actionBtn.offsetWidth/2;
       const x=actionBtn.parentElement.getBoundingClientRect().left;
       const half=backupLabel.offsetWidth/2+6;
@@ -37897,6 +37937,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     }
     function closeBackupMenu(){
       backupMenu.hidden=true;
+      backupCloud.setAttribute("aria-expanded","false");
       backupLabel.setAttribute('aria-expanded','false');
     }
     function stopEditBackup(clear){
@@ -37906,6 +37947,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         try { localStorage.removeItem(backupSession.key); } catch {}
       }
       backupSession=null;
+      backupCloud.hidden=true;
       backupLabel.removeAttribute("data-session");
       closeBackupMenu();
       backupLabel.hidden=true;
@@ -37930,9 +37972,10 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         session.last=data;
         backupLabel.dataset.on='true';
         backupLabel.title='Черновик сохранён на устройстве в '+new Date().toLocaleTimeString('ru');
-        backupLabel.textContent='Автосохранение включено';
+        renderBackup(session.seconds);
       } catch {
-        backupLabel.textContent='Не удалось сохранить черновик';
+        renderBackup(session.seconds,true);
+        backupLabel.title='Не удалось сохранить черновик';
         backupLabel.dataset.on='false';
       }
     }
@@ -37942,7 +37985,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const on=backupAllowed() && backupIntervals.includes(seconds);
       backupSession.seconds=on?seconds:0;
       backupLabel.dataset.on=String(on);
-      backupLabel.textContent=on?'Автосохранение включено':'Автосохранение отключено';
+      renderBackup(backupSession.seconds);
       backupLabel.title='Настройки автосохранения';
       if(on)backupTimer=setInterval(writeBackup,seconds*1000);
     }
@@ -38016,20 +38059,21 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         for(const n of backupIntervals){
           const btn=document.createElement('button');
           btn.type='button';
-          btn.textContent=n<60?n+' сек':n/60+' мин';
+          btn.textContent=backupTime(n);
           btn.setAttribute('aria-pressed',String(n===s.seconds));
           btn.onclick=()=>choose(n);
           backupMenu.querySelector('#backupTimes').append(btn);
         }
       }
+      backupCloud.setAttribute('aria-expanded','true');
       backupLabel.setAttribute('aria-expanded','true');
       backupMenu.hidden=false;
-      const r=backupLabel.getBoundingClientRect(),w=backupMenu.offsetWidth,h=backupMenu.offsetHeight;
+      const r=(backupLabel.offsetWidth?backupLabel:backupCloud).getBoundingClientRect(),w=backupMenu.offsetWidth,h=backupMenu.offsetHeight;
       backupMenu.style.left=Math.max(6,Math.min(innerWidth-w-6,r.right-w))+'px';
       backupMenu.style.top=Math.max(6,r.bottom+h+12>innerHeight?r.top-h-8:r.bottom+8)+'px';
     }
-    backupLabel.onclick=()=>backupMenu.hidden?openBackupMenu():closeBackupMenu();
-    document.addEventListener('pointerdown',e=>{if(!backupMenu.contains(e.target)&&!backupLabel.contains(e.target))closeBackupMenu()},true);
+    backupCloud.onclick=backupLabel.onclick=()=>backupMenu.hidden?openBackupMenu():closeBackupMenu();
+    document.addEventListener('pointerdown',e=>{if(!backupMenu.contains(e.target)&&!backupCloud.contains(e.target)&&!backupLabel.contains(e.target))closeBackupMenu()},true);
     document.addEventListener('keydown',e=>{if(e.key==='Escape')closeBackupMenu()});
     window.addEventListener('resize',closeBackupMenu);
     window.addEventListener('scroll',closeBackupMenu);
