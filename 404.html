@@ -13443,11 +13443,11 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       heldBlockDelete = e.key;
-      removePickedStoryBlocks(blocks);
+      removePickedStoryBlocks(blocks, false, e.key === 'Delete');
       return true;
     }
 
-    function removePickedStoryBlocks(blocks, cutting = false) {
+    function removePickedStoryBlocks(blocks, cutting = false, forward = false) {
       if (!blocks.length || !blocks.every(b => storyEl.contains(b) && isEdgeTargetBlock(b))) return;
       const sel = window.getSelection();
       const targets = new Set(blocks);
@@ -13484,17 +13484,21 @@
       sel?.removeAllRanges();
       for (const block of targets) block.remove();
       storyEl.focus({preventScroll:true});
-      // Anchor outside the removed widget, without inserting a spacer or editing adjacent text.
       const next = firstLineNode(parent.childNodes[offset]);
-      if (isEdgeTargetBlock(next)) {
-        placeCaretAtBlockEdge(next, 'before');
-      } else if (next?.nodeType === 3 || next?.matches?.('p,div,h1,h2,h3,h4,h5,h6,blockquote')) {
-        sel?.collapse(next, 0);
+      let prev = parent.childNodes[offset - 1];
+      while (prev && (prev.nodeType === 8 || (prev.nodeType === 3 &&
+             !prev.data.replace(/[\u200B\uFEFF]/g,'')))) prev = prev.previousSibling;
+      const end = !!prev && (!forward || !next);
+      const dest = end ? prev : next;
+      if (isEdgeTargetBlock(dest)) {
+        placeCaretAtBlockEdge(dest, end ? 'after' : 'before');
+      } else if (dest?.nodeType === 3) {
+        sel?.collapse(dest, end ? dest.data.length : 0);
+      } else if (dest && dest.nodeName !== 'BR' && dest.contentEditable !== 'false') {
+        const last = dest.childNodes.length;
+        sel?.collapse(dest, end ? last - Number(dest.lastChild?.nodeName === 'BR') : 0);
       } else {
-        const prev = parent.childNodes[offset - 1];
-        if (!next && isEdgeTargetBlock(prev)) placeCaretAtBlockEdge(prev, 'after');
-        else if (!next && prev && (prev.nodeType === 3 || prev.matches?.('p,div,h1,h2,h3,h4,h5,h6,blockquote'))) placeCaretAtEnd(prev);
-        else sel?.collapse(parent, Math.min(offset, parent.childNodes.length));
+        sel?.collapse(parent, Math.min(offset, parent.childNodes.length));
       }
       finishCardRemoval();
     }
@@ -13585,6 +13589,18 @@
           if (touchesMedia) {
             e.preventDefault();
             e.stopImmediatePropagation();
+            if (selectedBlocks.length) {
+              const fragment = r?.cloneContents();
+              const widgets = fragment ? Array.from(fragment.querySelectorAll('*')).filter(isEdgeTargetBlock) : [];
+              widgets.forEach(n => n.remove());
+              if (!fragment || (widgets.length === selectedBlocks.length &&
+                  !fragment.textContent.replace(/[\u200B\uFEFF]/g,'') &&
+                  !fragment.querySelector('img,iframe,audio,video,hr,br,table,li'))) {
+                heldBlockDelete = e.key;
+                removePickedStoryBlocks(selectedBlocks, false, e.key === 'Delete');
+                return;
+              }
+            }
             pushStoryUndoState();
             const isFullSelect = r && r.startContainer === storyEl && r.startOffset === 0 && r.endContainer === storyEl && r.endOffset === storyEl.childNodes.length;
             if (isFullSelect) {
@@ -13627,31 +13643,11 @@
         if (e.key === 'Backspace' || e.key === 'Delete') {
           e.preventDefault();
           e.stopImmediatePropagation();
-          if (side === 'after' && e.key === 'Backspace') {
-            clearEdgeCaret();
-            const p = document.createElement('p');
-            p.innerHTML = '<br>';
-            activeEdge.replaceWith(p);
-            if (sel) {
-              const r = document.createRange();
-              r.setStart(p, 0);
-              r.collapse(true);
-              sel.removeAllRanges();
-              sel.addRange(r);
-            }
-          } else if (side === 'before' && e.key === 'Delete') {
-            clearEdgeCaret();
-            const p = document.createElement('p');
-            p.innerHTML = '<br>';
-            activeEdge.replaceWith(p);
-            if (sel) {
-              const r = document.createRange();
-              r.setStart(p, 0);
-              r.collapse(true);
-              sel.removeAllRanges();
-              sel.addRange(r);
-            }
-                          } else if (side === 'before' && e.key === 'Backspace') {
+          if ((side === 'after' && e.key === 'Backspace') || (side === 'before' && e.key === 'Delete')) {
+            heldBlockDelete = e.key;
+            removePickedStoryBlocks([activeEdge], false, e.key === 'Delete');
+            return;
+          } else if (side === 'before' && e.key === 'Backspace') {
             const isEmptySpacerNode = n => {
               if (!n) return false;
               if (n.nodeType === 3) return !n.textContent.replace(/[\u200B\u00A0\s]/g, '');
