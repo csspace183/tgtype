@@ -12651,11 +12651,36 @@
       const codeInnerField = inCode && e.target.closest('code, .tg-code-lang, .tg-code-tag');
       if (codeInnerField) {
         const lockedScrollY = window.scrollY;
+        const headerField = codeInnerField.matches('.tg-code-lang, .tg-code-tag');
+        const keepHeaderSelection = ev => {
+          if (!headerField || codeInnerField.contains(ev.target)) return;
+          const sel = window.getSelection();
+          const rect = codeInnerField.getBoundingClientRect();
+          if (sel && codeInnerField.contains(sel.anchorNode) &&
+              (ev.clientX <= rect.left || ev.clientX >= rect.right)) {
+            const edge = document.createRange();
+            edge.selectNodeContents(codeInnerField);
+            edge.collapse(ev.clientX <= rect.left);
+            sel.extend(edge.startContainer, edge.startOffset);
+          }
+          // The browser sends the drag's click to the common ancestor of both endpoints.
+          const stopDragClick = click => {
+            if (!click.detail || click.button !== 0 || !storyEl.contains(click.target)) return;
+            click.preventDefault();
+            click.stopImmediatePropagation();
+          };
+          window.addEventListener('click', stopDragClick, true);
+          setTimeout(() => window.removeEventListener('click', stopDragClick, true), 0);
+        };
         const clampSelectionToField = () => {
           const sel = window.getSelection();
           if (!sel || !sel.rangeCount || sel.isCollapsed) return;
           const r = sel.getRangeAt(0);
           if (!codeInnerField.contains(r.startContainer) || !codeInnerField.contains(r.endContainer)) {
+            if (headerField && codeInnerField.contains(sel.anchorNode)) {
+              sel.extend(codeInnerField, codeInnerField.contains(r.startContainer) ? codeInnerField.childNodes.length : 0);
+              return;
+            }
             const clamped = document.createRange();
             if (codeInnerField.contains(r.startContainer)) {
               clamped.setStart(r.startContainer, r.startOffset);
@@ -12682,7 +12707,9 @@
           }
           clampSelectionToField();
         };
-        const onCodeMouseUp = () => {
+        const onCodeMouseUp = ev => {
+          if (ev.button !== 0) return;
+          keepHeaderSelection(ev);
           window.removeEventListener('mousemove', onCodeMouseMove, true);
           window.removeEventListener('mouseup', onCodeMouseUp, true);
           clampSelectionToField();
