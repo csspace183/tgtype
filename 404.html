@@ -1489,22 +1489,6 @@
     #backupSwitch:before{content:"";display:block;width:16px;height:16px;border-radius:50%;background:white}
     #backupSwitch[aria-checked=true]:before{margin-left:auto}
     #backupTimes{display:flex;justify-content:space-between;gap:3px;margin-top:8px}
-    .tg-gap-plus {
-      position:fixed;z-index:5;pointer-events:none;width:18px;height:18px;
-      border-radius:50%;opacity:0;color:#aaa;
-      background:linear-gradient(currentColor,currentColor) center/12px 2px no-repeat,
-                 linear-gradient(currentColor,currentColor) center/2px 12px no-repeat;
-      transform:translate(-50%,-50%) scale(.85);
-      transition:opacity 120ms ease,transform 120ms ease,color 120ms ease,background-color 120ms ease;
-    }
-    .tg-gap-plus.is-visible {
-      opacity:1;transform:translate(-50%,-50%) scale(1);
-      transition-duration:150ms,150ms,120ms,120ms;
-    }
-    .tg-gap-plus.is-hovered {
-      color:var(--text);background-color:color-mix(in srgb,var(--text) 10%,transparent);
-    }
-    @media(prefers-reduced-motion:reduce){.tg-gap-plus{transition:none}}
     .draft-state {
       position:absolute; top:calc(100% + 5px); right:0;
       display:flex; align-items:center; gap:4px;
@@ -15292,10 +15276,15 @@ document.addEventListener('click', e => {
     // Record the gap before native selection or focus changes the layout.
     const widgetGapGuide = document.createElement('div');
     widgetGapGuide.setAttribute('aria-hidden', 'true');
-    widgetGapGuide.className = 'tg-gap-plus';
+    widgetGapGuide.hidden = true;
+    widgetGapGuide.style.cssText = 'position:fixed;pointer-events:none;height:2px;z-index:5;background:transparent';
+    const widgetGapPlus = document.createElement('span');
+    widgetGapPlus.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:12px;height:12px;pointer-events:none;background:linear-gradient(#aaa,#aaa) center/12px 2px no-repeat,linear-gradient(#aaa,#aaa) center/2px 12px no-repeat';
+    widgetGapGuide.appendChild(widgetGapPlus);
     document.body.appendChild(widgetGapGuide);
     function hideWidgetGapGuide() {
-      widgetGapGuide.classList.remove('is-visible','is-hovered');
+      if (widgetGapGuide.hidden) return;
+      widgetGapGuide.hidden = true;
     }
     function previewWidgetGap(e) {
       if (e.buttons || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
@@ -15311,11 +15300,8 @@ document.addEventListener('click', e => {
       }
       const {left, right} = storyEl.getBoundingClientRect();
       if (e.clientX < left || e.clientX > right) return hideWidgetGapGuide();
-      const x = (left + right) / 2, y = Math.round((a.bottom + b.top) / 2);
-      widgetGapGuide.style.left = x + 'px';
-      widgetGapGuide.style.top = y + 'px';
-      widgetGapGuide.classList.add('is-visible');
-      widgetGapGuide.classList.toggle('is-hovered', Math.hypot(e.clientX-x,e.clientY-y) <= 9);
+      Object.assign(widgetGapGuide.style, {left:left+'px', width:(right-left)+'px', top:Math.round((a.bottom+b.top)/2-1)+'px'});
+      widgetGapGuide.hidden = false;
     }
     storyEl.addEventListener('mousemove', previewWidgetGap);
     storyEl.addEventListener('mouseleave', hideWidgetGapGuide);
