@@ -2823,7 +2823,7 @@
       opacity: 1;
       pointer-events: auto;
     }
-    .lightbox-overlay img {
+    .lightbox-overlay img, .lightbox-overlay canvas {
       width: 100vw;
       height: 100vh;
       max-width: 100vw;
@@ -2834,7 +2834,7 @@
       transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       object-fit: contain;
     }
-    .lightbox-overlay.open img {
+    .lightbox-overlay.open img, .lightbox-overlay.open canvas {
       transform: scale(1);
     }
         #story a, #story a:visited { color: var(--link); text-decoration: underline; cursor: pointer; }
@@ -9965,39 +9965,84 @@
     let photoIndex = -1;
     let photoHoldKey = '';
     let photoHoldTimer = 0;
+    let edgeTap = 0;
+    let edgeTime = 0;
+    let photoCanvas = null;
     function stopPhotoHold() {
       clearInterval(photoHoldTimer);
       photoHoldTimer = 0;
       photoHoldKey = '';
+      edgeTap = 0;
     }
+    function clearPhotoCanvas() {
+      if (photoCanvas) {
+        photoCanvas.remove();
+        photoCanvas.width = photoCanvas.height = 0;
+        photoCanvas = null;
+      }
+      lightboxImg.style.display = '';
+    }
+    function drawLoadedPhoto(photo) {
+      if (!photo.complete || !photo.naturalWidth || !photo.naturalHeight) return false;
+      const canvas = photoCanvas || document.createElement('canvas');
+      const scale = Math.min(1, 4096 / Math.max(photo.naturalWidth,photo.naturalHeight),
+        Math.sqrt(10000000 / (photo.naturalWidth * photo.naturalHeight)));
+      try {
+        canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(photo,0,0,canvas.width,canvas.height);
+      } catch {return false}
+      canvas.setAttribute('role','img');
+      canvas.setAttribute('aria-label',photo.alt || 'Фото');
+      if (!photoCanvas) lightboxOverlay.appendChild(canvas);
+      photoCanvas = canvas;
+      lightboxImg.style.display = 'none';
+      return true;
+    }
+    lightboxImg.addEventListener('error', () => {
+      if(photoIndex < 0 || !lightboxOverlay.classList.contains('open') || photoCanvas) return;
+      const photo=articlePhotos[photoIndex];
+      if(!lightboxImg.getAttribute('src') || lightboxImg.src !== (photo.currentSrc || photo.src))return;
+      if(!drawLoadedPhoto(photo))lightboxImg.alt='Не удалось загрузить фото';
+    });
     function showArticlePhoto(index) {
       const photo = articlePhotos[index];
       photoIndex = index;
+      const src=photo.currentSrc || photo.src;
       lightboxImg.alt = photo.alt || '';
-      lightboxImg.src = photo.currentSrc || photo.src;
+      // Keep native playback for animated formats. Reuse decoded JPEGs without a new URL request.
+      if ((/\.jpe?g(?:[?#]|$)/i.test(src) || /^data:image\/jpeg;/i.test(src)) && drawLoadedPhoto(photo)) {
+        lightboxImg.removeAttribute('src');
+        return;
+      }
+      clearPhotoCanvas();
+      lightboxImg.src = src;
     }
     function openArticlePhoto(photo) {
       stopPhotoHold();
       articlePhotos = Array.from(storyEl.querySelectorAll('img')).filter(img =>
-        img === photo || (img.getAttribute('src') && !img.closest('[hidden],.tg-img-edit-placeholder') &&
+        img === photo || (img.getAttribute('src') && !img.closest('[hidden],.tg-img-edit-placeholder,.tg-admin-img-ui') &&
           !(img.complete && !img.naturalWidth)));
       showArticlePhoto(articlePhotos.indexOf(photo));
       lightboxOverlay.classList.add('open');
     }
-    function stepPhoto(direction) {
+    function stepPhoto(direction, wrap = false) {
       if (!lightboxOverlay.classList.contains('open') || !isViewMode ||
           !storyEl.contains(articlePhotos[photoIndex])) {
         stopPhotoHold();
-        return;
+        return false;
       }
       const n = articlePhotos.length;
       for (let offset=1; offset<n; offset++) {
-        const index = (photoIndex + direction*offset + n) % n;
+        const raw = photoIndex + direction*offset;
+        if (!wrap && (raw<0 || raw>=n)) break;
+        const index = (raw+n)%n;
         const img = articlePhotos[index];
         if (!storyEl.contains(img) || (img.complete && !img.naturalWidth)) continue;
         showArticlePhoto(index);
-        return;
+        return true;
       }
+      return false;
     }
     window.addEventListener('keydown', e => {
       if (photoIndex < 0 || !lightboxOverlay.classList.contains('open') ||
@@ -10008,23 +10053,33 @@
       stopPhotoHold();
       photoHoldKey = e.key;
       const direction = e.key === 'ArrowRight' ? 1 : -1;
-      stepPhoto(direction);
-      if (photoHoldKey) photoHoldTimer = setInterval(() => stepPhoto(direction), 1500);
+      if (!stepPhoto(direction)) {
+        edgeTap = direction;
+        edgeTime = performance.now();
+        return;
+      }
+      photoHoldTimer = setInterval(() => {
+        if (!stepPhoto(direction)) stopPhotoHold();
+      }, 1500);
     }, true);
     window.addEventListener('keyup', e => {
-      if (e.key === photoHoldKey) stopPhotoHold();
+      if (e.key !== photoHoldKey) return;
+      const wrap = edgeTap && performance.now()-edgeTime < 500;
+      if (wrap) stepPhoto(edgeTap,true);
+      stopPhotoHold();
     }, true);
     window.addEventListener('blur', stopPhotoHold);
     document.addEventListener('visibilitychange', stopPhotoHold);
     function closeLightbox() {
       stopPhotoHold();
+      clearPhotoCanvas();
       articlePhotos = [];
       photoIndex = -1;
       lightboxImg.alt = '';
       lightboxOverlay.classList.remove('open');
       setTimeout(() => {
         if (!lightboxOverlay.classList.contains('open')) {
-          lightboxImg.src = '';
+          lightboxImg.removeAttribute('src');
         }
       }, 220);
     }
@@ -18707,7 +18762,7 @@ if (text) {
 
       if (!rootEl) return;
       rootEl.querySelectorAll('img').forEach(img => {
-        if (img.dataset.tgLoadBound === '1') return;
+        if (img.closest('#lightboxOverlay') || img.dataset.tgLoadBound === '1') return;
         let src = (img.getAttribute('src') || '').trim();
         if (!src || src.startsWith('data:image/')) return;
         img.dataset.tgLoadBound = '1';
@@ -19380,7 +19435,7 @@ if (text) {
     }
 
     function handleBlockedRegionalMedia(mediaEl, reasonMsg = 'Ошибка сети / блокировка хоста') {
-      if (!mediaEl || mediaEl.dataset.tgFallbackActive === '1' || mediaEl.dataset.tgFallbackDone === '1') return;
+      if (!mediaEl || mediaEl.closest('#lightboxOverlay') || mediaEl.dataset.tgFallbackActive === '1' || mediaEl.dataset.tgFallbackDone === '1') return;
       if (!isViewMode && !isSmsRoute) return;
       const origSrc = (mediaEl.dataset.tgOrigSrc || mediaEl.currentSrc || mediaEl.getAttribute('src') || '').trim();
       if (!EXTERNAL_MEDIA_HOST_RE.test(origSrc)) return;
