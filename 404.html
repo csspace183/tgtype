@@ -15293,8 +15293,7 @@ document.addEventListener('click', e => {
 
         if (canEditHere && isJustClick && !isInteractiveTarget) {
           e.preventDefault();
-          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock,
-            musicCard, trackTitle: musicCard && e.target.closest('.tg-cloud-audio-title') });
+          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock, musicCard });
           return;
         }
       }
@@ -17533,14 +17532,15 @@ if (text) {
       if (articleTracks().some(a => a !== audio && !a.paused)) return;
       moveArticleTrack(audio, 1);
     }, true);
-    let autoplayedAudioEl = null;
-    function initCustomAudioPlayers(rootEl = storyEl) {
+    let articleAudioOpened = false;
+    function initCustomAudioPlayers(rootEl = storyEl, openingArticle = false) {
       const scopeEl = rootEl || storyEl;
       const audioCards = Array.from(scopeEl.querySelectorAll('.tg-cloud-media.is-audio')).filter(c => c.querySelector('audio'));
       audioCards.forEach(card => {
 
         const audio = card.querySelector('audio');
         if (!audio) return;
+        const audioStateKnown = playerBindings.has(audio);
         playerBindings.get(audio)?.abort();
         const binding = new AbortController();
         playerBindings.set(audio, binding);
@@ -17613,14 +17613,16 @@ if (text) {
         const rawSavedVol = localStorage.getItem('tgtype_audio_vol');
         const savedVol = rawSavedVol !== null ? Number(rawSavedVol) : 1;
         if (!isNaN(savedVol) && savedVol >= 0 && savedVol <= 1) {
-          audio.volume = savedVol;
+          if (!audioStateKnown) audio.volume = savedVol;
           volEl.value = String(savedVol);
         } else {
-          audio.volume = 1;
+          if (!audioStateKnown) audio.volume = 1;
           volEl.value = '1';
         }
+        volEl.value = String(audio.muted ? 0 : audio.volume);
+        if (audio.muted || !audio.volume) muteBtn.innerHTML = AP_VOL_OFF_SVG;
         paintRangeFill(seekEl, 0);
-        paintRangeFill(volEl, audio.volume * 100);
+        paintRangeFill(volEl, Number(volEl.value) * 100);
 
         const syncTimeUI = () => {
           const cur = audio.currentTime || 0;
@@ -17749,11 +17751,12 @@ if (text) {
           localStorage.setItem('tgtype_audio_slugs_v1', JSON.stringify(map));
         } catch (e) {}
       }
-     if (isArticleReadContext && audioCards.length >= 1 && isAudioAutoplayEnabled()) {
+      if (!openingArticle || articleAudioOpened) return;
+      articleAudioOpened = true;
+      if (isArticleReadContext && audioCards.length >= 1 && isAudioAutoplayEnabled()) {
         const firstCard = audioCards[0];
         const singleAudio = firstCard.querySelector('audio');
-        if (singleAudio && singleAudio.src && autoplayedAudioEl !== singleAudio) {
-          autoplayedAudioEl = singleAudio;
+        if (singleAudio && singleAudio.src) {
           singleAudio.preload = 'auto';
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 
@@ -17812,10 +17815,6 @@ if (text) {
               });
             };
             tryPcPlay();
-            if (singleAudio.readyState < 3) {
-              singleAudio.addEventListener('loadeddata', tryPcPlay, { once: true });
-              singleAudio.addEventListener('canplay', tryPcPlay, { once: true });
-            }
           }
         }
       }
@@ -36585,7 +36584,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           setStatus('');
           setActionBtnText('РЕДАКТИРОВАТЬ');
           isViewMode = true;
-          initCustomAudioPlayers();
+          initCustomAudioPlayers(storyEl, true);
 
           captureInitialSnapshot();
           attachImageLoadPlaceholders(storyEl);
@@ -36646,7 +36645,21 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const storyTopBefore = storyEl.getBoundingClientRect().top;
                    if (restoreInitial) {
         titleEl.innerHTML = initialSnapshot.title;
-        storyEl.innerHTML = initialSnapshot.story;
+        // Keep live media nodes while restoring the saved article markup.
+        const tracksByUrl = new Map();
+        const trackSelector = '.tg-cloud-media.is-audio audio[src]';
+        for (const track of storyEl.querySelectorAll(trackSelector)) {
+          if (!tracksByUrl.has(track.src)) tracksByUrl.set(track.src, []);
+          tracksByUrl.get(track.src).push(track);
+        }
+        const restored = document.createElement('div');
+        restored.innerHTML = initialSnapshot.story;
+        for (const placeholder of restored.querySelectorAll(trackSelector)) {
+          const track = tracksByUrl.get(placeholder.src)?.shift();
+          if (track) placeholder.replaceWith(track);
+        }
+        for (const unused of tracksByUrl.values()) unused.forEach(track => track.pause());
+        storyEl.replaceChildren(...restored.childNodes);
         try {
           currentArticleTags = JSON.parse(initialSnapshot.tags || '[]').map(normalizeSingleTag).filter(Boolean).slice(0, 5);
         } catch (e) {
@@ -37441,7 +37454,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const storyTopBefore = storyEl.getBoundingClientRect().top;
       const musicAnchor = clickPoint?.musicCard;
       const musicTop = musicAnchor?.getBoundingClientRect().top;
-      const header = clickPoint?.codeHeader || clickPoint?.trackTitle;
+      const header = clickPoint?.codeHeader;
       const clickedBlock = clickPoint?.codeBlock;
       const clickedCode = !header && clickedBlock?.querySelector('code');
       const codeOffset = clickedCode ? headerCaretOffset(clickedCode, clickPoint.x, clickPoint.y) : null;
@@ -37482,12 +37495,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       if (header && storyEl.contains(header)) {
         header.focus({ preventScroll: true });
         setCaretOffsetIn(header, offsetInHeader);
-      } else if (clickPoint?.musicCard && storyEl.contains(clickPoint.musicCard)) {
-        const card = clickPoint.musicCard;
-        const bounds = card.getBoundingClientRect();
+      } else if (musicAnchor) {
+        clearEdgeCaret();
         storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
-        card.classList.add('is-selected-block');
-        placeCaretAtBlockEdge(card, clickPoint.x < bounds.left + bounds.width / 2 ? 'before' : 'after', true);
+        if (storyEl.contains(document.activeElement)) document.activeElement.blur();
+        window.getSelection()?.removeAllRanges();
       } else if (clickedCode && storyEl.contains(clickedCode)) {
         clickedBlock.classList.remove('is-collapsed');
         updateCodeToggleUI(clickedBlock);
