@@ -13294,8 +13294,24 @@
       clearEdgeCaret();
       storyEl.querySelectorAll('.is-selected-block').forEach(b => b.classList.remove('is-selected-block'));
       pushStoryUndoState();
+      let prev = line.previousSibling;
+      while (prev && (prev.nodeType === 8 || prev.classList?.contains('tg-edge-anchor') ||
+             (prev.nodeType === 3 && !prev.textContent.replace(/[\u200B\uFEFF\r\n]/g, '')))) {
+        prev = prev.previousSibling;
+      }
       line.remove();
-      placeCaretAtBlockEdge(next, 'before');
+      if (!prev) {
+        placeCaretAtBlockEdge(next, 'before');
+      } else if (isEdgeTargetBlock(prev)) {
+        placeCaretAtBlockEdge(prev, 'after');
+      } else if (prev.nodeName === 'BR' || prev.contentEditable === 'false') {
+        sel.collapse(storyEl, Array.prototype.indexOf.call(storyEl.childNodes, prev) +
+          (prev.nodeName === 'BR' ? 0 : 1));
+      } else if (prev.lastChild?.nodeName === 'BR') {
+        sel.collapse(prev, prev.childNodes.length - 1);
+      } else {
+        placeCaretAtEnd(prev);
+      }
       updatePublishState();
       saveDraftToLocal();
       return true;
