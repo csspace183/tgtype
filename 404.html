@@ -215,7 +215,10 @@
       }
 
       const borderHex = validHex(found.borderColor, '');
-      if (borderHex) {
+      if (found.borderEnabled === false) {
+        root.style.setProperty('--border', 'transparent');
+        root.style.setProperty('--border-light', 'transparent');
+      } else if (borderHex) {
         root.style.setProperty('--border', borderHex);
         root.style.setProperty('--border-light', shiftHex(borderHex, isDarkBase ? -10 : 12));
       } else {
@@ -464,6 +467,7 @@
       surfaceColor: "#FAFAFA",
       borderColor: "#E0E0E0",
       textColor: "#222222",
+      borderEnabled: true,
       codeNumbers: true,
       codeInnerLines: true,
       codeHeaderColor: "#EEF1F5",
@@ -508,6 +512,7 @@
       surfaceColor: "#252525",
       borderColor: "#363636",
       textColor: "#E4E4E4",
+      borderEnabled: true,
       codeNumbers: true,
       codeInnerLines: true,
       codeHeaderColor: "#252629",
@@ -1510,6 +1515,38 @@
     #panelCustomThemesList .theme-choice-name{font-size:11px;line-height:1.15}
     #panelCustomThemesList .theme-card-hover-actions{right:0}
     #panelCustomThemesList .theme-choice-card.is-theme-drag-over .theme-choice-swatch{outline:2px dashed #58a6ff}
+    #panelCustomThemesList.pinned-themes {
+      border-top:0 !important;
+      padding:2px 0 5px !important;
+      background:linear-gradient(to bottom,transparent,var(--bg) 14px) !important;
+    }
+    #panelCustomThemesList.pinned-themes .theme-choice-card {gap:4px;padding-top:17px}
+    #panelCustomThemesList.pinned-themes .theme-bar-tools {padding-top:8px}
+    #panelCustomThemesList.pinned-themes.is-floating:not(.all-rows) {
+      align-items:end;
+      padding-top:5px !important;
+    }
+    #panelCustomThemesList.pinned-themes.is-floating:not(.all-rows) .theme-cards-grid {align-items:flex-end}
+    #panelCustomThemesList.pinned-themes.is-floating:not(.all-rows) .theme-choice-card {
+      flex-direction:column-reverse;padding-top:9px;
+    }
+    #panelCustomThemesList.pinned-themes.is-floating:not(.all-rows) .theme-choice-card:hover {transform:none}
+    #panelCustomThemesList.is-floating:not(.all-rows) .theme-choice-name {display:none}
+    #panelCustomThemesList.is-floating:not(.all-rows) .theme-prem-pill,
+    #panelCustomThemesList.is-floating:not(.all-rows) .theme-card-hover-actions {visibility:hidden}
+    #panelCustomThemesList.is-floating:not(.all-rows):is(.show-names,:has(.theme-cards-grid :focus-visible)) .theme-choice-card {padding-top:18px}
+    #panelCustomThemesList.is-floating:not(.all-rows):is(.show-names,:has(.theme-cards-grid :focus-visible)) .theme-choice-name {display:block}
+    #panelCustomThemesList.is-floating:not(.all-rows):is(.show-names,:has(.theme-cards-grid :focus-visible)) :is(.theme-prem-pill,.theme-card-hover-actions) {visibility:visible}
+    #panelCustomThemesList .theme-names-btn {display:none}
+    @media (hover:hover) and (pointer:fine) {
+      #panelCustomThemesList.is-floating:not(.all-rows) .theme-cards-grid:hover .theme-choice-card {padding-top:18px}
+      #panelCustomThemesList.is-floating:not(.all-rows) .theme-cards-grid:hover .theme-choice-name {display:block}
+      #panelCustomThemesList.is-floating:not(.all-rows) .theme-cards-grid:hover :is(.theme-prem-pill,.theme-card-hover-actions) {visibility:visible}
+    }
+    @media (hover:none), (pointer:coarse) {
+      #panelCustomThemesList.is-floating:not(.all-rows) .theme-names-btn {display:inline-flex;font-size:11px;padding:3px 8px}
+    }
+    #panelCustomThemesList.is-floating .theme-choice-card:hover .theme-prem-pill:has(+ .theme-card-hover-actions) {visibility:hidden !important}
     .view-mode #backupLabel,.publish-group:has(.title-error-hint.show) #backupLabel{display:none}
     #backupMenu{position:fixed;z-index:10000;width:min(298px,94vw);padding:16px;box-sizing:border-box;background:var(--surface,#252525);color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 10px 32px #0005;font:14px/1.5 system-ui}
     #backupMenu header{display:flex;align-items:center;justify-content:space-between;font-weight:650;padding-bottom:12px;border-bottom:1px solid var(--border)}
@@ -26809,17 +26846,6 @@ updatePreview(theme);
               </div>
 
               <div class="theme-palette-item">
-                <span style="font-size:12px; color:var(--muted);">Цвет обводки:</span>
-                <div class="theme-palette-item-controls">
-                  <button type="button" class="theme-reset-dot-btn" data-reset-for="border" title="Сбросить цвет">↺</button>
-                  <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет рамок">
-                    <input type="color" id="newThemeBorderPicker" value="#262626">
-                  </span>
-                  <input type="text" id="newThemeBorderHexInput" class="theme-hex-mini" value="#262626" maxlength="7">
-                </div>
-              </div>
-
-              <div class="theme-palette-item">
                 <span style="font-size:12px; color:var(--muted);">Цвет текста:</span>
                 <div class="theme-palette-item-controls">
                   <button type="button" class="theme-reset-dot-btn" data-reset-for="text" title="Сбросить цвет">↺</button>
@@ -26829,6 +26855,20 @@ updatePreview(theme);
                   <input type="text" id="newThemeTextHexInput" class="theme-hex-mini" value="#e4e4e4" maxlength="7">
                 </div>
               </div>
+
+              <div class="theme-palette-item">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">Цвет обводки:
+                  <input type="checkbox" id="newThemeBorderEnabledCheck" checked style="margin:0; accent-color:#58a6ff; cursor:pointer;">
+                </label>
+                <div class="theme-palette-item-controls">
+                  <button type="button" class="theme-reset-dot-btn" data-reset-for="border" title="Сбросить цвет">↺</button>
+                  <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет рамок">
+                    <input type="color" id="newThemeBorderPicker" value="#262626">
+                  </span>
+                  <input type="text" id="newThemeBorderHexInput" class="theme-hex-mini" value="#262626" maxlength="7">
+                </div>
+              </div>
+
               <div class="theme-palette-item" style="flex-direction:column; align-items:stretch; gap:8px;" title="Настройки оформления блоков кода: внутренние линии, верхняя/нижняя панель, содержимое и колонка нумерации строк">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
                                     <span style="font-size:12px; font-weight:600; color:var(--muted);">Блоки кода:</span>
@@ -29060,6 +29100,7 @@ updatePreview(theme);
       const newThemeBorderHexInput = wrap.querySelector('#newThemeBorderHexInput');
       const newThemeTextPicker = wrap.querySelector('#newThemeTextPicker');
       const newThemeTextHexInput = wrap.querySelector('#newThemeTextHexInput');
+      const newThemeBorderEnabledCheck = wrap.querySelector('#newThemeBorderEnabledCheck');
       const newThemeCodeNumbersCheck = wrap.querySelector('#newThemeCodeNumbersCheck');
       const newThemeCodeInnerLinesCheck = wrap.querySelector('#newThemeCodeInnerLinesCheck');
       const newThemeCodeHeaderPicker = wrap.querySelector('#newThemeCodeHeaderPicker');
@@ -29890,6 +29931,7 @@ updatePreview(theme);
         surfaceColor: String(newThemeSurfaceHexInput?.value || '').trim().toUpperCase(),
         borderColor: String(newThemeBorderHexInput?.value || '').trim().toUpperCase(),
         textColor: String(newThemeTextHexInput?.value || '').trim().toUpperCase(),
+        borderEnabled: newThemeBorderEnabledCheck ? Boolean(newThemeBorderEnabledCheck.checked) : true,
         codeNumbers: newThemeCodeNumbersCheck ? Boolean(newThemeCodeNumbersCheck.checked) : true,
         codeInnerLines: newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true,
         codeHeaderColor: String(newThemeCodeHeaderHexInput?.value || '').trim().toUpperCase(),
@@ -29976,6 +30018,7 @@ updatePreview(theme);
           surfaceColor: readValidHex(newThemeSurfaceHexInput, '#121212'),
           borderColor: mainBordVal,
           textColor: readValidHex(newThemeTextHexInput, '#E4E4E4'),
+          borderEnabled: newThemeBorderEnabledCheck ? Boolean(newThemeBorderEnabledCheck.checked) : true,
           codeNumbers: newThemeCodeNumbersCheck ? Boolean(newThemeCodeNumbersCheck.checked) : true,
           codeInnerLines: newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true,
           codeHeaderColor: readValidHex(newThemeCodeHeaderHexInput, codeBodyVal),
@@ -30032,6 +30075,7 @@ updatePreview(theme);
           if (tMainBord !== draft.borderColor) return false;
           if (normHex(t.textColor, '#E4E4E4') !== draft.textColor) return false;
           const tCodeBody = normHex(t.codeColor, '#0D0F12');
+          if ((t.borderEnabled !== false) !== Boolean(draft.borderEnabled)) return false;
           if ((t.codeNumbers !== false) !== Boolean(draft.codeNumbers)) return false;
           if ((t.codeInnerLines !== false) !== Boolean(draft.codeInnerLines)) return false;
           if (normHex(t.codeHeaderColor, tCodeBody) !== draft.codeHeaderColor) return false;
@@ -30115,6 +30159,9 @@ updatePreview(theme);
         card: [newThemeCardPicker, newThemeCardHexInput]
       };
                        const syncCardControlsState = () => {
+        const borderControls = newThemeBorderPicker.closest('.theme-palette-item-controls');
+        borderControls.inert = !newThemeBorderEnabledCheck.checked;
+        borderControls.style.opacity = newThemeBorderEnabledCheck.checked ? '1' : '0.45';
         const isInnerLinesOn = newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true;
         if (newThemeCodeInnerControls) {
           newThemeCodeInnerControls.style.opacity = isInnerLinesOn ? '1' : '0.45';
@@ -30199,6 +30246,7 @@ updatePreview(theme);
         setPickerHexVal(newThemeSurfacePicker, newThemeSurfaceHexInput, thm.surfaceColor, '#121212');
         setPickerHexVal(newThemeBorderPicker, newThemeBorderHexInput, thm.borderColor, '#262626');
         setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, thm.textColor, '#E4E4E4');
+        if (newThemeBorderEnabledCheck) newThemeBorderEnabledCheck.checked = thm.borderEnabled !== false;
         if (newThemeCodeNumbersCheck) newThemeCodeNumbersCheck.checked = thm.codeNumbers !== false;
         if (newThemeCodeInnerLinesCheck) newThemeCodeInnerLinesCheck.checked = thm.codeInnerLines !== false;
         const resolvedCodeBody = /^#[0-9a-f]{6}$/i.test(String(thm.codeColor || '').trim())
@@ -30489,7 +30537,8 @@ updatePreview(theme);
         const isImg = newThemeTypeSelect?.value === 'image';
         const bgHex = readValidHex(newThemeColorHexInput, '#000000');
         const surfHex = readValidHex(newThemeSurfaceHexInput, '#121212');
-        const bordHex = readValidHex(newThemeBorderHexInput, '#262626');
+        const savedBorderHex = readValidHex(newThemeBorderHexInput, '#262626');
+        const bordHex = newThemeBorderEnabledCheck.checked ? savedBorderHex : 'transparent';
         const txtHex = readValidHex(newThemeTextHexInput, '#E4E4E4');
         const codeHex = readValidHex(newThemeCodeHexInput, '#0D0F12');
         const accentHex = readValidHex(newThemeAccentHexInput, '#9E86FF');
@@ -30664,7 +30713,7 @@ updatePreview(theme);
         const codeHeadHex = readValidHex(newThemeCodeHeaderHexInput, codeHex);
         const codeGutterHex = readValidHex(newThemeCodeGutterHexInput, codeHex);
                 const isCodeOuterOn = newThemeCodeOuterLinesCheck ? Boolean(newThemeCodeOuterLinesCheck.checked) : true;
-        const codeBordHex = readValidHex(newThemeCodeBorderHexInput, bordHex);
+        const codeBordHex = readValidHex(newThemeCodeBorderHexInput, savedBorderHex);
         const codeOuterBordHex = readValidHex(newThemeCodeOuterBorderHexInput, codeBordHex);
         if (themePrevMiniCode && themePrevMiniCodeHead) {
           themePrevMiniCode.style.background = codeHeadHex;
@@ -30820,6 +30869,10 @@ updatePreview(theme);
       };
       bindColorPair(newThemeColorPicker, newThemeColorHexInput);
       bindColorPair(newThemeSurfacePicker, newThemeSurfaceHexInput);
+      newThemeBorderEnabledCheck.addEventListener('change', () => {
+        syncCardControlsState();
+        updateLiveThemePreview();
+      });
       bindColorPair(newThemeBorderPicker, newThemeBorderHexInput);
       bindColorPair(newThemeTextPicker, newThemeTextHexInput);
       bindColorPair(newThemeCodeHeaderPicker, newThemeCodeHeaderHexInput);
@@ -31068,6 +31121,23 @@ updatePreview(theme);
           newThemeImageFileInput.value = '';
         }
       });
+      // A marker in the settings stays in normal flow when the sticky bar changes height.
+      const paletteGrid = panelCustomThemesList.previousElementSibling;
+      paletteGrid.style.position = 'relative';
+      const paletteEnd = document.createElement('span');
+      paletteEnd.setAttribute('aria-hidden','true');
+      paletteEnd.style.cssText = 'position:absolute;bottom:0;left:0;width:1px;height:1px;pointer-events:none';
+      paletteGrid.appendChild(paletteEnd);
+      let barFloating = false;
+      const syncBarPosition = () => {
+        panelCustomThemesList.classList.toggle('is-floating', barFloating && panelCustomThemesList.classList.contains('pinned-themes'));
+      };
+      const paletteObserver = new IntersectionObserver(([entry]) => {
+        if (!panelCustomThemesList.isConnected) return;
+        barFloating = Boolean(entry.rootBounds && entry.boundingClientRect.top >= entry.rootBounds.bottom);
+        syncBarPosition();
+      }, {rootMargin:'0px 0px -104px 0px'});
+      paletteObserver.observe(paletteEnd);
       let themeGridObserver;
       const renderAdminCustomThemesList = () => {
         if (!panelCustomThemesList) return;
@@ -31147,6 +31217,7 @@ updatePreview(theme);
           const liveDisplayName = (isEditingCard && newThemeNameInput && newThemeNameInput.value.trim())
             ? newThemeNameInput.value
             : (t.name || 'Тема');
+          card.setAttribute('aria-label', liveDisplayName + (t.premiumOnly ? ' — Премиум' : ''));
           card.innerHTML = `
             ${badgeHtml}
             ${hoverActionsHtml}
@@ -31326,6 +31397,10 @@ updatePreview(theme);
         panelCustomThemesList.style.overflowAnchor = 'none';
         const isThemesBarPinned = localStorage.getItem('tgtype_panel_themes_bar_pinned') === '1';
         panelCustomThemesList.innerHTML = '';
+        panelCustomThemesList.classList.toggle('pinned-themes', isThemesBarPinned);
+        panelCustomThemesList.classList.toggle('all-rows', window.__panelThemesExpanded === true);
+        if (!isThemesBarPinned) panelCustomThemesList.classList.remove('show-names');
+        syncBarPosition();
         panelCustomThemesList.style.position = isThemesBarPinned ? 'sticky' : 'static';
         panelCustomThemesList.style.bottom = isThemesBarPinned ? '0' : '';
 
@@ -31341,6 +31416,15 @@ updatePreview(theme);
           else localStorage.setItem('tgtype_panel_themes_bar_pinned', '1');
           renderAdminCustomThemesList();
         });
+        const namesBtn = document.createElement('button');
+        namesBtn.type = 'button';
+        namesBtn.className = 'panel-online-btn theme-names-btn';
+        namesBtn.textContent = 'Названия';
+        namesBtn.setAttribute('aria-pressed', String(panelCustomThemesList.classList.contains('show-names')));
+        namesBtn.addEventListener('click', () => {
+          namesBtn.setAttribute('aria-pressed', String(panelCustomThemesList.classList.toggle('show-names')));
+        });
+        topBarRow.appendChild(namesBtn);
         topBarRow.appendChild(toggleBarBtn);
         panelCustomThemesList.appendChild(topBarRow);
         panelCustomThemesList.appendChild(grid);
@@ -31367,8 +31451,8 @@ updatePreview(theme);
           if (grid.clientWidth === lastWidth) return;
           lastWidth = grid.clientWidth;
           cards.forEach(card => card.classList.remove('is-extra-row'));
-          const firstTop = cards[0]?.offsetTop ?? 0;
-          const extra = cards.filter(card => card.offsetTop > firstTop + 8);
+          const firstBottom = cards[0]?.getBoundingClientRect().bottom ?? 0;
+          const extra = firstBottom ? cards.slice(1).filter(card => card.getBoundingClientRect().top >= firstBottom) : [];
           if (!isThemesExpanded) extra.forEach(card => card.classList.add('is-extra-row'));
           expandRow.style.display = extra.length ? 'flex' : 'none';
         };
@@ -31470,6 +31554,7 @@ updatePreview(theme);
         if (!borderColor) return;
         const textColor = readHexField(newThemeTextHexInput, 'Цвет текста');
         if (!textColor) return;
+        const borderEnabled = newThemeBorderEnabledCheck ? Boolean(newThemeBorderEnabledCheck.checked) : true;
         const codeNumbers = newThemeCodeNumbersCheck ? Boolean(newThemeCodeNumbersCheck.checked) : true;
         const codeInnerLines = newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true;
         const codeHeaderColor = readHexField(newThemeCodeHeaderHexInput, 'Верхняя панель блока кода');
@@ -31534,6 +31619,7 @@ updatePreview(theme);
             surfaceColor,
             borderColor,
             textColor,
+            borderEnabled,
             codeNumbers,
             codeInnerLines,
             codeHeaderColor,
