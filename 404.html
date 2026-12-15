@@ -7229,6 +7229,9 @@
       background: rgba(0, 0, 0, 0.42);
     }
     .tg-toast.is-update-card {
+      display: inline-flex;
+      transition: opacity 320ms ease, transform 360ms cubic-bezier(.22,.7,.25,1);
+
       background: #181a1f;
       border: 1px solid #363636;
       color: #f1f5f9;
@@ -7240,6 +7243,16 @@
       max-width: 380px;
       width: calc(100vw - 32px);
       box-sizing: border-box;
+    }
+    .tg-toast.is-update-card:not(.show) {
+      transform: translate(-50%, calc(-50% + 8px)) scale(.985);
+      pointer-events: none;
+    }
+    .tg-toast.is-update-card.show {
+      transition-duration: 280ms, 350ms;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .tg-toast.is-update-card, .tg-toast.is-update-card.show { transition: none; }
     }
     .tg-toast-update-actions {
       display: flex;
@@ -8051,7 +8064,7 @@
         if (!tgToast.classList.contains('show')) {
           tgToast.classList.remove('is-ban', 'is-update-card');
         }
-      }, 220);
+      }, tgToast.classList.contains('is-update-card') ? 380 : 220);
     }
     function showToast(msg, isBan = false, isSticky = false) {
       if (!tgToast) return;
@@ -38030,8 +38043,12 @@ const titleText = titleEl.innerText.trim();
                   <button type="button" class="tg-toast-upd-btn is-later" id="tgUpdLaterBtn">Позже</button>
                 </div>
               `;
-              tgToast.querySelector('#tgUpdSaveNowBtn')?.addEventListener('click', () => {
+              tgToast.querySelector('#tgUpdSaveNowBtn')?.addEventListener('click', async () => {
+                if (!tgToast.classList.contains('show')) return;
                 hideToast();
+                if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                  await new Promise(resolve => setTimeout(resolve, 360));
+                }
                 if (!actionBtn.disabled && !(window.__activeImgbbUploads > 0)) {
                   actionBtn.click();
                 } else {
@@ -38044,6 +38061,7 @@ const titleText = titleEl.innerText.trim();
                 }
               });
               tgToast.querySelector('#tgUpdLaterBtn')?.addEventListener('click', hideToast);
+              void tgToast.offsetWidth;
               tgToast.classList.add('show');
             }
           }
