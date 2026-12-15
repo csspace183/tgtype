@@ -27490,7 +27490,7 @@ updatePreview(theme);
                 <div class="theme-weight-row">
                   <label for="newThemeTitleWeight">Жирность:</label>
                   <button type="button" id="newThemeTitleWeightAuto" aria-pressed="true" title="Вернуть исходную жирность заголовка" aria-label="Авто для заголовка">Авто</button>
-                  <select id="newThemeTitleWeight" aria-label="Жирность заголовка" title="Если начертания нет, браузер выберет ближайшее"><option hidden value="0">Авто</option><option value="100">100</option><option value="200">200</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option><option value="700">700</option><option value="800">800</option><option value="900">900</option></select>
+                  <select id="newThemeTitleWeight" aria-label="Жирность заголовка" title="Если начертания нет, браузер выберет ближайшее"><option value="100">100</option><option value="200">200</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option><option value="700">700</option><option value="800">800</option><option value="900">900</option></select>
                 </div>
               </div>
 
@@ -27523,7 +27523,7 @@ updatePreview(theme);
                 <div class="theme-weight-row">
                   <label for="newThemeStoryWeight">Жирность:</label>
                   <button type="button" id="newThemeStoryWeightAuto" aria-pressed="true" title="Вернуть исходную жирность текста" aria-label="Авто для текста">Авто</button>
-                  <select id="newThemeStoryWeight" aria-label="Жирность текста" title="Если начертания нет, браузер выберет ближайшее"><option hidden value="0">Авто</option><option value="100">100</option><option value="200">200</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option><option value="700">700</option><option value="800">800</option><option value="900">900</option></select>
+                  <select id="newThemeStoryWeight" aria-label="Жирность текста" title="Если начертания нет, браузер выберет ближайшее"><option value="100">100</option><option value="200">200</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option><option value="700">700</option><option value="800">800</option><option value="900">900</option></select>
                 </div>
               </div>
             </div>
@@ -29581,21 +29581,35 @@ updatePreview(theme);
       const newThemeCardColorControls = wrap.querySelector('#newThemeCardColorControls');
       const newThemeCardPicker = wrap.querySelector('#newThemeCardPicker');
       const newThemeCardHexInput = wrap.querySelector('#newThemeCardHexInput');
-      const newThemeTitleWeight = wrap.querySelector('#newThemeTitleWeight');
-      const newThemeTitleWeightAuto = wrap.querySelector('#newThemeTitleWeightAuto');
-      newThemeTitleWeightAuto.addEventListener('click', () => {
-        newThemeTitleWeight.value = '0';
-        updateLiveThemePreview();
-      });
-      const newThemeStoryWeight = wrap.querySelector('#newThemeStoryWeight');
-      const newThemeStoryWeightAuto = wrap.querySelector('#newThemeStoryWeightAuto');
-      newThemeStoryWeightAuto.addEventListener('click', () => {
-        newThemeStoryWeight.value = '0';
-        updateLiveThemePreview();
-      });
+      function bindThemeWeight(id, defaultWeight) {
+        const select = wrap.querySelector('#' + id);
+        const auto = wrap.querySelector('#' + id + 'Auto');
+        let override = 0;
+        function sync(value = override) {
+          override = themeWeight(value);
+          select.value = String(override || defaultWeight());
+          auto.setAttribute('aria-pressed', String(!override));
+        }
+        auto.addEventListener('click', () => {
+          sync(0);
+          updateLiveThemePreview();
+        });
+        const choose = () => {
+          sync(select.value);
+          updateLiveThemePreview();
+        };
+        select.addEventListener('input', choose);
+        select.addEventListener('change', choose);
+        sync();
+        return {sync, read: () => override};
+      }
       const newThemeTitleFontSelect = wrap.querySelector('#newThemeTitleFontSelect');
       const newThemeTitleCustomRow = wrap.querySelector('#newThemeTitleCustomRow');
       const newThemeTitleCustomFontInput = wrap.querySelector('#newThemeTitleCustomFontInput');
+      const titleWeightChoice = bindThemeWeight('newThemeTitleWeight', () =>
+        themeTitleWeight(0, newThemeTitleFontSelect.value === 'custom' ?
+          newThemeTitleCustomFontInput.value.trim() || 'system' : newThemeTitleFontSelect.value));
+      const storyWeightChoice = bindThemeWeight('newThemeStoryWeight', () => 400);
       const uploadTitleCustomFontBtn = wrap.querySelector('#uploadTitleCustomFontBtn');
       const titleCustomFontFileInput = wrap.querySelector('#titleCustomFontFileInput');
       const applyTitleCustomFontBtn = wrap.querySelector('#applyTitleCustomFontBtn');
@@ -30420,10 +30434,10 @@ updatePreview(theme);
         cardEnabled: Boolean(newThemeCardEnabledCheck?.checked),
         cardColor: String(newThemeCardHexInput?.value || '').trim().toUpperCase(),
         titleFont: readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput),
-        titleWeight: themeWeight(newThemeTitleWeight.value),
+        titleWeight: titleWeightChoice.read(),
         titleSize: readValidTitleSize(),
         storyFont: readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput),
-        storyWeight: themeWeight(newThemeStoryWeight.value),
+        storyWeight: storyWeightChoice.read(),
         storySize: readValidStorySize(),
         surfaceOpacity: Number(newThemeSurfaceOpacityRange?.value || 75),
         imageUrl: pendingThemeImageUrl || ''
@@ -30514,10 +30528,10 @@ updatePreview(theme);
           cardEnabled: Boolean(newThemeCardEnabledCheck?.checked),
           cardColor: readValidHex(newThemeCardHexInput, '#FFFFFF'),
           titleFont: readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput),
-          titleWeight: themeWeight(newThemeTitleWeight.value),
+          titleWeight: titleWeightChoice.read(),
           titleSize: readValidTitleSize(),
           storyFont: readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput),
-          storyWeight: themeWeight(newThemeStoryWeight.value),
+          storyWeight: storyWeightChoice.read(),
           storySize: readValidStorySize(),
           surfaceOpacity: isImg ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75))) : 100,
           ...(isImg && pendingThemeImageUrl ? { imageUrl: pendingThemeImageUrl } : {})
@@ -30787,8 +30801,8 @@ updatePreview(theme);
           if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = 'system';
           if (newThemeTitleCustomFontInput) newThemeTitleCustomFontInput.value = '';
         }
-        newThemeTitleWeight.value = String(themeWeight(thm.titleWeight));
-        newThemeStoryWeight.value = String(themeWeight(thm.storyWeight));
+        titleWeightChoice.sync(thm.titleWeight ?? 0);
+        storyWeightChoice.sync(thm.storyWeight ?? 0);
         if (newThemeTitleSizeInput) newThemeTitleSizeInput.value = String(thm.titleSize || 32);
 
         const rawSFont = String(thm.storyFont || 'system').trim();
@@ -30905,10 +30919,8 @@ updatePreview(theme);
         applyCustomThemeById('__temp_preview__', [draftObj]);
       };
             const updateLiveThemePreview = () => {
-        newThemeStoryWeightAuto.setAttribute('aria-pressed', String(newThemeStoryWeight.value === '0'));
-        newThemeStoryWeight.options[0].textContent = String(400);
-        newThemeTitleWeightAuto.setAttribute('aria-pressed', String(newThemeTitleWeight.value === '0'));
-        newThemeTitleWeight.options[0].textContent = String(themeTitleWeight(0, newThemeTitleFontSelect.value));
+        titleWeightChoice.sync();
+        storyWeightChoice.sync();
         refreshSelection();
         syncColorResetButtons();
         if (editingThemeId && !editingThemeId.startsWith('__builtin_') && editingThemeId !== '__temp_preview__' && addCustomThemeBtn) {
@@ -31136,13 +31148,13 @@ updatePreview(theme);
           }
         });
         if (themePrevMiniTitle) {
-          themePrevMiniTitle.style.fontWeight = String(themeTitleWeight(newThemeTitleWeight.value, tFontVal));
+          themePrevMiniTitle.style.fontWeight = String(themeTitleWeight(titleWeightChoice.read(), tFontVal));
           themePrevMiniTitle.style.fontFamily = PANEL_FONT_STACKS[tFontVal] || `"${tFontVal}", sans-serif`;
           themePrevMiniTitle.style.fontSize = `${Math.round(readValidTitleSize() * 0.56)}px`;
         }
         if (themePrevMiniStory) {
           themePrevMiniStory.querySelector('#themePrevMiniBold').style.fontWeight = String(sFontVal || 'manrope').trim().toLowerCase() === 'manrope' ? '800' : 'bolder';
-          themePrevMiniStory.style.fontWeight = String(themeWeight(newThemeStoryWeight.value) || 'inherit');
+          themePrevMiniStory.style.fontWeight = String(storyWeightChoice.read() || 'inherit');
           themePrevMiniStory.style.fontFamily = PANEL_FONT_STACKS[sFontVal] || `"${sFontVal}", sans-serif`;
           themePrevMiniStory.style.fontSize = `${Math.round(readValidStorySize() * 0.74 * 10) / 10}px`;
         }
@@ -31428,7 +31440,7 @@ updatePreview(theme);
         updateLiveThemePreview();
       });
 
-                        [newThemeTitleFontSelect, newThemeTitleCustomFontInput, newThemeTitleSizeInput, newThemeStoryWeight, newThemeTitleWeight, newThemeStoryFontSelect, newThemeStoryCustomFontInput, newThemeStorySizeInput].forEach(el => {
+                        [newThemeTitleFontSelect, newThemeTitleCustomFontInput, newThemeTitleSizeInput, newThemeStoryFontSelect, newThemeStoryCustomFontInput, newThemeStorySizeInput].forEach(el => {
         el?.addEventListener('input', updateLiveThemePreview);
         el?.addEventListener('change', e => {
           syncCustomFontInputsVisibility();
@@ -32144,10 +32156,10 @@ updatePreview(theme);
             cardEnabled,
             cardColor,
             titleFont,
-            titleWeight: themeWeight(newThemeTitleWeight.value),
+            titleWeight: titleWeightChoice.read(),
             titleSize,
             storyFont,
-            storyWeight: themeWeight(newThemeStoryWeight.value),
+            storyWeight: storyWeightChoice.read(),
             storySize,
             surfaceOpacity,
             ...(type === 'image' ? { imageUrl: pendingThemeImageUrl } : { color: colorHex })
