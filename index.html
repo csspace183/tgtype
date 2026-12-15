@@ -128,7 +128,7 @@
       }
         const clearCustomProps = () => {
         root.classList.remove('has-custom-theme', 'has-glass-surfaces', 'has-custom-accent', 'has-head-card', 'has-editor-card', 'no-quote-bar', 'quote-solid');
-                      root.classList.remove('no-code-inner-lines', 'has-code-fade');
+                      root.classList.remove('no-code-numbers', 'no-code-inner-lines', 'has-code-fade');
                                 [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
           '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-outer-border', '--code-text', '--code-fade-color', '--code-fade-scale',
@@ -261,6 +261,7 @@
       }
       setCodeFadeStrength(root, found.codeFadeEnabled, found.codeFadeOpacity,
         validHex(found.codeFadeColor, codeHex || (isDarkBase ? '#1B1D21' : '#FFFFFF')), hexToRgba);
+      root.classList.toggle('no-code-numbers', found.codeNumbers === false);
       root.classList.toggle('no-code-inner-lines', found.codeInnerLines === false);
       const accentHex = validHex(found.accentColor, '');
       const quoteFillHex = validHex(found.quoteBgColor, '') || accentHex;
@@ -463,6 +464,7 @@
       surfaceColor: "#FAFAFA",
       borderColor: "#E0E0E0",
       textColor: "#222222",
+      codeNumbers: true,
       codeInnerLines: true,
       codeHeaderColor: "#EEF1F5",
       codeColor: "#FFFFFF",
@@ -506,6 +508,7 @@
       surfaceColor: "#252525",
       borderColor: "#363636",
       textColor: "#E4E4E4",
+      codeNumbers: true,
       codeInnerLines: true,
       codeHeaderColor: "#252629",
       codeColor: "#1B1D21",
@@ -4803,6 +4806,7 @@
       user-select: none;
     }
 
+    html.no-code-numbers #story .tg-code-lines { display:none; }
     #story .tg-code-lines {
       min-width: calc(3ch + 19px);
       line-height: 1.55;
@@ -26850,7 +26854,9 @@ updatePreview(theme);
                   </div>
                 </div>
                                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--border-light);">
-                  <span style="font-size:12px; color:var(--muted);">Нумерация строк:</span>
+                  <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">Нумерация строк:
+                    <input type="checkbox" id="newThemeCodeNumbersCheck" checked style="margin:0; accent-color:#58a6ff; cursor:pointer;">
+                  </label>
                   <div class="theme-palette-item-controls">
                     <button type="button" class="theme-reset-dot-btn" data-reset-for="codegutter" title="Сбросить цвет">↺</button>
                     <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Цвет колонки нумерации строк">
@@ -29054,6 +29060,7 @@ updatePreview(theme);
       const newThemeBorderHexInput = wrap.querySelector('#newThemeBorderHexInput');
       const newThemeTextPicker = wrap.querySelector('#newThemeTextPicker');
       const newThemeTextHexInput = wrap.querySelector('#newThemeTextHexInput');
+      const newThemeCodeNumbersCheck = wrap.querySelector('#newThemeCodeNumbersCheck');
       const newThemeCodeInnerLinesCheck = wrap.querySelector('#newThemeCodeInnerLinesCheck');
       const newThemeCodeHeaderPicker = wrap.querySelector('#newThemeCodeHeaderPicker');
       const newThemeCodeHeaderHexInput = wrap.querySelector('#newThemeCodeHeaderHexInput');
@@ -29883,6 +29890,7 @@ updatePreview(theme);
         surfaceColor: String(newThemeSurfaceHexInput?.value || '').trim().toUpperCase(),
         borderColor: String(newThemeBorderHexInput?.value || '').trim().toUpperCase(),
         textColor: String(newThemeTextHexInput?.value || '').trim().toUpperCase(),
+        codeNumbers: newThemeCodeNumbersCheck ? Boolean(newThemeCodeNumbersCheck.checked) : true,
         codeInnerLines: newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true,
         codeHeaderColor: String(newThemeCodeHeaderHexInput?.value || '').trim().toUpperCase(),
         codeColor: String(newThemeCodeHexInput?.value || '').trim().toUpperCase(),
@@ -29968,6 +29976,7 @@ updatePreview(theme);
           surfaceColor: readValidHex(newThemeSurfaceHexInput, '#121212'),
           borderColor: mainBordVal,
           textColor: readValidHex(newThemeTextHexInput, '#E4E4E4'),
+          codeNumbers: newThemeCodeNumbersCheck ? Boolean(newThemeCodeNumbersCheck.checked) : true,
           codeInnerLines: newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true,
           codeHeaderColor: readValidHex(newThemeCodeHeaderHexInput, codeBodyVal),
           codeColor: codeBodyVal,
@@ -30023,6 +30032,7 @@ updatePreview(theme);
           if (tMainBord !== draft.borderColor) return false;
           if (normHex(t.textColor, '#E4E4E4') !== draft.textColor) return false;
           const tCodeBody = normHex(t.codeColor, '#0D0F12');
+          if ((t.codeNumbers !== false) !== Boolean(draft.codeNumbers)) return false;
           if ((t.codeInnerLines !== false) !== Boolean(draft.codeInnerLines)) return false;
           if (normHex(t.codeHeaderColor, tCodeBody) !== draft.codeHeaderColor) return false;
           if (tCodeBody !== draft.codeColor) return false;
@@ -30189,6 +30199,7 @@ updatePreview(theme);
         setPickerHexVal(newThemeSurfacePicker, newThemeSurfaceHexInput, thm.surfaceColor, '#121212');
         setPickerHexVal(newThemeBorderPicker, newThemeBorderHexInput, thm.borderColor, '#262626');
         setPickerHexVal(newThemeTextPicker, newThemeTextHexInput, thm.textColor, '#E4E4E4');
+        if (newThemeCodeNumbersCheck) newThemeCodeNumbersCheck.checked = thm.codeNumbers !== false;
         if (newThemeCodeInnerLinesCheck) newThemeCodeInnerLinesCheck.checked = thm.codeInnerLines !== false;
         const resolvedCodeBody = /^#[0-9a-f]{6}$/i.test(String(thm.codeColor || '').trim())
           ? String(thm.codeColor).trim().toUpperCase()
@@ -30668,6 +30679,7 @@ updatePreview(theme);
             prevCodeBodyEl.style.border = isCodeLinesOn ? `1px solid ${codeBordHex}` : 'none';
           }
           if (prevGutterEl) {
+            prevGutterEl.style.display = newThemeCodeNumbersCheck.checked ? '' : 'none';
             prevGutterEl.style.background = codeGutterHex;
             prevGutterEl.style.borderRight = isCodeLinesOn ? `1px solid ${codeBordHex}` : 'none';
           }
@@ -30832,6 +30844,7 @@ updatePreview(theme);
         }
         updateLiveThemePreview();
       });
+      newThemeCodeNumbersCheck.addEventListener('change', () => updateLiveThemePreview());
       newThemeCodeInnerLinesCheck?.addEventListener('change', () => {
         newThemeCodeInnerLinesCheck.blur();
         updateLiveThemePreview();
@@ -31457,6 +31470,7 @@ updatePreview(theme);
         if (!borderColor) return;
         const textColor = readHexField(newThemeTextHexInput, 'Цвет текста');
         if (!textColor) return;
+        const codeNumbers = newThemeCodeNumbersCheck ? Boolean(newThemeCodeNumbersCheck.checked) : true;
         const codeInnerLines = newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true;
         const codeHeaderColor = readHexField(newThemeCodeHeaderHexInput, 'Верхняя панель блока кода');
         if (!codeHeaderColor) return;
@@ -31520,6 +31534,7 @@ updatePreview(theme);
             surfaceColor,
             borderColor,
             textColor,
+            codeNumbers,
             codeInnerLines,
             codeHeaderColor,
             codeColor,
