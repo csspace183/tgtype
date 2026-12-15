@@ -13482,19 +13482,44 @@
       sel?.removeAllRanges();
       for (const block of targets) block.remove();
       storyEl.focus({preventScroll:true});
-      const next = edgeNeighbor(parent.childNodes[offset], true);
-      const prev = edgeNeighbor(parent.childNodes[offset - 1], false);
-      const end = !!prev && (!forward || !next);
-      const dest = end ? prev : next;
+      // Ищем строку и за пределами обёртки удалённой карточки.
+      function adjacentLine(after) {
+        const step = after ? 'nextSibling' : 'previousSibling';
+        let box = parent;
+        let node = edgeNeighbor(box.childNodes[after ? offset : offset - 1], after);
+        while (!node && box !== storyEl && storyEl.contains(box)) {
+          node = edgeNeighbor(box[step], after);
+          box = box.parentNode;
+        }
+        return node;
+      }
+      const prev = adjacentLine(false);
+      const next = adjacentLine(true);
+      const textSide = node => node && !isEdgeTargetBlock(node) && node.contentEditable !== 'false';
+      const end = textSide(prev) ? (!forward || !textSide(next)) :
+        !textSide(next) && !!prev && (!forward || !next);
+      let dest = end ? prev : next;
+      // Отдельный BR после строчного текста завершает эту же строку.
+      if (end && dest?.nodeName === 'BR') {
+        const inline = edgeNeighbor(dest.previousSibling, false);
+        if (inline?.nodeType === 3 || inline?.matches?.('span,strong,b,em,i,u,s,a,mark,font,code')) dest = inline;
+      }
+      // Ставим каретку в текст, включая вложенное форматирование.
+      while (dest?.nodeType === 1 && textSide(dest) && dest.nodeName !== 'BR') {
+        let child = edgeNeighbor(end ? dest.lastChild : dest.firstChild, !end);
+        if (end && child?.nodeName === 'BR') child = edgeNeighbor(child.previousSibling, false) || child;
+        if (!child) break;
+        dest = child;
+      }
       if (isEdgeTargetBlock(dest)) {
         placeCaretAtBlockEdge(dest, end ? 'after' : 'before');
       } else if (dest?.nodeType === 3) {
         sel?.collapse(dest, end ? dest.data.length : 0);
-      } else if (dest?.nodeName === 'BR') {
-        sel?.collapse(parent, Array.prototype.indexOf.call(parent.childNodes, dest));
-      } else if (dest && dest.contentEditable !== 'false') {
-        const last = dest.childNodes.length;
-        sel?.collapse(dest, end ? last - Number(dest.lastChild?.nodeName === 'BR') : 0);
+      } else if (dest?.nodeName === 'BR' || dest?.contentEditable === 'false') {
+        const pos = Array.prototype.indexOf.call(dest.parentNode.childNodes, dest);
+        sel?.collapse(dest.parentNode, pos + Number(end && dest.nodeName !== 'BR'));
+      } else if (dest) {
+        sel?.collapse(dest, end ? dest.childNodes.length : 0);
       } else {
         sel?.collapse(parent, Math.min(offset, parent.childNodes.length));
       }
@@ -15209,17 +15234,18 @@ document.addEventListener('click', e => {
       }
             // Быстрый вход в режим редактирования по 1 клику в текст своей статьи (включая /changelog)
             if (isViewMode && currentSlug && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && !isSmsRoute && !isUserProfileRoute) {
-        const canEditHere = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
+        const canEditHere = canEditArticleNow();
 
         const selCheck = window.getSelection();
         const isJustClick = !selCheck || selCheck.isCollapsed;
         const codeHeader = e.target.closest('.tg-code-head .tg-code-lang, .tg-code-head .tg-code-tag');
         const isInteractiveTarget = e.target.closest('a, button, iframe, .tg-code-foot, .tg-ymusic-embed, .tg-cloud-media, .prem-add-row-wrap, .prem-del-row-btn')
-          || (!codeHeader && e.target.closest('.tg-code-head'));
+          || e.target.closest('.tg-code-lang-icon, .tg-code-edit, [role="button"]');
+        const codeBlock = e.target.closest('.tg-code-block');
 
         if (canEditHere && isJustClick && !isInteractiveTarget) {
           e.preventDefault();
-          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader });
+          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock });
           return;
         }
       }
@@ -15345,6 +15371,7 @@ document.addEventListener('click', e => {
       const codeDelBtn = e.target.closest('.tg-code-del');
 
       if (codeDelBtn && storyEl.contains(codeDelBtn)) {
+        if (isViewMode || !storyEl.isContentEditable) return;
         e.preventDefault();
         e.stopPropagation();
         codeDelBtn.closest('.tg-code-block')?.remove();
@@ -37353,13 +37380,20 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       return x < (rect.left + rect.right) / 2 ? 0 : field.textContent.length;
     }
 
+    function canEditArticleNow(owner = currentArticleOwner) {
+      return !!currentUser?.uid && (currentUser.uid === owner || isAdmin(currentUser));
+    }
+
     async function enterEditMode(clickPoint = null) {
-      if (!isViewMode || !db || !currentUser) return;
+      if (!isViewMode || !db || !canEditArticleNow()) return;
       if (actionBtn.classList.contains('is-saved') || actionBtn.classList.contains('is-saving')) return;
 
       const savedScrollY = window.scrollY;
       const storyTopBefore = storyEl.getBoundingClientRect().top;
       const header = clickPoint?.codeHeader;
+      const clickedBlock = clickPoint?.codeBlock;
+      const clickedCode = !header && clickedBlock?.querySelector('code');
+      const codeOffset = clickedCode ? headerCaretOffset(clickedCode, clickPoint.x, clickPoint.y) : null;
       const offsetInHeader = header ? headerCaretOffset(header, clickPoint.x, clickPoint.y) : null;
       actionBtn.blur();
       isViewMode = false;
@@ -37397,6 +37431,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       if (header && storyEl.contains(header)) {
         header.focus({ preventScroll: true });
         setCaretOffsetIn(header, offsetInHeader);
+      } else if (clickedCode && storyEl.contains(clickedCode)) {
+        clickedBlock.classList.remove('is-collapsed');
+        updateCodeToggleUI(clickedBlock);
+        clickedCode.focus({ preventScroll: true });
+        setCaretOffsetIn(clickedCode, codeOffset);
       } else if (clickPoint) {
         const hitEl = document.elementFromPoint(clickPoint.x, clickPoint.y);
         const hitCodeBlock = hitEl?.closest('.tg-code-block');
@@ -37492,6 +37531,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         return;
       }
 
+      if (currentSlug && !canEditArticleNow()) return;
       if (isViewMode) {
         await enterEditMode();
         return;
@@ -37779,6 +37819,12 @@ const titleText = titleEl.innerText.trim();
         if (isChunked) {
           for (let i = 0; i < storyChunks.length; i++) {
             saveBatch.set(articleRef.collection('chunks').doc(String(i)), { idx: i, part: storyChunks[i] });
+          }
+        }
+        if (!isBrandNewPost && !isAdmin(currentUser)) {
+          const latestArticle = await articleRef.get({ source: 'server' });
+          if (!latestArticle.exists || !canEditArticleNow(latestArticle.data().ownerUid || null)) {
+            throw new Error('Нет прав на изменение этой статьи.');
           }
         }
         await saveBatch.commit();
