@@ -1426,6 +1426,19 @@
       pointer-events: none;
       transition: opacity 0.25s ease, transform 0.25s ease;
     }
+    .draft-state {
+      position:absolute; top:calc(100% + 2px); right:0;
+      display:flex; align-items:center; gap:4px;
+      color:var(--muted); font:500 12px/16px system-ui,sans-serif;
+      white-space:nowrap; pointer-events:none;
+    }
+    .draft-state:empty, .view-mode .draft-state { display:none }
+    .draft-state[data-state="saved"]::before {
+      content:""; width:9px; height:5px; margin:-3px 2px 0 0;
+      border:solid #22b573; border-width:0 0 2px 2px; transform:rotate(-45deg);
+    }
+    .draft-state[data-state="error"] { color:#e76060 }
+    .publish-group:has(.draft-state:not(:empty)) { margin-bottom:18px }
     .publish-group {
       position: relative;
       display: flex;
@@ -7624,6 +7637,7 @@
             <input type="file" id="fileInput" accept="image/*" style="display:none">
           </div>
           <div class="publish-group">
+            <span class="draft-state" id="newDraftState" role="status" aria-live="polite" aria-atomic="true"></span>
             <button id="actionBtn" class="publish-btn" type="button" disabled><span class="btn-label">ОПУБЛИКОВАТЬ</span><svg class="edit-pencil-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
                         <div id="articleAccessWrap" class="article-access-wrap">
               <button id="articleAccessBtn" class="article-access-btn" type="button" title="Открытый доступ">
@@ -9975,38 +9989,76 @@
 
 
     // Автосохранение и восстановление черновика для новой записи на /
-    let draftSaveTimer = null;
+    let draftSaveTimer = null, loadedDraft = null, draftWarned = false;
+    function setDraftState(state) {
+      const badge = document.getElementById('newDraftState');
+      if (!badge || badge.dataset.state === state) return;
+      badge.dataset.state = state;
+      badge.textContent = ({saving:'Сохранение…', saved:'Сохранено в черновик', error:'Черновик не сохранён'})[state] || '';
+    }
+    function hasNewPostContent() {
+      return !!(titleEl.innerText.trim() || storyEl.innerText.trim() || currentArticleTags.length ||
+        storyEl.querySelector('img,iframe,audio,video,hr,.tg-code-block,.tg-img-block,.tg-cloud-media,.tg-archive-card,.tg-ymusic-embed'));
+    }
+    function protectNewPost() {
+      return !pathSlug && !currentSlug && !isViewMode &&
+        (hasNewPostContent() || window.__activeImgbbUploads > 0 || window.__activeCloudUploads > 0);
+    }
     function saveDraftToLocal() {
-      if (draftSaveTimer) clearTimeout(draftSaveTimer);
-      draftSaveTimer = setTimeout(() => {
-        draftSaveTimer = null;
-        const titleHtml = titleEl.innerHTML;
-        const storyHtml = storyEl.innerHTML;
-        if (titleHtml.length + storyHtml.length > 450000) return;
-        broadcastLiveEdit();
-        if (currentSlug || isViewMode) return;
-        const hasTitle = titleEl.innerText.trim().length > 0;
-        const hasStory = storyEl.innerText.trim().length > 0 || storyEl.querySelector('img, iframe, .tg-code-block');
-        if (!hasTitle && !hasStory) {
-          localStorage.removeItem(DRAFT_KEY);
+      clearTimeout(draftSaveTimer);
+      if (!pathSlug && !currentSlug && !isViewMode) setDraftState('saving');
+      draftSaveTimer = setTimeout(writeEditorChanges, 300);
+    }
+    function writeEditorChanges() {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+      if (isViewMode) return;
+      const title = titleEl.innerHTML, story = storyEl.innerHTML;
+      if (currentSlug) {
+        if (title.length + story.length <= 450000) broadcastLiveEdit();
+        return;
+      }
+      if (pathSlug) return;
+      try {
+        const raw = hasNewPostContent()
+          ? JSON.stringify({title, story, tags: currentArticleTags, at: Date.now()}) : null;
+        if (localStorage.getItem(DRAFT_KEY) !== loadedDraft) {
+          setDraftState(raw ? 'error' : '');
+          if (raw && !draftWarned) {
+            draftWarned = true;
+            showToast('Черновик изменён в другой вкладке. Скопируй текст перед обновлением.', true);
+          }
           return;
         }
-        try {
-          localStorage.setItem(DRAFT_KEY, JSON.stringify({
-            title: titleHtml,
-            story: storyHtml,
-            at: Date.now()
-          }));
-        } catch (e) {}
-      }, 300);
+        if (raw) localStorage.setItem(DRAFT_KEY, raw);
+        else if (loadedDraft) localStorage.removeItem(DRAFT_KEY);
+        loadedDraft = raw;
+        setDraftState(raw ? 'saved' : '');
+        draftWarned = false;
+      } catch (e) {
+        setDraftState('error');
+        if (!draftWarned) {
+          draftWarned = true;
+          showToast('Не удалось сохранить черновик. Скопируй текст перед закрытием страницы.', true);
+        }
+      }
     }
-
+    function flushNewPost() {
+      if (draftSaveTimer !== null && !pathSlug && !currentSlug && !isViewMode) writeEditorChanges();
+    }
     function clearDraftFromLocal() {
-      localStorage.removeItem(DRAFT_KEY);
+      setDraftState('');
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+      try {
+        if (loadedDraft && localStorage.getItem(DRAFT_KEY) === loadedDraft) localStorage.removeItem(DRAFT_KEY);
+        loadedDraft = null;
+      } catch (e) {}
     }
-
-    newPostLink.addEventListener('click', () => {
-      clearDraftFromLocal();
+    newPostLink.addEventListener('click', flushNewPost);
+    window.addEventListener('pagehide', flushNewPost);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushNewPost();
     });
 
     let initialSnapshot = { title: '', story: '', meta: '' };
@@ -10399,6 +10451,7 @@
             currentArticleTags.splice(idx, 1);
             renderArticleTagsBar();
             updatePublishState();
+              if (!pathSlug) saveDraftToLocal();
           });
           chip.addEventListener('click', () => {
             if (!allowedTags) {
@@ -10432,6 +10485,7 @@
               }
               renderArticleTagsBar();
               updatePublishState();
+              if (!pathSlug) saveDraftToLocal();
             };
 
             okBtn.addEventListener('mousedown', ev => {
@@ -10498,6 +10552,7 @@
               currentArticleTags.push(t);
               renderArticleTagsBar();
               updatePublishState();
+              if (!pathSlug) saveDraftToLocal();
               if (keepOpen) {
                 const nextTrigger = articleTagsBar.querySelector('button.tg-tag-input');
                 if (nextTrigger) nextTrigger.click();
@@ -10528,6 +10583,7 @@
               currentArticleTags.pop();
               renderArticleTagsBar();
               updatePublishState();
+              if (!pathSlug) saveDraftToLocal();
               articleTagsBar.querySelector('button.tg-tag-input')?.click();
             }
           });
@@ -10742,12 +10798,17 @@
 
     if (!pathSlug) {
       try {
-        const rawDraft = localStorage.getItem(DRAFT_KEY);
+        const rawDraft = loadedDraft = localStorage.getItem(DRAFT_KEY);
         if (rawDraft) {
           const parsed = JSON.parse(rawDraft);
-          if (parsed && (parsed.title || parsed.story)) {
+          if (parsed && (parsed.title || parsed.story || parsed.tags?.length)) {
+            if (Array.isArray(parsed.tags)) {
+              currentArticleTags = parsed.tags.map(normalizeSingleTag).filter(Boolean).slice(0, 5);
+              renderArticleTagsBar();
+            }
             titleEl.innerHTML = parsed.title || '';
             storyEl.innerHTML = parsed.story || '';
+            setDraftState('saved');
             // Restore controls after the icon constants have initialized.
             queueMicrotask(() => refreshAllCodeBlocks(true, false));
             updatePublishState();
@@ -37663,7 +37724,7 @@ const titleText = titleEl.innerText.trim();
         } else {
           writeSiteLog(actor ? `${actor}: Отредактирована статья (/${targetSlug})${imgTargetTag}` : `Отредактирована статья (/${targetSlug})${imgTargetTag}`);
         }
-        clearDraftFromLocal();
+        if (isBrandNewPost) clearDraftFromLocal();
         const savedAuthorDisplay = payload.ownerLogin || currentArticleOwnerLogin || getLoginName(currentUser);
         const savedOwnerUid = payload.ownerUid || currentArticleOwner || '';
         const cleanSavedLogin = String(savedAuthorDisplay || '').replace(/[^\x20-\x7E]/g, '').trim();
@@ -37930,7 +37991,7 @@ const titleText = titleEl.innerText.trim();
         const match = htmlText.match(/id="siteVerBadge"[^>]*>([^<]+)</);
         const remoteBuildLabel = match ? match[1].trim() : initialBuildLabel;
         if (remoteSig !== baselineHtmlSignature) {
-          const isProtectedEditor = pathSlug === '' && !isViewMode && hasUnsavedChanges();
+          const isProtectedEditor = protectNewPost() || (!pathSlug && !isViewMode && hasUnsavedChanges());
           const isArticleEditor = pathSlug !== '' && pathSlug !== 'blog' && pathSlug !== 'panel' && pathSlug !== 'settings' && pathSlug !== 'premium' && !isSmsRoute && !isUserProfileRoute && !isViewMode && hasUnsavedChanges();
           const isBackupBusy = Boolean(window.__isRestoringBackup);
           if (!isProtectedEditor && !isArticleEditor && !isBackupBusy) {
@@ -37941,6 +38002,10 @@ const titleText = titleEl.innerText.trim();
               }
               await fetch(window.location.pathname || '/', { cache: 'reload' });
             } catch (e) {}
+            if (protectNewPost() || (!isViewMode && !['blog','panel','settings','premium'].includes(pathSlug) && !isSmsRoute && !isUserProfileRoute && hasUnsavedChanges()) || window.__isRestoringBackup) {
+              flushNewPost();
+              return;
+            }
             window.location.reload();
           } else {
             pendingReloadAfterSave = true;
@@ -37971,6 +38036,11 @@ const titleText = titleEl.innerText.trim();
                 if (!actionBtn.disabled && !(window.__activeImgbbUploads > 0)) {
                   actionBtn.click();
                 } else {
+                  if (protectNewPost() || (!isViewMode && !['blog','panel','settings','premium'].includes(pathSlug) && !isSmsRoute && !isUserProfileRoute && hasUnsavedChanges())) {
+                    flushNewPost();
+                    showToast('Обновление отложено. В редакторе есть несохранённые изменения.', true);
+                    return;
+                  }
                   window.location.reload();
                 }
               });
