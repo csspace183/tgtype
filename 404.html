@@ -4455,15 +4455,42 @@
     }
     .tg-code-head {
       gap: 0;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      container-type: inline-size;
     }
     .tg-code-head-left {
-      flex: 1 1 auto;
+      flex: 1 1 0%;
       min-width: 0;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
     .tg-code-head-right {
+      flex: none;
       margin-left: auto;
+    }
+    #story .tg-code-head-left .tg-code-lang {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+    #story .tg-code-head-left .tg-code-tag-wrap {
+      flex: 0 0 auto;
+      max-width: 22%;
+    }
+    #story .tg-code-head-left :is(.tg-code-lang,.tg-code-tag) {
+      white-space: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      overscroll-behavior-x: contain;
+    }
+    .tg-code-head-left :is(.tg-code-lang,.tg-code-tag)::-webkit-scrollbar { display:none }
+    @container (max-width: 430px) {
+      #story .tg-code-head-left { gap: 3px }
+      #story .tg-code-head-left .tg-code-head-toggle {
+        width: 30px; padding: 0; font-size: 0;
+      }
+      #story .tg-code-head-left .tg-code-head-toggle::after { right: 9px }
+      #story .tg-code-head-right .tg-code-unwrap { font-size:0; padding:0; width:26px; justify-content:center }
+      #story .tg-code-head-right .tg-code-unwrap::before { content:"↶"; font-size:16px }
     }
     .tg-code-head-toggle,
     .tg-code-block.is-short .tg-code-head-download {
@@ -16122,7 +16149,7 @@ document.addEventListener('click', e => {
           const preservedCodeId = (node.dataset && node.dataset.codeId) ? String(node.dataset.codeId).replace(/[^a-zA-Z0-9_-]/g, '') : '';
           node.querySelectorAll('.tg-code-lang-icon').forEach(ic => ic.remove());
           const preservedForcedLang = (node.dataset && node.dataset.forcedLang) ? String(node.dataset.forcedLang).replace(/[^a-z0-9_-]/gi, '') : '';
-          const rawLang = (node.querySelector('.tg-code-lang')?.textContent ?? 'Text').trim().slice(0, 120);
+          const rawLang = (node.querySelector('.tg-code-lang')?.textContent ?? 'Text').trim();
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 120);
           const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
@@ -37207,6 +37234,15 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       return slug || 'post-' + Date.now();
 
     }
+
+    storyEl.addEventListener('wheel', e => {
+      if (e.ctrlKey || e.metaKey || e.deltaX || !e.deltaY || !e.cancelable) return;
+      const field = e.target.closest?.('.tg-code-head-left .tg-code-lang, .tg-code-head-left .tg-code-tag');
+      if (!field || field.scrollWidth <= field.clientWidth) return;
+      const old = field.scrollLeft;
+      field.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? field.clientWidth : 1);
+      if (field.scrollLeft !== old) e.preventDefault();
+    }, {passive:false});
 
     function headerCaretOffset(field, x, y) {
       // Measure before switching layouts, while the text is still under the pointer.
