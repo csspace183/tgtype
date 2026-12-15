@@ -2935,7 +2935,7 @@
     .tg-code-tag span[style*="color"] {
       color: inherit;
     }
-    .tg-code-tag:empty::before {
+    .tg-code-tag-wrap.is-empty .tg-code-tag:empty::before {
       content: "+ версия";
       color: var(--muted);
       cursor: text;
@@ -11475,7 +11475,7 @@
       const tagWrapEl = leftBox?.querySelector('.tg-code-tag-wrap');
       const tagTextEl = tagWrapEl?.querySelector('.tg-code-tag');
       if (tagWrapEl && tagTextEl) {
-        tagWrapEl.classList.toggle('is-empty', !tagTextEl.textContent.trim());
+        if (document.activeElement !== tagTextEl) tagWrapEl.classList.toggle('is-empty', !tagTextEl.textContent.trim());
       }
             const oldRightToggle = rightBox?.querySelector('.tg-code-head-toggle');
       if (oldRightToggle) oldRightToggle.remove();
@@ -15839,7 +15839,7 @@ document.addEventListener('click', e => {
       if (!e.defaultPrevented) {
         rememberStoryInput(e);
         const tag = e.target.closest('.tg-code-tag');
-        if (tag && e.cancelable && e.inputType === 'insertText' && !e.isComposing && !tag.textContent.trim() && /^\d/.test(e.data || '')) {
+        if (tag && e.cancelable && tag.closest('.tg-code-tag-wrap')?.classList.contains('is-empty') && e.inputType === 'insertText' && !e.isComposing && !tag.textContent.trim() && /^\d/.test(e.data || '')) {
           e.preventDefault();
           tag.textContent = 'v' + e.data;
           tag.closest('.tg-code-tag-wrap')?.classList.remove('is-empty');
@@ -15850,6 +15850,13 @@ document.addEventListener('click', e => {
         }
       }
     }, true);
+
+    storyEl.addEventListener('focusout', e => {
+      const field = e.target.closest?.('.tg-code-tag');
+      if (field && !field.textContent.trim()) {
+        field.closest('.tg-code-tag-wrap')?.classList.add('is-empty');
+      }
+    });
 
     storyEl.addEventListener('input', e => {
       const group = typingGroup;
@@ -15864,7 +15871,7 @@ document.addEventListener('click', e => {
         const isEmpty = !tagEdit.textContent.trim();
         if (isEmpty && tagEdit.innerHTML !== '') tagEdit.innerHTML = '';
         const wrap = tagEdit.closest('.tg-code-tag-wrap');
-        if (wrap) wrap.classList.toggle('is-empty', isEmpty);
+        if (wrap) wrap.classList.toggle('is-empty', isEmpty && document.activeElement !== tagEdit);
         updatePublishState();
         saveDraftToLocal();
         return;
@@ -16482,7 +16489,7 @@ document.addEventListener('click', e => {
       if (header) {
         e.preventDefault();
         let text = (cd?.getData('text/plain') || '').replace(/[\r\n\t]+/g, ' ');
-        if (header.classList.contains('tg-code-tag') && !header.textContent.trim() && /^\d+(?:\.\d+)*$/.test(text.trim())) {
+        if (header.classList.contains('tg-code-tag') && header.closest('.tg-code-tag-wrap')?.classList.contains('is-empty') && !header.textContent.trim() && /^\d+(?:\.\d+)*$/.test(text.trim())) {
           text = 'v' + text.trim();
         }
         if (!text.trim()) return;
