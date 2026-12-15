@@ -92,9 +92,16 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link id="tgThemeGoogleFonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;family=Lora:ital,wght@0,400;0,700;1,400&amp;family=Manrope:wght@400;600;700;800&amp;display=swap">
+  <link id="tgThemeGoogleFonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&amp;family=JetBrains+Mono:wght@100..800&amp;family=Lora:ital,wght@0,400..700;1,400&amp;family=Manrope:wght@200..800&amp;display=swap">
     <script>
-            function setCodeFadeStrength(el, enabled, percent, color, rgba) {
+            function themeWeight(value) {
+      const n = Number(value);
+      return n >= 100 && n <= 900 && n % 100 === 0 ? n : 0;
+    }
+    function themeTitleWeight(value, font) {
+      return themeWeight(value) || (String(font || 'manrope').trim().toLowerCase() === 'manrope' ? 800 : 700);
+    }
+    function setCodeFadeStrength(el, enabled, percent, color, rgba) {
       const strength = Math.min(100, Math.max(0, Number(percent ?? 88))) * 1.2 / 100;
       const on = Boolean(enabled) && strength > 0;
       el.classList.toggle('has-code-fade', on);
@@ -145,7 +152,7 @@
           '--selection-bg', '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border', '--emoji-color',
           '--quote-bg', '--quote-border', '--quote-text-dim',
           '--title-font', '--title-size', '--story-font', '--story-size',
-          '--title-heavy', '--story-heavy', '--story-bold',
+          '--theme-title-weight', '--theme-story-weight', '--title-heavy', '--story-heavy', '--story-bold',
           '--custom-bg-image', '--custom-bg-overlay', '--custom-surface-blur', '--head-card-bg', '--editor-card-bg'
         ].forEach(p => root.style.removeProperty(p));
       };
@@ -361,7 +368,7 @@
           const gf = document.createElement('link');
           gf.id = 'tgThemeGoogleFonts';
           gf.rel = 'stylesheet';
-          gf.href = gfCssBase + 'Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Lora:ital,wght@0,400;0,700;1,400&family=Manrope:wght@400;600;700;800&display=swap';
+          gf.href = gfCssBase + 'Inter:wght@100..900&family=JetBrains+Mono:wght@100..800&family=Lora:ital,wght@0,400..700;1,400&family=Manrope:wght@200..800&display=swap';
           document.head.appendChild(gf);
         }
       }
@@ -430,6 +437,8 @@
 
       const titleManrope = String(found.titleFont || 'manrope').trim().toLowerCase() === 'manrope';
       const storyManrope = String(found.storyFont || 'manrope').trim().toLowerCase() === 'manrope';
+      root.style.setProperty('--theme-title-weight', String(themeTitleWeight(found.titleWeight, found.titleFont)));
+      root.style.setProperty('--theme-story-weight', String(themeWeight(found.storyWeight) || 'inherit'));
       root.style.setProperty('--title-heavy', titleManrope ? '800' : '700');
       root.style.setProperty('--story-heavy', storyManrope ? '800' : '700');
       root.style.setProperty('--story-bold', storyManrope ? '800' : 'bolder');
@@ -516,8 +525,10 @@
       headCardColor: "#FFFFFF",
       cardEnabled: false,
       cardColor: "#FFFFFF",
+      titleWeight: 0,
       titleFont: "manrope",
       titleSize: 44,
+      storyWeight: 0,
       storyFont: "manrope",
       storySize: 17,
       surfaceOpacity: 100,
@@ -563,8 +574,10 @@
       headCardColor: "#252525",
       cardEnabled: false,
       cardColor: "#252525",
+      titleWeight: 0,
       titleFont: "manrope",
       titleSize: 44,
+      storyWeight: 0,
       storyFont: "manrope",
       storySize: 17,
       surfaceOpacity: 100,
@@ -1843,6 +1856,12 @@
       color: var(--text);
       transform: translateY(-2px);
     }
+    .theme-weight-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:5px;border-top:1px dashed var(--row-divider,var(--border-light));color:var(--muted);font-size:12px}
+    .theme-weight-row label{margin-right:auto}
+    .theme-weight-row button,.theme-weight-row select{box-sizing:border-box;height:26px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:2px 7px}
+    .theme-weight-row select{width:70px;text-align:center}
+    .theme-weight-row button[aria-pressed=true]{color:var(--accent,var(--text));border-color:currentColor}
+    .theme-weight-row button:hover{border-color:var(--text)}
     .editable { outline: none; width: 100%; box-sizing: border-box; word-wrap: break-word; }
     .editable:empty:before {
       content: attr(data-placeholder);
@@ -1932,7 +1951,7 @@
        #title {
       font-family: var(--title-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
       font-size: var(--title-size, 32px);
-      font-weight: var(--title-heavy, 800);
+      font-weight: var(--theme-title-weight, var(--title-heavy, 800));
       line-height: 1.2;
     }
     .side-label {
@@ -2510,6 +2529,7 @@
            #story {
       font-family: var(--story-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
       font-size: var(--story-size, 17.5px);
+      font-weight: var(--theme-story-weight, inherit);
       line-height: 1.58;
       min-height: 350px;
     }
@@ -27395,6 +27415,11 @@ updatePreview(theme);
                   <span style="font-size:12px; color:var(--muted);">Размер:</span>
                   <input type="number" id="newThemeTitleSizeInput" min="20" max="56" value="32" title="Размер заголовка (px)" style="width:56px; padding:4px 6px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; font-weight:700; text-align:center; outline:none;">
                 </div>
+                <div class="theme-weight-row">
+                  <label for="newThemeTitleWeight">Жирность:</label>
+                  <button type="button" id="newThemeTitleWeightAuto" aria-pressed="true" title="Вернуть исходную жирность заголовка" aria-label="Авто для заголовка">Авто</button>
+                  <select id="newThemeTitleWeight" aria-label="Жирность заголовка" title="Если начертания нет, браузер выберет ближайшее"><option hidden value="0">Авто</option><option value="100">100</option><option value="200">200</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option><option value="700">700</option><option value="800">800</option><option value="900">900</option></select>
+                </div>
               </div>
 
               <div class="theme-palette-item" style="flex-direction:column; align-items:stretch; gap:6px;" title="Шрифт и размер основного текста (стандарт: 17.5px)">
@@ -27422,6 +27447,11 @@ updatePreview(theme);
 
                   <span style="font-size:12px; color:var(--muted);">Размер:</span>
                   <input type="number" id="newThemeStorySizeInput" min="13" max="26" step="0.5" value="17.5" title="Размер текста (px)" style="width:56px; padding:4px 6px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font-size:12px; font-weight:700; text-align:center; outline:none;">
+                </div>
+                <div class="theme-weight-row">
+                  <label for="newThemeStoryWeight">Жирность:</label>
+                  <button type="button" id="newThemeStoryWeightAuto" aria-pressed="true" title="Вернуть исходную жирность текста" aria-label="Авто для текста">Авто</button>
+                  <select id="newThemeStoryWeight" aria-label="Жирность текста" title="Если начертания нет, браузер выберет ближайшее"><option hidden value="0">Авто</option><option value="100">100</option><option value="200">200</option><option value="300">300</option><option value="400">400</option><option value="500">500</option><option value="600">600</option><option value="700">700</option><option value="800">800</option><option value="900">900</option></select>
                 </div>
               </div>
             </div>
@@ -29477,6 +29507,18 @@ updatePreview(theme);
       const newThemeCardColorControls = wrap.querySelector('#newThemeCardColorControls');
       const newThemeCardPicker = wrap.querySelector('#newThemeCardPicker');
       const newThemeCardHexInput = wrap.querySelector('#newThemeCardHexInput');
+      const newThemeTitleWeight = wrap.querySelector('#newThemeTitleWeight');
+      const newThemeTitleWeightAuto = wrap.querySelector('#newThemeTitleWeightAuto');
+      newThemeTitleWeightAuto.addEventListener('click', () => {
+        newThemeTitleWeight.value = '0';
+        updateLiveThemePreview();
+      });
+      const newThemeStoryWeight = wrap.querySelector('#newThemeStoryWeight');
+      const newThemeStoryWeightAuto = wrap.querySelector('#newThemeStoryWeightAuto');
+      newThemeStoryWeightAuto.addEventListener('click', () => {
+        newThemeStoryWeight.value = '0';
+        updateLiveThemePreview();
+      });
       const newThemeTitleFontSelect = wrap.querySelector('#newThemeTitleFontSelect');
       const newThemeTitleCustomRow = wrap.querySelector('#newThemeTitleCustomRow');
       const newThemeTitleCustomFontInput = wrap.querySelector('#newThemeTitleCustomFontInput');
@@ -29562,6 +29604,7 @@ updatePreview(theme);
         for (const [k,v] of Object.entries(obj)) {
           if (['id','base','premiumOnly','imageUrl'].includes(k)) continue;
           if (!Object.hasOwn(theme,k) && !Object.hasOwn(STATIC_DEFAULT_DARK_THEME,k)) continue;
+          if (['titleWeight','storyWeight'].includes(k) && themeWeight(v) !== v) throw Error('Проверь поле ' + k);
           const range = limits[k];
           if (typeof v !== typeof (theme[k] ?? STATIC_DEFAULT_DARK_THEME[k]) ||
               (/color$/i.test(k) && !(k === 'selectionColor' && v === '') && !/^#[\da-f]{6}$/i.test(v)) ||
@@ -30291,8 +30334,10 @@ updatePreview(theme);
         cardEnabled: Boolean(newThemeCardEnabledCheck?.checked),
         cardColor: String(newThemeCardHexInput?.value || '').trim().toUpperCase(),
         titleFont: readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput),
+        titleWeight: themeWeight(newThemeTitleWeight.value),
         titleSize: readValidTitleSize(),
         storyFont: readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput),
+        storyWeight: themeWeight(newThemeStoryWeight.value),
         storySize: readValidStorySize(),
         surfaceOpacity: Number(newThemeSurfaceOpacityRange?.value || 75),
         imageUrl: pendingThemeImageUrl || ''
@@ -30310,7 +30355,7 @@ updatePreview(theme);
           const gf = document.createElement('link');
           gf.id = 'tgThemeGoogleFonts';
           gf.rel = 'stylesheet';
-          gf.href = 'https://' + ['fonts', 'googleapis', 'com'].join('.') + '/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&family=Lora:ital,wght@0,400;0,700;1,400&family=Manrope:wght@400;600;700;800&display=swap';
+          gf.href = 'https://' + ['fonts', 'googleapis', 'com'].join('.') + '/css2?family=Inter:wght@100..900&family=JetBrains+Mono:wght@100..800&family=Lora:ital,wght@0,400..700;1,400&family=Manrope:wght@200..800&display=swap';
           document.head.appendChild(gf);
         }
       };
@@ -30382,8 +30427,10 @@ updatePreview(theme);
           cardEnabled: Boolean(newThemeCardEnabledCheck?.checked),
           cardColor: readValidHex(newThemeCardHexInput, '#FFFFFF'),
           titleFont: readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput),
+          titleWeight: themeWeight(newThemeTitleWeight.value),
           titleSize: readValidTitleSize(),
           storyFont: readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput),
+          storyWeight: themeWeight(newThemeStoryWeight.value),
           storySize: readValidStorySize(),
           surfaceOpacity: isImg ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75))) : 100,
           ...(isImg && pendingThemeImageUrl ? { imageUrl: pendingThemeImageUrl } : {})
@@ -30443,6 +30490,8 @@ updatePreview(theme);
           if (Boolean(t.cardEnabled) !== Boolean(draft.cardEnabled)) return false;
           if (draft.cardEnabled && normHex(t.cardColor, '#FFFFFF') !== draft.cardColor) return false;
           if ((t.titleFont || 'system') !== draft.titleFont) return false;
+          if (themeWeight(t.titleWeight) !== draft.titleWeight) return false;
+          if (themeWeight(t.storyWeight) !== draft.storyWeight) return false;
           if (Number(t.titleSize || 32) !== draft.titleSize) return false;
           if ((t.storyFont || 'system') !== draft.storyFont) return false;
           if (Number(t.storySize || 17.5) !== draft.storySize) return false;
@@ -30649,6 +30698,8 @@ updatePreview(theme);
           if (newThemeTitleFontSelect) newThemeTitleFontSelect.value = 'system';
           if (newThemeTitleCustomFontInput) newThemeTitleCustomFontInput.value = '';
         }
+        newThemeTitleWeight.value = String(themeWeight(thm.titleWeight));
+        newThemeStoryWeight.value = String(themeWeight(thm.storyWeight));
         if (newThemeTitleSizeInput) newThemeTitleSizeInput.value = String(thm.titleSize || 32);
 
         const rawSFont = String(thm.storyFont || 'system').trim();
@@ -30765,6 +30816,10 @@ updatePreview(theme);
         applyCustomThemeById('__temp_preview__', [draftObj]);
       };
             const updateLiveThemePreview = () => {
+        newThemeStoryWeightAuto.setAttribute('aria-pressed', String(newThemeStoryWeight.value === '0'));
+        newThemeStoryWeight.options[0].textContent = String(400);
+        newThemeTitleWeightAuto.setAttribute('aria-pressed', String(newThemeTitleWeight.value === '0'));
+        newThemeTitleWeight.options[0].textContent = String(themeTitleWeight(0, newThemeTitleFontSelect.value));
         refreshSelection();
         syncColorResetButtons();
         if (editingThemeId && !editingThemeId.startsWith('__builtin_') && editingThemeId !== '__temp_preview__' && addCustomThemeBtn) {
@@ -30992,11 +31047,12 @@ updatePreview(theme);
           }
         });
         if (themePrevMiniTitle) {
-          themePrevMiniTitle.style.fontWeight = String(tFontVal).toLowerCase() === 'manrope' ? '800' : '700';
+          themePrevMiniTitle.style.fontWeight = String(themeTitleWeight(newThemeTitleWeight.value, tFontVal));
           themePrevMiniTitle.style.fontFamily = PANEL_FONT_STACKS[tFontVal] || `"${tFontVal}", sans-serif`;
           themePrevMiniTitle.style.fontSize = `${Math.round(readValidTitleSize() * 0.56)}px`;
         }
         if (themePrevMiniStory) {
+          themePrevMiniStory.style.fontWeight = String(themeWeight(newThemeStoryWeight.value) || 'inherit');
           themePrevMiniStory.style.fontFamily = PANEL_FONT_STACKS[sFontVal] || `"${sFontVal}", sans-serif`;
           themePrevMiniStory.style.fontSize = `${Math.round(readValidStorySize() * 0.74 * 10) / 10}px`;
         }
@@ -31277,7 +31333,7 @@ updatePreview(theme);
         updateLiveThemePreview();
       });
 
-                        [newThemeTitleFontSelect, newThemeTitleCustomFontInput, newThemeTitleSizeInput, newThemeStoryFontSelect, newThemeStoryCustomFontInput, newThemeStorySizeInput].forEach(el => {
+                        [newThemeTitleFontSelect, newThemeTitleCustomFontInput, newThemeTitleSizeInput, newThemeStoryWeight, newThemeTitleWeight, newThemeStoryFontSelect, newThemeStoryCustomFontInput, newThemeStorySizeInput].forEach(el => {
         el?.addEventListener('input', updateLiveThemePreview);
         el?.addEventListener('change', e => {
           syncCustomFontInputsVisibility();
@@ -31992,8 +32048,10 @@ updatePreview(theme);
             cardEnabled,
             cardColor,
             titleFont,
+            titleWeight: themeWeight(newThemeTitleWeight.value),
             titleSize,
             storyFont,
+            storyWeight: themeWeight(newThemeStoryWeight.value),
             storySize,
             surfaceOpacity,
             ...(type === 'image' ? { imageUrl: pendingThemeImageUrl } : { color: colorHex })
