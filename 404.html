@@ -4717,7 +4717,12 @@
       outline: none;
       cursor: text;
     }
+    #story .tg-code-block:not(.is-text-wrap) pre { text-align: left; }
+    #story .tg-code-block.is-text-wrap[data-text-align="center"] pre { text-align: center; }
+    #story .tg-code-block.is-text-wrap[data-text-align="right"] pre { text-align: right; }
+    #story .tg-code-block.is-text-wrap[data-text-align="justify"] pre { text-align: justify; }
     #story .tg-code-block.is-text-wrap pre {
+      text-align: left;
       white-space: pre-wrap;
       word-break: break-word;
       overflow-wrap: anywhere;
@@ -12245,6 +12250,22 @@
         applyHeadingOrQuoteBlock(opt.dataset.heading);
       });
     });
+    function selectedTextWindow() {
+      const sel = window.getSelection();
+      if (!sel?.rangeCount || !storyEl.contains(sel.anchorNode)) return null;
+      const node = sel.anchorNode;
+      const code = (node.nodeType === 1 ? node : node.parentElement)?.closest('.tg-code-block.is-text-wrap code');
+      return code && code.contains(sel.focusNode) ? code.closest('.tg-code-block') : null;
+    }
+    const textAlignmentCommands = {left:'justifyLeft', center:'justifyCenter', right:'justifyRight', justify:'justifyFull'};
+    function showTextAlignment(block) {
+      const command = textAlignmentCommands[block.dataset.textAlign || 'left'];
+      for (const option of alignPopover.querySelectorAll('[data-align]')) {
+        const active = option.dataset.align === command;
+        option.classList.toggle('active', active);
+        if (active) alignCurrentIcon.innerHTML = option.querySelector('svg').innerHTML;
+      }
+    }
     // Выпадающее меню выравнивания
     function syncPhotoAlignment() {
       const full = alignPopover.querySelector('[data-align="justifyFull"]');
@@ -12262,6 +12283,8 @@
       strikePopover.classList.remove('open');
       headingPopover?.classList.remove('open');
       syncPhotoAlignment();
+      const textWindow = selectedTextWindow();
+      if (textWindow) showTextAlignment(textWindow);
       alignPopover.classList.toggle('open');
     });
     document.querySelectorAll('.align-opt').forEach(opt => {
@@ -12270,8 +12293,20 @@
       opt.addEventListener('click', e => {
         e.stopPropagation();
                 alignPopover.classList.remove('open');
-        if (isSelectionInsideCodeBlock()) return;
         const cmd = opt.dataset.align;
+        if (isSelectionInsideCodeBlock()) {
+          const block = selectedTextWindow();
+          if (!block || isViewMode || !storyEl.isContentEditable) return;
+          const value = Object.keys(textAlignmentCommands).find(key => textAlignmentCommands[key] === cmd);
+          if (!value || value === (block.dataset.textAlign || 'left')) return;
+          pushStoryUndoState();
+          if (value === 'left') delete block.dataset.textAlign;
+          else block.dataset.textAlign = value;
+          showTextAlignment(block);
+          updatePublishState();
+          saveDraftToLocal();
+          return;
+        }
         if (cmd === 'justifyFull' && syncPhotoAlignment()) return;
         const alignMap = {
           justifyCenter: 'center',
@@ -16389,6 +16424,9 @@ document.addEventListener('click', e => {
           safeBlock.className = 'tg-code-block' + (wasCollapsed ? ' is-collapsed' : '');
           if (preservedCodeId) safeBlock.dataset.codeId = preservedCodeId;
           if (preservedForcedLang) safeBlock.dataset.forcedLang = preservedForcedLang;
+          if (['center','right','justify'].includes(node.dataset.textAlign)) {
+            safeBlock.dataset.textAlign = node.dataset.textAlign;
+          }
           safeBlock.setAttribute('contenteditable', 'false');
           safeBlock.innerHTML = `
             <div class="tg-code-head">
