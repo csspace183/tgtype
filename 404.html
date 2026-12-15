@@ -13364,7 +13364,7 @@
           return;
         }
         if (request) request.written = true;
-        else if (rangeCards) removePickedStoryBlocks(rangeCards, true);
+        else if (rangeCards) removePickedStoryBlocks(rangeCards);
         else if (cutRange) {
           clearEdgeCaret();
           selectedBlocks.forEach(b => b.classList.remove('is-selected-block'));
@@ -13373,7 +13373,7 @@
           sel.removeAllRanges();
           sel.addRange(cutRange);
           finishCardRemoval();
-        } else if (cutting) removePickedStoryBlocks(selectedBlocks, true);
+        } else if (cutting) removePickedStoryBlocks(selectedBlocks);
       }
     }
 
@@ -13443,11 +13443,11 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       heldBlockDelete = e.key;
-      removePickedStoryBlocks(blocks, false, e.key === 'Delete');
+      removePickedStoryBlocks(blocks, e.key === 'Delete');
       return true;
     }
 
-    function removePickedStoryBlocks(blocks, cutting = false, forward = false) {
+    function removePickedStoryBlocks(blocks, forward = false) {
       if (!blocks.length || !blocks.every(b => storyEl.contains(b) && isEdgeTargetBlock(b))) return;
       const sel = window.getSelection();
       const targets = new Set(blocks);
@@ -13456,24 +13456,22 @@
           (!n.firstChild || n.firstChild.nodeName === 'BR')));
       const textLine = n => n && (n.nodeType === 3 || (n.matches?.('p,div,h1,h2,h3,h4,h5,h6') &&
         !isSpecialBlock(n) && !n.querySelector('[contenteditable="false"]'))) && n.textContent.trim();
-      if (cutting) {
-        for (const card of blocks) {
-          let item = card;
-          while (item.parentNode !== storyEl && item.parentNode.matches?.('p,div') &&
-                 !isSpecialBlock(item.parentNode) && !item.parentNode.hasAttribute('contenteditable')) {
-            const box = item.parentNode;
-            const rest = Array.from(box.childNodes).filter(n => n !== item &&
-              !(n.nodeType === 3 && !n.textContent.replace(/[\u200B\uFEFF]/g,'')));
-            if (rest.length && !(rest.length === 1 && spacer(rest[0]))) break;
-            item = box;
-          }
-          targets.delete(card);
-          targets.add(item);
-          // Older uploads inserted one extra <p><br></p> after the player.
-          const following = firstLineNode(item.nextSibling);
-          if (spacer(following) && textLine(item.previousSibling) &&
-              textLine(firstLineNode(following.nextSibling))) targets.add(following);
+      for (const card of blocks) {
+        let item = card;
+        while (item.parentNode !== storyEl && item.parentNode.matches?.('p,div') &&
+               !isSpecialBlock(item.parentNode) && !item.parentNode.hasAttribute('contenteditable')) {
+          const box = item.parentNode;
+          const rest = Array.from(box.childNodes).filter(n => n !== item &&
+            !(n.nodeType === 3 && !n.textContent.replace(/[\u200B\uFEFF]/g,'')));
+          if (rest.length && !(rest.length === 1 && spacer(rest[0]))) break;
+          item = box;
         }
+        targets.delete(card);
+        targets.add(item);
+        // Older uploads inserted one extra <p><br></p> after the player.
+        const following = edgeNeighbor(item.nextSibling, true);
+        if (spacer(following) && textLine(edgeNeighbor(item.previousSibling, false)) &&
+            textLine(edgeNeighbor(following.nextSibling, true))) targets.add(following);
       }
       const first = targets.values().next().value;
       const parent = first.parentNode;
@@ -13484,17 +13482,17 @@
       sel?.removeAllRanges();
       for (const block of targets) block.remove();
       storyEl.focus({preventScroll:true});
-      const next = firstLineNode(parent.childNodes[offset]);
-      let prev = parent.childNodes[offset - 1];
-      while (prev && (prev.nodeType === 8 || (prev.nodeType === 3 &&
-             !prev.data.replace(/[\u200B\uFEFF]/g,'')))) prev = prev.previousSibling;
+      const next = edgeNeighbor(parent.childNodes[offset], true);
+      const prev = edgeNeighbor(parent.childNodes[offset - 1], false);
       const end = !!prev && (!forward || !next);
       const dest = end ? prev : next;
       if (isEdgeTargetBlock(dest)) {
         placeCaretAtBlockEdge(dest, end ? 'after' : 'before');
       } else if (dest?.nodeType === 3) {
         sel?.collapse(dest, end ? dest.data.length : 0);
-      } else if (dest && dest.nodeName !== 'BR' && dest.contentEditable !== 'false') {
+      } else if (dest?.nodeName === 'BR') {
+        sel?.collapse(parent, Array.prototype.indexOf.call(parent.childNodes, dest));
+      } else if (dest && dest.contentEditable !== 'false') {
         const last = dest.childNodes.length;
         sel?.collapse(dest, end ? last - Number(dest.lastChild?.nodeName === 'BR') : 0);
       } else {
@@ -13552,7 +13550,7 @@
           try { copied = document.execCommand('copy') && request.written; }
           catch { copied = false; }
           finally { pendingCardCut = null; }
-          if (copied && blocks.every(b => storyEl.contains(b))) removePickedStoryBlocks(blocks, true);
+          if (copied && blocks.every(b => storyEl.contains(b))) removePickedStoryBlocks(blocks);
           else showToast('Не удалось вырезать. Выделение сохранено');
           return;
         }
@@ -13576,7 +13574,7 @@
         const selAll = window.getSelection();
         const curEdge = getEdgeCaretState();
         const selectedBlocks = getPickedStoryBlocks();
-        if (e.key === 'Backspace' && removeBlankBeforeCard(e, selAll)) return;
+        if (!curEdge && !selectedBlocks.length && e.key === 'Backspace' && removeBlankBeforeCard(e, selAll)) return;
         if (deletePickedCards(e, curEdge, selectedBlocks)) return;
         const hasRangeInStory = selAll && selAll.rangeCount && !selAll.isCollapsed &&
           (selAll.anchorNode === storyEl || storyEl.contains(selAll.anchorNode));
@@ -13589,15 +13587,17 @@
           if (touchesMedia) {
             e.preventDefault();
             e.stopImmediatePropagation();
-            if (selectedBlocks.length) {
+            const cards = r ? Array.from(storyEl.querySelectorAll('*')).filter(b =>
+              isEdgeTargetBlock(b) && r.intersectsNode(b) && !b.contains(r.commonAncestorContainer)) : selectedBlocks;
+            if (cards.length) {
               const fragment = r?.cloneContents();
               const widgets = fragment ? Array.from(fragment.querySelectorAll('*')).filter(isEdgeTargetBlock) : [];
               widgets.forEach(n => n.remove());
-              if (!fragment || (widgets.length === selectedBlocks.length &&
+              if (!fragment || (widgets.length === cards.length &&
                   !fragment.textContent.replace(/[\u200B\uFEFF]/g,'') &&
                   !fragment.querySelector('img,iframe,audio,video,hr,br,table,li'))) {
                 heldBlockDelete = e.key;
-                removePickedStoryBlocks(selectedBlocks, false, e.key === 'Delete');
+                removePickedStoryBlocks(cards, e.key === 'Delete');
                 return;
               }
             }
@@ -13645,7 +13645,7 @@
           e.stopImmediatePropagation();
           if ((side === 'after' && e.key === 'Backspace') || (side === 'before' && e.key === 'Delete')) {
             heldBlockDelete = e.key;
-            removePickedStoryBlocks([activeEdge], false, e.key === 'Delete');
+            removePickedStoryBlocks([activeEdge], e.key === 'Delete');
             return;
           } else if (side === 'before' && e.key === 'Backspace') {
             const isEmptySpacerNode = n => {
