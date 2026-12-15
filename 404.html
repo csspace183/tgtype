@@ -2898,6 +2898,11 @@
     html.dark #story [style*="color: #000"] {
       color: var(--text) !important;
     }
+    #story [data-theme-color="link"],
+    #story a[href]:not(.tg-link-btn):not([download]),
+    #story a[href]:not(.tg-link-btn):not([download]) :is(span,font,b,strong,em,i,u) {
+      color: var(--link) !important;
+    }
     /* Блок кода / промпта: карточка с заголовком, превью в несколько строк и нижней панелью */
         @keyframes tgEdgeCaretBlink {
       0%, 49% { opacity: 1; }
@@ -17267,10 +17272,12 @@ document.addEventListener('click', e => {
           }
         }
         const isAccentNode = node.getAttribute?.('data-theme-color') === 'accent' || /var\(--accent\)/i.test(node.style?.color || '');
-        const textColor = isAccentNode ? 'var(--accent)' : ((node.style && node.style.color) || node.getAttribute('color'));
+        const isLinkSample = node.getAttribute('data-theme-color') === 'link' || node.id === 'themePrevMiniLink' || node.style?.color === 'var(--link)';
+        const textColor = isLinkSample ? 'var(--link)' : isAccentNode ? 'var(--accent)' : ((node.style && node.style.color) || node.getAttribute('color'));
         if (textColor) {
           el.style.color = textColor;
-          if (isAccentNode) el.setAttribute('data-theme-color', 'accent');
+          if (isLinkSample) el.setAttribute('data-theme-color', 'link');
+          else if (isAccentNode) el.setAttribute('data-theme-color', 'accent');
         }
 
                 if (tag === 'A') {
@@ -17301,6 +17308,17 @@ document.addEventListener('click', e => {
       for (const child of Array.from(doc.body.childNodes)) {
         const cleaned = cleanNode(child);
         if (cleaned) container.appendChild(cleaned);
+      }
+      // Earlier preview copies stored the sample as bold text with a literal blue.
+      if (container.textContent.includes('ссылки')) {
+        for (const sample of container.querySelectorAll('b[style],strong[style],span[style],u[style]')) {
+          if (sample.textContent.trim() !== 'ссылки' || sample.closest('pre,code') ||
+              !/^rgb\(110,\s*181,\s*255\)$/i.test(sample.style.color)) continue;
+          const paragraph = sample.closest('p,div,li,blockquote') || container;
+          if (!/карточки,\s*ссылки\s+и основной текст публикации/.test(paragraph.textContent)) continue;
+          sample.style.color = 'var(--link)';
+          sample.setAttribute('data-theme-color', 'link');
+        }
       }
       return container.innerHTML;
     }
@@ -26729,7 +26747,7 @@ if (text) {
 
                   <div id="themePrevBodyCard" style="margin-top:12px; transition:all 0.15s ease;">
                     <div id="themePrevMiniStory" style="font-size:13.5px; line-height:1.55; margin-bottom:11px;">
-                      Так будут выглядеть карточки, <span id="themePrevMiniLink" style="color:#6eb5ff; text-decoration:underline; font-weight:600;">ссылки</span> и основной текст публикации в реальном времени.
+                      Так будут выглядеть карточки, <span id="themePrevMiniLink" data-theme-color="link" style="color:var(--link); text-decoration:underline; font-weight:600;">ссылки</span> и основной текст публикации в реальном времени.
                     </div>
                     <div id="themePrevMiniQuote" style="padding:8px 12px; border-left:3px solid #9e86ff; border-radius:4px 8px 8px 4px; background:rgba(158,134,255,0.14); font-size:12.5px; line-height:1.4; margin-bottom:12px;">
                       Пример блока цитаты с акцентной полоской и подложкой
@@ -30639,7 +30657,7 @@ updatePreview(theme);
           themePrevMiniPill.style.borderColor = bordHex;
         }
         if (themePrevMiniLink) {
-          themePrevMiniLink.style.color = linkHex;
+          themePrevMiniLink.style.setProperty('--link', linkHex);
         }
                 syncCustomFontInputsVisibility();
         const tFontVal = readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput);
