@@ -15293,7 +15293,8 @@ document.addEventListener('click', e => {
 
         if (canEditHere && isJustClick && !isInteractiveTarget) {
           e.preventDefault();
-          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock, musicCard });
+          const trackTitle = musicCard && e.target.closest('.tg-cloud-audio-title');
+          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock, musicCard, trackTitle });
           return;
         }
       }
@@ -37438,6 +37439,25 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         before.setEnd(node, pos?.offset ?? range.startOffset);
         return before.toString().length;
       }
+      if (field.classList.contains('tg-cloud-audio-title')) {
+        const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+        const probe = document.createRange();
+        let best = Infinity, offset = 0, base = 0, text;
+        while ((text = walker.nextNode())) {
+          for (let i = 0; i <= text.length; i++) {
+            probe.setStart(text, i);
+            probe.collapse(true);
+            const box = probe.getBoundingClientRect();
+            const distance = Math.abs(box.left - x);
+            if (box.height && distance < best) {
+              best = distance;
+              offset = base + i;
+            }
+          }
+          base += text.length;
+        }
+        if (best < Infinity) return offset;
+      }
       const rect = field.getBoundingClientRect();
       return x < (rect.left + rect.right) / 2 ? 0 : field.textContent.length;
     }
@@ -37454,7 +37474,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const storyTopBefore = storyEl.getBoundingClientRect().top;
       const musicAnchor = clickPoint?.musicCard;
       const musicTop = musicAnchor?.getBoundingClientRect().top;
-      const header = clickPoint?.codeHeader;
+      const header = clickPoint?.codeHeader || clickPoint?.trackTitle;
       const clickedBlock = clickPoint?.codeBlock;
       const clickedCode = !header && clickedBlock?.querySelector('code');
       const codeOffset = clickedCode ? headerCaretOffset(clickedCode, clickPoint.x, clickPoint.y) : null;
