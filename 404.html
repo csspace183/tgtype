@@ -15836,7 +15836,19 @@ document.addEventListener('click', e => {
         else applyStoryRedo();
         return;
       }
-      if (!e.defaultPrevented) rememberStoryInput(e);
+      if (!e.defaultPrevented) {
+        rememberStoryInput(e);
+        const tag = e.target.closest('.tg-code-tag');
+        if (tag && e.cancelable && e.inputType === 'insertText' && !e.isComposing && !tag.textContent.trim() && /^\d/.test(e.data || '')) {
+          e.preventDefault();
+          tag.textContent = 'v' + e.data;
+          tag.closest('.tg-code-tag-wrap')?.classList.remove('is-empty');
+          setCaretOffsetIn(tag, tag.textContent.length);
+          updatePublishState();
+          saveDraftToLocal();
+          if (typingGroup) typingGroup.position = JSON.stringify(storyPosition());
+        }
+      }
     }, true);
 
     storyEl.addEventListener('input', e => {
@@ -16469,7 +16481,10 @@ document.addEventListener('click', e => {
       const header = selectedCodeHeaderField(headerRange);
       if (header) {
         e.preventDefault();
-        const text = (cd?.getData('text/plain') || '').replace(/[\r\n\t]+/g, ' ');
+        let text = (cd?.getData('text/plain') || '').replace(/[\r\n\t]+/g, ' ');
+        if (header.classList.contains('tg-code-tag') && !header.textContent.trim() && /^\d+(?:\.\d+)*$/.test(text.trim())) {
+          text = 'v' + text.trim();
+        }
         if (!text.trim()) return;
         pushStoryUndoState();
         headerRange.deleteContents();
