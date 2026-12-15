@@ -4599,12 +4599,15 @@
     .tg-code-head .tg-code-del:is(:hover, :focus-visible) {
       color: #d9534f;
     }
-    @media (hover: hover) and (pointer: fine) {
-      .tg-code-head .tg-code-del { display: none; }
+    #story .tg-code-head .tg-code-del { display: none; }
+    .tg-touch-action {
+      position: fixed; z-index: 1200; border: 0; border-radius: 22px;
+      background: #232831; color: white; box-shadow: 0 3px 14px #0005;
+      min-width: 44px; height: 44px; font: 600 15px system-ui; touch-action: manipulation;
     }
-    #story[contenteditable="false"] .tg-code-head .tg-code-del {
-      display: none;
-    }
+    .tg-touch-action[hidden] { display: none; }
+    #tgTouchUndo { bottom: calc(20px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); padding: 0 20px; }
+    #tgTouchDelete { font-size: 19px; }
     #story .tg-code-block.is-collapsed .tg-code-foot,
     #story .tg-code-block.is-short .tg-code-foot,
     #story .tg-code-block.is-no-foot .tg-code-foot {
@@ -5177,6 +5180,8 @@
       justify-content: center;
     }
         .tg-ymusic-del:hover { background: #d93025; }
+    #story .tg-cloud-media.is-audio .tg-ymusic-del,
+    #story .tg-ymusic-embed .tg-ymusic-del,
     #story[contenteditable="false"] .tg-ymusic-del { display: none; }
     /* Встроенный плеер аудио и видео (Cloudinary) */
     #story .tg-cloud-media {
@@ -11400,7 +11405,77 @@
       }
     }
 
+    // Keep touch controls outside the article, clipboard and saved HTML.
+    const touchWidgets = matchMedia('(pointer: coarse)');
+    const touchDelete = document.createElement('button');
+    const touchUndo = document.createElement('button');
+    for (const btn of [touchDelete, touchUndo]) {
+      btn.type = 'button';
+      btn.className = 'tg-touch-action';
+      btn.hidden = true;
+      btn.addEventListener('mousedown', e => e.preventDefault());
+      document.body.appendChild(btn);
+    }
+    touchDelete.id = 'tgTouchDelete';
+    touchDelete.textContent = '✕';
+    touchDelete.setAttribute('aria-label', 'Удалить выделенный блок');
+    touchUndo.id = 'tgTouchUndo';
+    touchUndo.textContent = 'Отменить удаление';
+    let touchTarget = null, touchUndoEntry = null, touchUndoTimer;
+    function hideTouchUndo() {
+      clearTimeout(touchUndoTimer);
+      touchUndoEntry = null;
+      touchUndo.hidden = true;
+    }
+    function positionTouchDelete() {
+      if (!touchTarget) return;
+      if (!touchWidgets.matches || isViewMode || !storyEl.isContentEditable ||
+          !storyEl.contains(touchTarget) || !touchTarget.classList.contains('is-selected-block')) {
+        touchDelete.hidden = true;
+        touchTarget = null;
+        return;
+      }
+      const rect = touchTarget.getBoundingClientRect();
+      touchDelete.hidden = rect.top < 20 || rect.top > innerHeight;
+      touchDelete.style.top = (rect.top - 20) + 'px';
+      touchDelete.style.left = Math.max(0, Math.min(innerWidth - 44, rect.right - 32)) + 'px';
+    }
+    window.addEventListener('scroll', positionTouchDelete, {capture:true, passive:true});
+    window.addEventListener('resize', positionTouchDelete);
+    touchWidgets.addEventListener?.('change', positionTouchDelete);
+    touchDelete.addEventListener('click', () => {
+      positionTouchDelete();
+      if (!touchTarget || touchDelete.hidden) return;
+      const block = touchTarget;
+      removePickedStoryBlocks([block]);
+      if (block.isConnected) return;
+      hideTouchUndo();
+      touchUndoEntry = storyUndoStack.at(-1);
+      touchUndo.hidden = !touchUndoEntry;
+      touchUndoTimer = setTimeout(hideTouchUndo, 8000);
+    });
+    touchUndo.addEventListener('click', () => {
+      const entry = touchUndoEntry;
+      hideTouchUndo();
+      if (entry && !isViewMode && storyEl.isContentEditable && storyUndoStack.at(-1) === entry) applyStoryUndo();
+    });
+    storyEl.addEventListener('beforeinput', hideTouchUndo);
+    document.addEventListener('pointerdown', e => {
+      if (touchTarget && e.target !== touchDelete) {
+        touchTarget.classList.remove('is-selected-block');
+        clearEdgeCaret();
+      }
+    }, true);
+    new MutationObserver(() => {
+      if (!storyEl.isContentEditable) {
+        hideTouchUndo();
+        positionTouchDelete();
+      }
+    }).observe(storyEl, {attributes:true, attributeFilter:['contenteditable']});
+
     function clearEdgeCaret() {
+      touchTarget = null;
+      touchDelete.hidden = true;
       storyEl.querySelectorAll('.is-edge-caret-before, .is-edge-caret-after').forEach(b => {
         b.classList.remove('is-edge-caret-before', 'is-edge-caret-after');
       });
@@ -11424,7 +11499,7 @@
       updateActiveFormatButtons();
     }
                 document.addEventListener('mousedown', e => {
-      if (e.target.closest('#codeBtn')) return;
+      if (e.target === touchDelete || e.target.closest('#codeBtn')) return;
       if (!e.target.closest('.tg-code-block, .tg-ymusic-embed, .tg-img-block, .tg-hr-block, .tg-cloud-media, .tg-archive-card')) {
         clearEdgeCaret();
       }
@@ -14898,6 +14973,7 @@ document.addEventListener('click', e => {
       window.getSelection().setBaseAndExtent(...a, ...b);
     }
     function pushStoryUndoState() {
+      hideTouchUndo();
       if (isApplyingUndoRedo || isViewMode) return;
       typingGroup = null;
       const html = storyEl.innerHTML;
@@ -14909,7 +14985,26 @@ document.addEventListener('click', e => {
       } else if (pos) top.pos = pos;
       storyRedoStack.length = 0;
     }
+    function restoreStoryWithAudio(html) {
+      // Keep live media nodes while restoring the saved article markup.
+      const tracksByUrl = new Map();
+      const trackSelector = '.tg-cloud-media.is-audio audio[src]';
+      for (const track of storyEl.querySelectorAll(trackSelector)) {
+        if (!tracksByUrl.has(track.src)) tracksByUrl.set(track.src, []);
+        tracksByUrl.get(track.src).push(track);
+      }
+      const restored = document.createElement('div');
+      restored.innerHTML = html;
+      for (const placeholder of restored.querySelectorAll(trackSelector)) {
+        const track = tracksByUrl.get(placeholder.src)?.shift();
+        if (track) placeholder.replaceWith(track);
+      }
+      for (const unused of tracksByUrl.values()) unused.forEach(track => track.pause());
+      storyEl.replaceChildren(...restored.childNodes);
+    }
     function moveStoryHistory(from, to) {
+      hideTouchUndo();
+      if (touchTarget) clearEdgeCaret();
       typingGroup = null;
       const html = storyEl.innerHTML;
       while (from.length && from[from.length - 1].html === html) from.pop();
@@ -14918,7 +15013,8 @@ document.addEventListener('click', e => {
       to.push({html, pos: storyPosition()});
       isApplyingUndoRedo = true;
       try {
-        storyEl.innerHTML = target.html;
+        restoreStoryWithAudio(target.html);
+        if (storyEl.querySelector('.tg-cloud-media.is-audio audio')) initCustomAudioPlayers();
         refreshAllCodeBlocks(false);
         wrapStandaloneImagesInEditor();
         syncCodeEditableState();
@@ -15096,16 +15192,56 @@ document.addEventListener('click', e => {
       wrap.setAttribute('contenteditable', 'false');
       const isYtSrc = /youtube(?:-nocookie)?\.com/i.test(parsed.src || '');
       const refAttr = isYtSrc ? ' referrerpolicy="strict-origin-when-cross-origin"' : '';
-      wrap.innerHTML = '<iframe src="' + parsed.src + '"' + refAttr + ' allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>';
+      wrap.innerHTML = '<iframe src="' + parsed.src + '"' + refAttr + ' allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe>';
       const afterP = insertStoryWidget(wrap, null, replaceNode, true);
       if (afterP) window.getSelection()?.collapse(afterP, 0);
       else placeCaretAtBlockEdge(wrap, 'after');
       updatePublishState();
       saveDraftToLocal();
     }
+    function findWidgetGap(e) {
+      if (e.target !== storyEl || e.button !== 0 || !e.detail || e.shiftKey || e.ctrlKey ||
+          e.altKey || e.metaKey || !window.getSelection()?.isCollapsed) return null;
+      for (const upper of storyEl.children) {
+        if (!isEdgeTargetBlock(upper)) continue;
+        const next = edgeNeighbor(upper.nextSibling, true);
+        const empty = next?.matches?.('br,p,div') && !isSpecialBlock(next) &&
+          !next.textContent.trim() && !next.querySelector(':not(br)') && next.childElementCount <= 1;
+        const lower = empty ? edgeNeighbor(next.nextSibling, true) : next;
+        if (!isEdgeTargetBlock(lower)) continue;
+        const a = upper.getBoundingClientRect(), b = lower.getBoundingClientRect();
+        if (a.height && b.height && e.clientY >= a.bottom && e.clientY < b.top)
+          return {lower, line:empty ? next : null};
+      }
+      return null;
+    }
+    function editWidgetGap(gap) {
+      if (isViewMode || !storyEl.isContentEditable || gap.lower.parentNode !== storyEl) return;
+      clearEdgeCaret();
+      storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
+      let line = gap.line;
+      if (!line) {
+        pushStoryUndoState();
+        line = document.createElement('p');
+        line.appendChild(document.createElement('br'));
+        gap.lower.before(line);
+        updatePublishState();
+        saveDraftToLocal();
+      }
+      storyEl.focus({preventScroll:true});
+      const sel = window.getSelection();
+      if (line.nodeName === 'BR') sel.collapse(storyEl, Array.prototype.indexOf.call(storyEl.childNodes, line));
+      else sel.collapse(line, 0);
+    }
         // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
         storyEl.addEventListener('click', e => {
            clearEdgeCaret();
+      const widgetGap = findWidgetGap(e);
+      if (widgetGap && !isViewMode && storyEl.isContentEditable) {
+        e.preventDefault();
+        editWidgetGap(widgetGap);
+        return;
+      }
       if (!isViewMode && e.target === storyEl) {
         const blocks = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block, .tg-hr-block, .tg-cloud-media, .tg-archive-card'));
         for (const b of blocks) {
@@ -15154,6 +15290,20 @@ document.addEventListener('click', e => {
 
       }
                                       if (!isViewMode) {
+        if (touchWidgets.matches && storyEl.isContentEditable) {
+          const block = e.target.closest('.tg-code-block, .tg-cloud-media.is-audio, .tg-ymusic-embed');
+          const controls = e.target.closest('button, a, input, iframe, audio, .tg-ap-controls, .tg-ap-actions, .tg-cloud-audio-title, .tg-code-lang, .tg-code-tag, .tg-code-lang-icon, pre, code');
+          if (block && !controls && window.getSelection()?.isCollapsed && !block.querySelector('.tg-cloud-uploading')) {
+            e.preventDefault();
+            clearEdgeCaret();
+            storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
+            if (storyEl.contains(document.activeElement)) document.activeElement.blur();
+            block.classList.add('is-selected-block', 'is-edge-caret-before');
+            touchTarget = block;
+            positionTouchDelete();
+            return;
+          }
+        }
         const clickedCodeBody = e.target.closest('.tg-code-body, pre');
         if (clickedCodeBody && storyEl.contains(clickedCodeBody) && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
           const codeBlock = clickedCodeBody.closest('.tg-code-block');
@@ -15390,7 +15540,7 @@ document.addEventListener('click', e => {
         if (canEditHere && isJustClick && !isInteractiveTarget) {
           e.preventDefault();
           const trackTitle = musicCard && e.target.closest('.tg-cloud-audio-title');
-          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock, musicCard, trackTitle });
+          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock, musicCard, trackTitle, widgetGap });
           return;
         }
       }
@@ -15398,9 +15548,9 @@ document.addEventListener('click', e => {
       if (delBtn && storyEl.contains(delBtn)) {
         e.preventDefault();
         e.stopPropagation();
-        delBtn.closest('.tg-ymusic-embed, .tg-cloud-media, .tg-archive-card')?.remove();
-        updatePublishState();
-        saveDraftToLocal();
+        if (isViewMode || !storyEl.isContentEditable) return;
+        const card = delBtn.closest('.tg-ymusic-embed, .tg-cloud-media, .tg-archive-card');
+        if (card) removePickedStoryBlocks([card]);
         return;
       }
 
@@ -16549,7 +16699,7 @@ document.addEventListener('click', e => {
             delBtn.className = 'tg-ymusic-del';
             delBtn.title = 'Удалить плеер';
             delBtn.textContent = '✕';
-            wrap.appendChild(delBtn);
+            if (!isAudio) wrap.appendChild(delBtn);
             return wrap;
           }
           return null;
@@ -16566,7 +16716,7 @@ document.addEventListener('click', e => {
               wrap.setAttribute('contenteditable', 'false');
               const isYtSrc = /youtube(?:-nocookie)?\.com/i.test(parsed.src || '');
               const refAttr = isYtSrc ? ' referrerpolicy="strict-origin-when-cross-origin"' : '';
-              wrap.innerHTML = '<iframe src="' + parsed.src + '"' + refAttr + ' allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>';
+              wrap.innerHTML = '<iframe src="' + parsed.src + '"' + refAttr + ' allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe>';
               return wrap;
             }
           }
@@ -19781,7 +19931,7 @@ if (text) {
         delBtn.className = 'tg-ymusic-del';
         delBtn.title = 'Удалить плеер';
         delBtn.textContent = '✕';
-        wrap.appendChild(delBtn);
+        if (!isAudio) wrap.appendChild(delBtn);
       } catch (err) {
         wrap.remove();
         if (afterP && afterP.innerHTML === '<br>') afterP.remove();
@@ -36745,21 +36895,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const storyTopBefore = storyEl.getBoundingClientRect().top;
                    if (restoreInitial) {
         titleEl.innerHTML = initialSnapshot.title;
-        // Keep live media nodes while restoring the saved article markup.
-        const tracksByUrl = new Map();
-        const trackSelector = '.tg-cloud-media.is-audio audio[src]';
-        for (const track of storyEl.querySelectorAll(trackSelector)) {
-          if (!tracksByUrl.has(track.src)) tracksByUrl.set(track.src, []);
-          tracksByUrl.get(track.src).push(track);
-        }
-        const restored = document.createElement('div');
-        restored.innerHTML = initialSnapshot.story;
-        for (const placeholder of restored.querySelectorAll(trackSelector)) {
-          const track = tracksByUrl.get(placeholder.src)?.shift();
-          if (track) placeholder.replaceWith(track);
-        }
-        for (const unused of tracksByUrl.values()) unused.forEach(track => track.pause());
-        storyEl.replaceChildren(...restored.childNodes);
+        restoreStoryWithAudio(initialSnapshot.story);
         try {
           currentArticleTags = JSON.parse(initialSnapshot.tags || '[]').map(normalizeSingleTag).filter(Boolean).slice(0, 5);
         } catch (e) {
@@ -37611,7 +37747,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           });
         });
       }
-      if (header && storyEl.contains(header)) {
+      if (clickPoint?.widgetGap) {
+        editWidgetGap(clickPoint.widgetGap);
+      } else if (header && storyEl.contains(header)) {
         header.focus({ preventScroll: true });
         setCaretOffsetIn(header, offsetInHeader);
       } else if (musicAnchor) {
