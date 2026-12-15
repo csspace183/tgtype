@@ -15200,47 +15200,47 @@ document.addEventListener('click', e => {
       saveDraftToLocal();
     }
     // Record the gap before native selection or focus changes the layout.
-    const codeGapGuide = document.createElement('div');
-    codeGapGuide.setAttribute('aria-hidden', 'true');
-    codeGapGuide.hidden = true;
-    codeGapGuide.style.cssText = 'position:fixed;pointer-events:none;height:2px;border-radius:2px;z-index:5;opacity:.5;background:linear-gradient(90deg,transparent,#909090 10% 90%,transparent)';
-    document.body.appendChild(codeGapGuide);
-    function hideCodeGapGuide() {
-      if (codeGapGuide.hidden) return;
-      codeGapGuide.hidden = true;
+    const widgetGapGuide = document.createElement('div');
+    widgetGapGuide.setAttribute('aria-hidden', 'true');
+    widgetGapGuide.hidden = true;
+    widgetGapGuide.style.cssText = 'position:fixed;pointer-events:none;height:2px;border-radius:2px;z-index:5;opacity:.5;background:linear-gradient(90deg,transparent,#909090 10% 90%,transparent)';
+    document.body.appendChild(widgetGapGuide);
+    function hideWidgetGapGuide() {
+      if (widgetGapGuide.hidden) return;
+      widgetGapGuide.hidden = true;
     }
-    function previewCodeGap(e) {
+    function previewWidgetGap(e) {
       if (e.target !== storyEl || e.buttons || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
           (isViewMode ? (!currentSlug || ['blog','panel','settings'].includes(pathSlug) || isSmsRoute ||
-             isUserProfileRoute || !canEditArticleNow()) : !storyEl.isContentEditable)) return hideCodeGapGuide();
+             isUserProfileRoute || !canEditArticleNow()) : !storyEl.isContentEditable)) return hideWidgetGapGuide();
       const gap = findWidgetGap(e, true);
-      if (!gap || gap.line || !gap.upper.matches('.tg-code-block') || !gap.lower.matches('.tg-code-block'))
-        return hideCodeGapGuide();
+      if (!gap || gap.line)
+        return hideWidgetGapGuide();
       const a = gap.upper.getBoundingClientRect(), b = gap.lower.getBoundingClientRect();
-      const left = Math.max(a.left,b.left), right = Math.min(a.right,b.right);
-      if (e.clientX < left || e.clientX > right) return hideCodeGapGuide();
-      Object.assign(codeGapGuide.style, {left:left+'px', width:(right-left)+'px', top:Math.round((a.bottom+b.top)/2-1)+'px'});
-      codeGapGuide.hidden = false;
+      const {left, right} = storyEl.getBoundingClientRect();
+      if (e.clientX < left || e.clientX > right) return hideWidgetGapGuide();
+      Object.assign(widgetGapGuide.style, {left:left+'px', width:(right-left)+'px', top:Math.round((a.bottom+b.top)/2-1)+'px'});
+      widgetGapGuide.hidden = false;
     }
-    storyEl.addEventListener('mousemove', previewCodeGap);
-    storyEl.addEventListener('mouseleave', hideCodeGapGuide);
-    storyEl.addEventListener('mousedown', hideCodeGapGuide, true);
-    window.addEventListener('scroll', hideCodeGapGuide, true);
-    window.addEventListener('resize', hideCodeGapGuide);
-    window.addEventListener('blur', hideCodeGapGuide);
-    document.addEventListener('keydown', hideCodeGapGuide, true);
-    let codeGapPress = null;
+    storyEl.addEventListener('mousemove', previewWidgetGap);
+    storyEl.addEventListener('mouseleave', hideWidgetGapGuide);
+    storyEl.addEventListener('mousedown', hideWidgetGapGuide, true);
+    window.addEventListener('scroll', hideWidgetGapGuide, true);
+    window.addEventListener('resize', hideWidgetGapGuide);
+    window.addEventListener('blur', hideWidgetGapGuide);
+    document.addEventListener('keydown', hideWidgetGapGuide, true);
+    let widgetGapPress = null;
     storyEl.addEventListener('mousedown', e => {
-      codeGapPress = null;
+      widgetGapPress = null;
       if (e.button || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
           e.target.closest('button,a,input,textarea,select,iframe,code,.tg-code-head')) return;
       const gap = findWidgetGap(e, true);
-      if (gap?.upper.matches('.tg-code-block') && gap.lower.matches('.tg-code-block'))
-        codeGapPress = {gap, x:e.clientX, y:e.clientY};
+      if (gap)
+        widgetGapPress = {gap, x:e.clientX, y:e.clientY};
     }, true);
     storyEl.addEventListener('click', e => {
-      const press = codeGapPress;
-      codeGapPress = null;
+      const press = widgetGapPress;
+      widgetGapPress = null;
       if (!press || e.button || !e.detail || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
           Math.abs(e.clientX-press.x) >= 4 || Math.abs(e.clientY-press.y) >= 4) return;
       const {gap} = press;
@@ -15275,8 +15275,7 @@ document.addEventListener('click', e => {
       clearEdgeCaret();
       storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
       let line = gap.line;
-      const codePair = gap.upper.matches('.tg-code-block') && gap.lower.matches('.tg-code-block');
-      const changed = !line || (codePair && line.nodeName === 'BR');
+      const changed = !line || line.nodeName === 'BR';
       if (changed) {
         pushStoryUndoState();
         const paragraph = document.createElement('p');
