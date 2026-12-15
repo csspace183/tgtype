@@ -11538,6 +11538,18 @@
       }, 1500);
     }
 
+    let codeRowObserver;
+    function observeCodeRows(code) {
+      if (typeof ResizeObserver === 'undefined') return;
+      codeRowObserver ??= new ResizeObserver(entries => {
+        for (const {target} of entries) {
+          const block = target.closest('.tg-code-block.is-text-wrap');
+          if (block && storyEl.contains(block)) updateCodeToggleUI(block);
+        }
+      });
+      codeRowObserver.observe(code);
+    }
+
     function updateCodeToggleUI(block) {
       if (!block) return;
       const toggleBtn = block.querySelector('.tg-code-toggle');
@@ -11547,16 +11559,21 @@
       const linesCol = block.querySelector('.tg-code-lines');
       const knownLines = Number(linesCol?.dataset.totalLines);
       const explicitLines = knownLines || (linesCol ? linesCol.textContent.split('\n').length : 1);
-      if (knownLines) renderCodeNumbers(linesCol, knownLines, block.classList.contains('is-collapsed'));
+      const code = preEl.querySelector('code');
+      const wraps = block.classList.contains('is-text-wrap');
       let effectiveLines = explicitLines;
-      let isShort = false;
-      // Beyond 50 lines neither toggle depends on wrapping. Avoid a forced layout.
-      if (explicitLines <= 50) {
-        const style = getComputedStyle(preEl);
-        const lineHeightPx = parseFloat(style.lineHeight) || 20.925;
-        const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-        effectiveLines = Math.max(explicitLines, Math.round((preEl.scrollHeight - padding) / lineHeightPx));
-        isShort = effectiveLines <= 3 && preEl.clientWidth > 0;
+      if (wraps && code && code.clientWidth) {
+        const height = parseFloat(getComputedStyle(code).lineHeight) || 20.925;
+        effectiveLines = Math.max(explicitLines, Math.round(code.offsetHeight / height));
+      }
+      const isShort = effectiveLines <= 3 && preEl.clientWidth > 0;
+      if (linesCol) {
+        renderCodeNumbers(linesCol, effectiveLines, block.classList.contains('is-collapsed'));
+        const badge = block.querySelector('.tg-code-foot .tg-code-line-count');
+        if (badge && linesCol._charCount != null) {
+          const label = formatCodeLinesWord(effectiveLines) + ' · ' + formatCodeCharsWord(linesCol._charCount);
+          if (badge.textContent !== label) badge.textContent = label;
+        }
       }
       block.classList.toggle('is-short', isShort);
       if (isShort) {
@@ -11683,7 +11700,8 @@
         preEl.removeAttribute('data-code-preview');
       }
       linesCol.dataset.totalLines = String(lineCount);
-      renderCodeNumbers(linesCol, lineCount, block.classList.contains('is-collapsed'));
+      linesCol._charCount = charCount;
+      observeCodeRows(codeEl);
 
       block.querySelector('.tg-code-head-right .tg-code-line-count')?.remove();
 
@@ -11695,7 +11713,6 @@
           countBadge.className = 'tg-code-line-count';
           footRight.prepend(countBadge);
         }
-        countBadge.textContent = `${formatCodeLinesWord(lineCount)} · ${formatCodeCharsWord(charCount)}`;
       }
     }
 
