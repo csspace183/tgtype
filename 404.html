@@ -13762,7 +13762,7 @@
           });
         }
       }
-      if (affected.size) pushStoryUndoState();
+      pushStoryUndoState();
       document.execCommand('removeFormat', false, null);
       document.execCommand('unlink', false, null);
       const cleanNodeEl = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
@@ -14156,6 +14156,7 @@ document.addEventListener('click', e => {
                 if (!inCode) {
                 storyEl.focus({ preventScroll: true });
                 }
+                pushStoryUndoState();
                 const arg = btn.dataset.arg || null;
                 if (cmd === 'formatBlock' && arg) {
                 applyHeadingOrQuoteBlock(arg);
@@ -14235,7 +14236,6 @@ document.addEventListener('click', e => {
           return;
         }
         if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') {
-          pushStoryUndoState();
           execInlineFormatOnSelectionOrWord(cmd);
           updateActiveFormatButtons();
         } else {
@@ -14495,14 +14495,41 @@ document.addEventListener('click', e => {
     const storyUndoStack = [];
     const storyRedoStack = [];
     let isApplyingUndoRedo = false;
-    let lastRecordedStoryHtml = storyEl.innerHTML;
-    let storyUndoTypingTimer = null;
-
-    let lastStoryPosition = null;
+    const STORY_HISTORY_LIMIT = 150;
+    let typingGroup = null;
+    function rememberStoryInput(e) {
+      const now = performance.now();
+      const type = e.inputType || '';
+      const ime = e.isComposing || type === 'insertCompositionText';
+      const text = type === 'insertText';
+      const group = typingGroup;
+      const selection = window.getSelection();
+      const continuing = group && group.field === e.target &&
+        ((ime && group.ime) || (text && !group.ime && now - group.time < 650 &&
+         group.length < 24 && !group.boundary && selection?.isCollapsed &&
+         group.position === JSON.stringify(storyPosition())));
+      if (!continuing) pushStoryUndoState();
+      if (text || ime) {
+        typingGroup = {field:e.target, time:now, ime, position:null,
+          length:(continuing ? group.length : 0) + (e.data?.length || 1),
+          boundary:/[\s.!?。]$/u.test(e.data || '')};
+      }
+    }
+    storyEl.addEventListener('compositionend', () => { typingGroup = null; });
+    storyEl.addEventListener('pointerdown', () => { typingGroup = null; });
     function storyPosition() {
       const sel = window.getSelection();
       if (!sel?.rangeCount || !storyEl.contains(sel.anchorNode) || !storyEl.contains(sel.focusNode)) return null;
       function point(node, offset) {
+        // innerHTML serialization merges adjacent text nodes on restore.
+        if (node.nodeType === 1 && offset && node.childNodes[offset-1]?.nodeType === 3) {
+          node = node.childNodes[offset-1];
+          offset = node.length;
+        }
+        while (node.nodeType === 3 && node.previousSibling?.nodeType === 3) {
+          node = node.previousSibling;
+          offset += node.length;
+        }
         const path = [];
         while (node !== storyEl) {
           const parent = node.parentNode;
@@ -14528,24 +14555,20 @@ document.addEventListener('click', e => {
       (el.closest('[contenteditable="true"]') || storyEl).focus({preventScroll:true});
       window.getSelection().setBaseAndExtent(...a, ...b);
     }
-    function pushStoryUndoState(forcedHtml = null) {
+    function pushStoryUndoState() {
       if (isApplyingUndoRedo || isViewMode) return;
-      clearTimeout(storyUndoTypingTimer);
-      storyUndoTypingTimer = null;
-      const html = forcedHtml ?? storyEl.innerHTML;
-      const pos = forcedHtml === null ? storyPosition() : lastStoryPosition;
+      typingGroup = null;
+      const html = storyEl.innerHTML;
+      const pos = storyPosition();
       const top = storyUndoStack[storyUndoStack.length - 1];
       if (top?.html !== html) {
         storyUndoStack.push({html, pos});
-        if (storyUndoStack.length > 80) storyUndoStack.shift();
+        if (storyUndoStack.length > STORY_HISTORY_LIMIT) storyUndoStack.shift();
       } else if (pos) top.pos = pos;
       storyRedoStack.length = 0;
-      lastRecordedStoryHtml = storyEl.innerHTML;
-      lastStoryPosition = storyPosition();
     }
     function moveStoryHistory(from, to) {
-      clearTimeout(storyUndoTypingTimer);
-      storyUndoTypingTimer = null;
+      typingGroup = null;
       const html = storyEl.innerHTML;
       while (from.length && from[from.length - 1].html === html) from.pop();
       if (!from.length) return false;
@@ -14561,15 +14584,13 @@ document.addEventListener('click', e => {
         updateActiveFormatButtons();
         updatePublishState();
         saveDraftToLocal();
-        lastRecordedStoryHtml = storyEl.innerHTML;
-        lastStoryPosition = storyPosition();
+
       } finally {
         isApplyingUndoRedo = false;
       }
       return true;
     }
     function applyStoryUndo() {
-      if (storyEl.innerHTML !== lastRecordedStoryHtml) pushStoryUndoState(lastRecordedStoryHtml);
       return moveStoryHistory(storyUndoStack, storyRedoStack);
     }
     function applyStoryRedo() {
@@ -15441,18 +15462,13 @@ document.addEventListener('click', e => {
       if ((e.ctrlKey || e.metaKey) && !isViewMode) {
 
         if (!e.altKey) {
-          if (e.code === 'KeyZ' && !e.shiftKey) {
-            if (applyStoryUndo()) {
-              e.preventDefault();
-              e.stopPropagation();
-              return;
-            }
-          } else if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
-            if (applyStoryRedo()) {
-              e.preventDefault();
-              e.stopPropagation();
-              return;
-            }
+          if (e.code === 'KeyZ' || e.code === 'KeyY') {
+            if (e.isComposing) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.code === 'KeyZ' && !e.shiftKey) applyStoryUndo();
+            else applyStoryRedo();
+            return;
           } else if (!e.shiftKey && e.code === 'KeyB') {
             e.preventDefault();
             e.stopPropagation();
@@ -15568,94 +15584,7 @@ document.addEventListener('click', e => {
       }
       const activeCode = e.target.closest('.tg-code-block code');
       if (activeCode && storyEl.contains(activeCode)) {
-        if (!activeCode.__codeHist) {
-          activeCode.__codeHist = {
-            undo: [],
-            redo: [],
-            last: activeCode.textContent || '',
-            caret: getCaretOffsetIn(activeCode) ?? 0
-          };
-        }
-        const pushCodeHist = () => {
-          const curTxt = activeCode.textContent || '';
-          const h = activeCode.__codeHist;
-          if (h.last !== curTxt) {
-            h.undo.push({ text: h.last, caret: h.caret });
-            if (h.undo.length > 100) h.undo.shift();
-            h.redo.length = 0;
-            h.last = curTxt;
-          }
-          h.caret = getCaretOffsetIn(activeCode) ?? curTxt.length;
-        };
         if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-          if (e.code === 'KeyZ' && !e.shiftKey) {
-            e.preventDefault();
-            e.stopPropagation();
-            pushCodeHist();
-            const h = activeCode.__codeHist;
-            if (h.undo.length > 0) {
-              const parentBlock = activeCode.closest('.tg-code-block');
-              const wasExpanded = parentBlock && !parentBlock.classList.contains('is-collapsed');
-              const curCaret = getCaretOffsetIn(activeCode) ?? (activeCode.textContent || '').length;
-              h.redo.push({ text: activeCode.textContent || '', caret: curCaret });
-              const prev = h.undo.pop();
-              activeCode.textContent = prev.text;
-              h.last = prev.text;
-              h.caret = prev.caret;
-              applyCodeHighlight(activeCode, false);
-              if (wasExpanded && parentBlock) {
-                parentBlock.classList.remove('is-collapsed');
-                updateCodeToggleUI(parentBlock);
-              }
-              setCaretOffsetIn(activeCode, prev.caret);
-              updatePublishState();
-              saveDraftToLocal();
-            }
-            return;
-          }
-          if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
-            e.preventDefault();
-            e.stopPropagation();
-            const h = activeCode.__codeHist;
-            if (h.redo.length > 0) {
-              const parentBlock = activeCode.closest('.tg-code-block');
-              const wasExpanded = parentBlock && !parentBlock.classList.contains('is-collapsed');
-              const curCaret = getCaretOffsetIn(activeCode) ?? (activeCode.textContent || '').length;
-              h.undo.push({ text: activeCode.textContent || '', caret: curCaret });
-              const next = h.redo.pop();
-              activeCode.textContent = next.text;
-              h.last = next.text;
-              h.caret = next.caret;
-              applyCodeHighlight(activeCode, false);
-              if (wasExpanded && parentBlock) {
-                parentBlock.classList.remove('is-collapsed');
-                updateCodeToggleUI(parentBlock);
-              }
-              setCaretOffsetIn(activeCode, next.caret);
-              updatePublishState();
-              saveDraftToLocal();
-            }
-            return;
-          }
-
-          if ((e.code === 'KeyZ' && e.shiftKey) || e.code === 'KeyY') {
-            e.preventDefault();
-            e.stopPropagation();
-            const h = activeCode.__codeHist;
-            if (h.redo.length > 0) {
-              const curCaret = getCaretOffsetIn(activeCode) ?? (activeCode.textContent || '').length;
-              h.undo.push({ text: activeCode.textContent || '', caret: curCaret });
-              const next = h.redo.pop();
-              activeCode.textContent = next.text;
-              h.last = next.text;
-              h.caret = next.caret;
-              applyCodeHighlight(activeCode, false);
-              setCaretOffsetIn(activeCode, next.caret);
-              updatePublishState();
-              saveDraftToLocal();
-            }
-            return;
-          }
           if (!e.shiftKey && e.code === 'KeyA') {
             e.preventDefault();
             e.stopPropagation();
@@ -15667,9 +15596,7 @@ document.addEventListener('click', e => {
             return;
           }
         }
-        if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-          pushCodeHist();
-        }
+        if (e.key === 'Enter' || e.key === 'Tab') pushStoryUndoState();
         if (e.key === 'Enter') {
 
           e.preventDefault();
@@ -15902,24 +15829,15 @@ document.addEventListener('click', e => {
         else applyStoryRedo();
         return;
       }
-      if (e.inputType && (e.inputType.startsWith('insertFromPaste') || e.inputType === 'insertParagraph' || e.inputType.startsWith('delete'))) {
-        pushStoryUndoState();
-      } else if (!storyUndoTypingTimer && !e.inputType?.startsWith('format')) {
-        lastRecordedStoryHtml = storyEl.innerHTML;
-        lastStoryPosition = storyPosition();
-      }
+      if (!e.defaultPrevented) rememberStoryInput(e);
     }, true);
 
-        storyEl.addEventListener('input', e => {
-      if (!isApplyingUndoRedo && !isViewMode) {
-        if (storyUndoTypingTimer) clearTimeout(storyUndoTypingTimer);
-        const snapBeforeChunk = lastRecordedStoryHtml;
-        storyUndoTypingTimer = setTimeout(() => {
-          storyUndoTypingTimer = null;
-          if (storyEl.innerHTML !== snapBeforeChunk) {
-            pushStoryUndoState(snapBeforeChunk);
-          }
-        }, 650);
+    storyEl.addEventListener('input', e => {
+      const group = typingGroup;
+      if (group && group.field === e.target) {
+        queueMicrotask(() => {
+          if (typingGroup === group) group.position = JSON.stringify(storyPosition());
+        });
       }
       const tagEdit = e.target.closest('.tg-code-tag');
 
@@ -16568,6 +16486,8 @@ document.addEventListener('click', e => {
           const sel = window.getSelection();
           if (sel && sel.rangeCount) {
             const range = sel.getRangeAt(0);
+            if (!targetCode.contains(range.commonAncestorContainer)) return;
+            pushStoryUndoState();
             range.deleteContents();
             const textNode = document.createTextNode(plainCode);
             range.insertNode(textNode);
@@ -16623,6 +16543,7 @@ document.addEventListener('click', e => {
       if (text) {
         const ym = parseYandexMusicEmbed(text);
         if (ym) {
+          pushStoryUndoState();
           insertYandexMusicEmbed(ym);
           return;
         }
@@ -16791,6 +16712,7 @@ document.addEventListener('click', e => {
           : (curSelBeforePaste.anchorNode ? curSelBeforePaste.anchorNode.parentElement : null);
         const emptyLineEl = startEl && startEl.closest ? startEl.closest('div, p') : null;
         if (emptyLineEl && emptyLineEl !== storyEl && !String(emptyLineEl.textContent || '').replace(/\u200B/g, '').trim()) {
+          if (emptyLineEl.innerHTML !== '<br>') pushStoryUndoState();
           emptyLineEl.innerHTML = '<br>';
           const cleanRange = document.createRange();
           cleanRange.setStart(emptyLineEl, 0);
@@ -16889,7 +16811,8 @@ document.addEventListener('click', e => {
         }
 
         if (cleanHtml.trim()) {
-                             if (storyEl.innerHTML.trim().toLowerCase() === '<br>') {
+          pushStoryUndoState();
+          if (storyEl.innerHTML.trim().toLowerCase() === '<br>') {
             storyEl.innerHTML = '';
           }
           const edgePasteState = getEdgeCaretState();
@@ -17075,6 +16998,7 @@ document.addEventListener('click', e => {
       }
 if (text) {
         const cleanText = text.replace(/\r\n/g, '\n');
+        pushStoryUndoState();
         const edgeTextPaste = getEdgeCaretState();
 
         if (edgeTextPaste && edgeTextPaste.block && storyEl.contains(edgeTextPaste.block)) {
@@ -19270,6 +19194,7 @@ if (text) {
       const afterP = document.createElement('p');
       afterP.innerHTML = '<br>';
 
+      pushStoryUndoState();
       const sel = window.getSelection();
       if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
         const range = sel.getRangeAt(0);
@@ -19372,6 +19297,7 @@ if (text) {
       const afterP = document.createElement('p');
       afterP.innerHTML = '<br>';
 
+      pushStoryUndoState();
       const sel = window.getSelection();
       if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
         const range = sel.getRangeAt(0);
@@ -19874,6 +19800,7 @@ if (text) {
     }
 
     function insertImageNodeWithoutTrailingLine(src, dropRange = null) {
+      pushStoryUndoState();
       storyEl.focus();
       const wrap = document.createElement('div');
       wrap.className = 'tg-img-block';
@@ -37251,8 +37178,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       delete metaInfoEl.dataset.chosenAuthor;
       storyUndoStack.length = 0;
       storyRedoStack.length = 0;
-      lastRecordedStoryHtml = storyEl.innerHTML;
-      lastStoryPosition = null;
+      typingGroup = null;
       captureInitialSnapshot();
       if (inMiddle) {
         const storyTopAfter = storyEl.getBoundingClientRect().top;
@@ -37316,6 +37242,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
               titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
               storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
+              storyUndoStack.length = storyRedoStack.length = 0;
+              typingGroup = null;
               refreshAllCodeBlocks(false);
 
               syncCodeEditableState();
