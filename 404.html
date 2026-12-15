@@ -9961,7 +9961,66 @@
 
     }
         // Lightbox для картинок в режиме чтения
+    let articlePhotos = [];
+    let photoIndex = -1;
+    let photoHoldKey = '';
+    let photoHoldTimer = 0;
+    function stopPhotoHold() {
+      clearInterval(photoHoldTimer);
+      photoHoldTimer = 0;
+      photoHoldKey = '';
+    }
+    function showArticlePhoto(index) {
+      const photo = articlePhotos[index];
+      photoIndex = index;
+      lightboxImg.alt = photo.alt || '';
+      lightboxImg.src = photo.currentSrc || photo.src;
+    }
+    function openArticlePhoto(photo) {
+      stopPhotoHold();
+      articlePhotos = Array.from(storyEl.querySelectorAll('img')).filter(img =>
+        img === photo || (img.getAttribute('src') && !img.closest('[hidden],.tg-img-edit-placeholder') &&
+          !(img.complete && !img.naturalWidth)));
+      showArticlePhoto(articlePhotos.indexOf(photo));
+      lightboxOverlay.classList.add('open');
+    }
+    function stepPhoto(direction) {
+      if (!lightboxOverlay.classList.contains('open') || !isViewMode ||
+          !storyEl.contains(articlePhotos[photoIndex])) {
+        stopPhotoHold();
+        return;
+      }
+      const n = articlePhotos.length;
+      for (let offset=1; offset<n; offset++) {
+        const index = (photoIndex + direction*offset + n) % n;
+        const img = articlePhotos[index];
+        if (!storyEl.contains(img) || (img.complete && !img.naturalWidth)) continue;
+        showArticlePhoto(index);
+        return;
+      }
+    }
+    window.addEventListener('keydown', e => {
+      if (photoIndex < 0 || !lightboxOverlay.classList.contains('open') ||
+          !['ArrowLeft','ArrowRight'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat || articlePhotos.length < 2) return;
+      stopPhotoHold();
+      photoHoldKey = e.key;
+      const direction = e.key === 'ArrowRight' ? 1 : -1;
+      stepPhoto(direction);
+      if (photoHoldKey) photoHoldTimer = setInterval(() => stepPhoto(direction), 1500);
+    }, true);
+    window.addEventListener('keyup', e => {
+      if (e.key === photoHoldKey) stopPhotoHold();
+    }, true);
+    window.addEventListener('blur', stopPhotoHold);
+    document.addEventListener('visibilitychange', stopPhotoHold);
     function closeLightbox() {
+      stopPhotoHold();
+      articlePhotos = [];
+      photoIndex = -1;
+      lightboxImg.alt = '';
       lightboxOverlay.classList.remove('open');
       setTimeout(() => {
         if (!lightboxOverlay.classList.contains('open')) {
@@ -15736,8 +15795,7 @@ document.addEventListener('click', e => {
       if (clickedImg && storyEl.contains(clickedImg) && isViewMode) {
         e.preventDefault();
         e.stopPropagation();
-        lightboxImg.src = clickedImg.src;
-        lightboxOverlay.classList.add('open');
+        openArticlePhoto(clickedImg);
         return;
       }
             // Быстрый вход в режим редактирования по 1 клику в текст своей статьи (включая /changelog)
