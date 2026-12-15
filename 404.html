@@ -1432,8 +1432,11 @@
     .missing-create a{border:2px solid currentColor;border-radius:22px;padding:7px 17px;color:var(--text);font:700 13px system-ui;text-decoration:none;margin-left:10px}
     .missing-create a:hover{background:var(--hover-bg)}
     #requestedAddress{color:var(--muted);font:13px monospace;margin:8px 0;overflow-wrap:anywhere}
-    #backupLabel{position:absolute;top:calc(100% + 3px);right:0;font:500 12px/16px system-ui;color:var(--muted);background:none;white-space:nowrap;cursor:pointer;border:none;padding:0}
+    #backupLabel{position:absolute;top:calc(100% + 5px);left:var(--publish-center,50%);transform:translateX(-50%);display:inline-flex;align-items:center;gap:5px;font:500 12px/16px system-ui;color:var(--muted);background:none;white-space:nowrap;cursor:pointer;border:none;padding:0}
     #backupLabel[hidden],#backupMenu[hidden]{display:none!important}
+    #backupLabel::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.4px 1.4px 0;transform:translateY(-1px) rotate(45deg);margin:0 2px}
+    .toolbar-row:not(.view-mode):has(#backupLabel:not([hidden])){padding-bottom:33px;margin-bottom:0}
+    .editor-header.is-fixed:has(#backupLabel:not([hidden])){padding-bottom:0}
     #backupLabel:hover{color:var(--text)}
     #backupLabel[data-on="true"]::before{content:"✓ ";color:#56bb7c}
     .view-mode #backupLabel,.publish-group:has(.title-error-hint.show) #backupLabel{display:none}
@@ -37848,6 +37851,16 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     backupLabel.hidden = true;
     backupLabel.setAttribute('aria-expanded','false');
     actionBtn.after(backupLabel);
+    function centerBackupLabel(){
+      if(backupLabel.hidden || !actionBtn.offsetWidth)return;
+      const center=actionBtn.offsetLeft+actionBtn.offsetWidth/2;
+      const x=actionBtn.parentElement.getBoundingClientRect().left;
+      const half=backupLabel.offsetWidth/2+6;
+      backupLabel.style.setProperty('--publish-center',Math.max(half-x,Math.min(center,innerWidth-half-x))+'px');
+    }
+    const labelObserver=new ResizeObserver(centerBackupLabel);
+    [actionBtn,actionBtn.parentElement,backupLabel].forEach(el=>labelObserver.observe(el));
+    window.addEventListener('resize',centerBackupLabel);
     const backupMenu = document.createElement('div');
     backupMenu.id = 'backupMenu';
     backupMenu.hidden = true;
@@ -37865,6 +37878,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     }
     function stopEditBackup(clear){
       clearInterval(backupTimer);
+      backupSession?.unsubscribe?.();
       if(clear && backupSession) {
         try { localStorage.removeItem(backupSession.key); } catch {}
       }
@@ -37875,7 +37889,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     function writeBackup(){
       const session=backupSession;
       if(!session || !session.seconds) return;
-      if(!backupAllowed()){stopEditBackup(false);return}
+      if(!backupAllowed()){configureBackup(0);closeBackupMenu();return}
       if(actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved') ||
          window.__activeCloudUploads || window.__activeImgbbUploads) return;
       try {
@@ -37892,9 +37906,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         session.last=data;
         backupLabel.dataset.on='true';
         backupLabel.title='Черновик сохранён на устройстве в '+new Date().toLocaleTimeString('ru');
-        backupLabel.textContent='Автосохранение включено ⌄';
+        backupLabel.textContent='Автосохранение включено';
       } catch {
-        backupLabel.textContent='Не удалось сохранить черновик ⌄';
+        backupLabel.textContent='Не удалось сохранить черновик';
         backupLabel.dataset.on='false';
       }
     }
@@ -37904,7 +37918,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const on=backupAllowed() && backupIntervals.includes(seconds);
       backupSession.seconds=on?seconds:0;
       backupLabel.dataset.on=String(on);
-      backupLabel.textContent=on?'Автосохранение включено ⌄':'Автосохранение отключено ⌄';
+      backupLabel.textContent=on?'Автосохранение включено':'Автосохранение отключено';
       backupLabel.title='Настройки автосохранения';
       if(on)backupTimer=setInterval(writeBackup,seconds*1000);
     }
@@ -37912,11 +37926,29 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       stopEditBackup(false);
       if(!currentSlug || !canEditArticleNow())return;
       const uid=currentUser.uid;
-      const s=backupSession={uid,slug:currentSlug,key:'tg.edit.v1:'+uid+':'+currentSlug,pref:'tg.auto.v1:'+uid,seconds:0};
+      const id='p_'+encodeURIComponent(currentSlug).replaceAll('.', '%2E');
+      const s=backupSession={uid,slug:currentSlug,key:'tg.edit.v1:'+uid+':'+currentSlug,
+        pref:'tg.auto.v2:'+uid+':'+currentSlug,seconds:0,interval:60,id,
+        ref:db.collection('user_private').doc(uid)};
       backupLabel.hidden=false;
-      let seconds=0,raw=null;
-      try {seconds=Number(localStorage.getItem(s.pref));raw=localStorage.getItem(s.key)}catch{}
-      configureBackup(seconds);
+      let raw=null;
+      function apply(value){
+        if(backupSession!==s)return;
+        s.interval=backupIntervals.includes(value?.interval)?value.interval:60;
+        const seconds=value?.enabled===true && backupAllowed()?s.interval:0;
+        if(seconds!==s.seconds) configureBackup(seconds);
+        if(!backupMenu.hidden)openBackupMenu();
+      }
+      configureBackup(0);
+      centerBackupLabel();
+      try {raw=localStorage.getItem(s.key);apply(JSON.parse(localStorage.getItem(s.pref)))}catch{}
+      s.unsubscribe=s.ref.onSnapshot(doc=>{
+        if(backupSession!==s || doc.metadata.hasPendingWrites || doc.metadata.fromCache)return;
+        const value=doc.data()?.articleAutosave?.[id];
+        if(!value)return;
+        apply(value);
+        try{localStorage.setItem(s.pref,JSON.stringify(value))}catch{}
+      },()=>{if(backupSession===s)backupLabel.title='Синхронизация настроек недоступна';});
       if(!raw)return;
       try{
         const d=JSON.parse(raw);
@@ -37946,11 +37978,16 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         backupMenu.innerHTML='<header>Автосохранение<button type="button" id="backupSwitch" role="switch" aria-label="Автосохранение" aria-checked="'+enabled+'"></button></header><small>Интервал</small><div id="backupTimes"></div><small>Черновик хранится в этом браузере. Изменения видны читателям только после публикации.</small>';
         const choose=n=>{
           if(!backupAllowed())return closeBackupMenu();
+          if(n)s.interval=n;
           configureBackup(n);
-          try{localStorage.setItem(s.pref,String(n))}catch{showToast('Не удалось запомнить настройку.')}
+          const value={enabled:!!n,interval:s.interval};
+          s.ref.set({articleAutosave:{[s.id]:value}},{merge:true}).catch(()=>{
+            if(backupSession===s)showToast('Не удалось синхронизировать настройки с Firebase.');
+          });
+          try{localStorage.setItem(s.pref,JSON.stringify(value))}catch{showToast('Не удалось запомнить настройку.')}
           openBackupMenu();
         };
-        backupMenu.querySelector('#backupSwitch').onclick=()=>choose(enabled?0:60);
+        backupMenu.querySelector('#backupSwitch').onclick=()=>choose(enabled?0:s.interval);
         for(const n of backupIntervals){
           const btn=document.createElement('button');
           btn.type='button';
