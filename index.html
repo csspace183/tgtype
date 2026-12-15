@@ -2563,7 +2563,8 @@
       align-items: center;
       flex: none;
     }
-    #story .tg-cloud-audio-head .tg-ap-download {
+    #story .tg-cloud-audio-head .tg-ap-download,
+    #story[contenteditable="true"] .tg-cloud-audio-head .tg-ap-remove {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -2577,7 +2578,8 @@
       cursor: pointer;
       transition: color .15s, background-color .15s;
     }
-    #story .tg-cloud-audio-head .tg-ap-download:is(:hover, :focus-visible) {
+    #story .tg-cloud-audio-head .tg-ap-download:is(:hover, :focus-visible),
+    #story[contenteditable="true"] .tg-cloud-audio-head .tg-ap-remove:is(:hover, :focus-visible) {
       color: var(--ap-light);
       background: var(--ap-soft);
     }
@@ -5268,15 +5270,6 @@
     }
 
     .tg-ap-remove { display:none; }
-    #story[contenteditable="true"] .tg-cloud-audio-head .tg-ap-remove {
-      display:inline-flex; align-items:center; justify-content:center;
-      width:30px; height:30px; padding:0; flex:none; border:none; border-radius:6px;
-      background:transparent; color:var(--muted); font-size:12px; cursor:pointer;
-      transition:color .15s ease, background-color .15s ease;
-    }
-    #story[contenteditable="true"] .tg-cloud-audio-head .tg-ap-remove:is(:hover, :focus-visible) {
-      background:var(--hover-bg); color:#d9534f;
-    }
 
     #story .tg-cloud-media audio {
       display: none !important;
@@ -15237,66 +15230,6 @@ document.addEventListener('click', e => {
       Object.assign(widgetGapGuide.style, {left:left+'px', width:(right-left)+'px', top:Math.round((a.bottom+b.top)/2-1)+'px'});
       widgetGapGuide.hidden = false;
     }
-    function storyEndGap(e) {
-      if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
-          e.target.closest('button,a,input,textarea,select,iframe,video,audio,[role="button"],#toolbarRow') ||
-          !(storyEl.contains(e.target) || e.target.contains(storyEl))) return null;
-      const rect = storyEl.getBoundingClientRect();
-      if (!rect.width || e.clientX < rect.left || e.clientX > rect.right ||
-          e.clientY < rect.top - 24 || e.clientY > rect.bottom + 24) return null;
-      const first = edgeNeighbor(storyEl.firstChild, true);
-      const last = edgeNeighbor(storyEl.lastChild, false);
-      if (!first || !last) return null;
-      const box = n => {
-        if (n.nodeType === 1) return n.getBoundingClientRect();
-        const r = document.createRange();
-        r.selectNodeContents(n);
-        return r.getBoundingClientRect();
-      };
-      const blank = n => n.matches?.('br,p,div') && !isSpecialBlock(n) &&
-        !/[^\s\u200B\uFEFF]/.test(n.textContent) && !n.querySelector(':not(br)') && n.childElementCount <= 1;
-      const topLine = blank(first) ? first : null, bottomLine = blank(last) ? last : null;
-      const start = topLine ? edgeNeighbor(first.nextSibling,true) : first;
-      const end = bottomLine ? edgeNeighbor(last.previousSibling,false) : last;
-      if (!start || !end) return null;
-      const a = box(start), b = box(end);
-      const above = !blank(start) && a.height && e.clientY >= a.top-24 && e.clientY < a.top;
-      const below = !blank(end) && b.height && e.clientY >= b.bottom && e.clientY < b.bottom+24;
-      if (!above && !below) return null;
-      if (isViewMode ? (!currentSlug || ['blog','panel','settings'].includes(pathSlug) || isSmsRoute ||
-          isUserProfileRoute || !canEditArticleNow()) : !storyEl.isContentEditable) return null;
-      return {edge:above?'top':'bottom', line:above?topLine:bottomLine, rect,
-        y:above?a.top-12:b.bottom+12};
-    }
-    let endPress = null;
-    document.addEventListener('mousemove', e => {
-      const gap = !e.buttons && storyEndGap(e);
-      if (!gap) {
-        if (!storyEl.contains(e.target)) hideWidgetGapGuide();
-        return;
-      }
-      Object.assign(widgetGapGuide.style, {left:gap.rect.left+'px', width:gap.rect.width+'px', top:Math.round(gap.y-1)+'px'});
-      widgetGapGuide.hidden = false;
-    });
-    document.addEventListener('mousedown', e => {
-      endPress = null;
-      if (e.button !== 0) return;
-      const gap = storyEndGap(e);
-      if (gap) {
-        hideWidgetGapGuide();
-        endPress = {gap,x:e.clientX,y:e.clientY};
-      }
-    }, true);
-    document.addEventListener('click', e => {
-      const press = endPress;
-      endPress = null;
-      if (!press || !e.detail || e.button || storyDragClick || Math.abs(e.clientX-press.x)>=4 ||
-          Math.abs(e.clientY-press.y)>=4 || storyEndGap(e)?.edge !== press.gap.edge) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (isViewMode) enterEditMode({x:e.clientX,y:e.clientY,widgetGap:press.gap});
-      else editWidgetGap(press.gap);
-    },true);
     storyEl.addEventListener('mousemove', previewWidgetGap);
     storyEl.addEventListener('mouseleave', hideWidgetGapGuide);
     storyEl.addEventListener('mousedown', hideWidgetGapGuide, true);
@@ -15365,10 +15298,8 @@ document.addEventListener('click', e => {
       return null;
     }
     function editWidgetGap(gap) {
-      if (isViewMode || !storyEl.isContentEditable) return;
-      if (!gap.edge && (!storyEl.contains(gap.before) || gap.before.parentElement !== gap.container ||
-          gap.container.contentEditable === 'false')) return;
-      if (gap.line && !storyEl.contains(gap.line)) return;
+      if (isViewMode || !storyEl.isContentEditable || !storyEl.contains(gap.before) ||
+          gap.before.parentElement !== gap.container || gap.container.contentEditable === 'false') return;
       clearEdgeCaret();
       storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
       let line = gap.line;
@@ -15378,8 +15309,6 @@ document.addEventListener('click', e => {
         const paragraph = document.createElement('p');
         paragraph.appendChild(document.createElement('br'));
         if (line) line.replaceWith(paragraph);
-        else if (gap.edge === 'top') storyEl.prepend(paragraph);
-        else if (gap.edge === 'bottom') storyEl.append(paragraph);
         else gap.before.before(paragraph);
         line = paragraph;
       }
@@ -18005,7 +17934,7 @@ if (text) {
         removeTrackBtn.className = 'tg-ap-remove';
         removeTrackBtn.title = 'Удалить плеер';
         removeTrackBtn.setAttribute('aria-label', 'Удалить плеер');
-        removeTrackBtn.textContent = '✕';
+        removeTrackBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l16 16M20 4L4 20"/></svg>';
         actions.appendChild(removeTrackBtn);
         headRow.append(autoBtn, actions);
         syncAudioLogBadge(card, audio);
