@@ -15034,11 +15034,13 @@ document.addEventListener('click', e => {
 
         const selCheck = window.getSelection();
         const isJustClick = !selCheck || selCheck.isCollapsed;
-                const isInteractiveTarget = e.target.closest('a, button, iframe, .tg-code-head, .tg-code-foot, .tg-ymusic-embed, .tg-cloud-media, .prem-add-row-wrap, .prem-del-row-btn');
+        const codeHeader = e.target.closest('.tg-code-head .tg-code-lang, .tg-code-head .tg-code-tag');
+        const isInteractiveTarget = e.target.closest('a, button, iframe, .tg-code-foot, .tg-ymusic-embed, .tg-cloud-media, .prem-add-row-wrap, .prem-del-row-btn')
+          || (!codeHeader && e.target.closest('.tg-code-head'));
 
         if (canEditHere && isJustClick && !isInteractiveTarget) {
           e.preventDefault();
-          enterEditMode({ x: e.clientX, y: e.clientY });
+          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader });
           return;
         }
       }
@@ -37211,12 +37213,29 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
     }
 
-        async function enterEditMode(clickPoint = null) {
+    function headerCaretOffset(field, x, y) {
+      // Measure before switching layouts, while the text is still under the pointer.
+      const pos = document.caretPositionFromPoint?.(x, y);
+      const range = pos ? null : document.caretRangeFromPoint?.(x, y);
+      const node = pos?.offsetNode ?? range?.startContainer;
+      if (node && field.contains(node)) {
+        const before = document.createRange();
+        before.selectNodeContents(field);
+        before.setEnd(node, pos?.offset ?? range.startOffset);
+        return before.toString().length;
+      }
+      const rect = field.getBoundingClientRect();
+      return x < (rect.left + rect.right) / 2 ? 0 : field.textContent.length;
+    }
+
+    async function enterEditMode(clickPoint = null) {
       if (!isViewMode || !db || !currentUser) return;
       if (actionBtn.classList.contains('is-saved') || actionBtn.classList.contains('is-saving')) return;
 
       const savedScrollY = window.scrollY;
       const storyTopBefore = storyEl.getBoundingClientRect().top;
+      const header = clickPoint?.codeHeader;
+      const offsetInHeader = header ? headerCaretOffset(header, clickPoint.x, clickPoint.y) : null;
       actionBtn.blur();
       isViewMode = false;
       const inMiddle = savedScrollY > 95;
@@ -37251,7 +37270,10 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           });
         });
       }
-            if (clickPoint) {
+      if (header && storyEl.contains(header)) {
+        header.focus({ preventScroll: true });
+        setCaretOffsetIn(header, offsetInHeader);
+      } else if (clickPoint) {
         const hitEl = document.elementFromPoint(clickPoint.x, clickPoint.y);
         const hitCodeBlock = hitEl?.closest('.tg-code-block');
         const hitCodeEl = hitCodeBlock?.querySelector('code');
