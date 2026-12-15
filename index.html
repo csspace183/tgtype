@@ -1499,6 +1499,19 @@
       transform: translate(-50%, -2px);
       transition: opacity 0.18s ease, transform 0.18s ease;
     }
+    .publish-group:has(.title-error-hint.show) .draft-state {
+      visibility: hidden !important;
+    }
+    .new-post-tools .title-error-hint {
+      left: auto;
+      right: 0;
+      width: 100%;
+      min-width: max-content;
+      text-align: center;
+      transform: translateY(-2px);
+      transition: none;
+    }
+    .new-post-tools .title-error-hint.show { transform: translateY(0); }
     .title-error-hint.show {
       opacity: 1;
       transform: translate(-50%, 0);
@@ -13178,9 +13191,10 @@
       const request = e.type === 'copy' ? pendingCardCut : null;
       const cutting = e.type === 'cut' || !!request;
       const sel = window.getSelection();
-      const hasRange = !!sel?.rangeCount && !sel.isCollapsed;
       const edgeCopyState = getEdgeCaretState();
       const selectedBlocks = request?.blocks || getPickedStoryBlocks();
+      const cardsOnly = !!request || !!(edgeCopyState && selectedBlocks.includes(edgeCopyState.block));
+      const hasRange = !cardsOnly && !!sel?.rangeCount && !sel.isCollapsed;
       let cutRange = null;
       if (cutting) {
         if (isViewMode || !storyEl.isContentEditable || !e.cancelable ||
@@ -13210,7 +13224,7 @@
         ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
         : null;
       const singleAnchorCopy = selAnchorEl?.closest('a');
-      if (sel && sel.rangeCount && !sel.isCollapsed) {
+      if (hasRange) {
         const rawRange = cutRange || sel.getRangeAt(0).cloneRange();
         if (!cutRange && singleAnchorCopy && storyEl.contains(singleAnchorCopy) && singleAnchorCopy.contains(rawRange.endContainer)) {
           wrap.appendChild(singleAnchorCopy.cloneNode(true));
@@ -13421,17 +13435,29 @@
     }
 
     function removePickedStoryBlocks(blocks) {
+      if (!blocks.length || !blocks.every(b => storyEl.contains(b) && isEdgeTargetBlock(b))) return;
       const sel = window.getSelection();
       const first = blocks[0];
       const parent = first.parentNode;
       const offset = Array.prototype.indexOf.call(parent.childNodes, first);
       clearEdgeCaret();
       for (const block of blocks) block.classList.remove('is-selected-block');
-      storyEl.focus({preventScroll:true});
-      sel?.collapse(parent, offset);
       pushStoryUndoState();
+      sel?.removeAllRanges();
       for (const block of blocks) block.remove();
-      sel?.collapse(parent, Math.min(offset, parent.childNodes.length));
+      storyEl.focus({preventScroll:true});
+      // Anchor outside the removed widget, without inserting a spacer or editing adjacent text.
+      const next = firstLineNode(parent.childNodes[offset]);
+      if (isEdgeTargetBlock(next)) {
+        placeCaretAtBlockEdge(next, 'before');
+      } else if (next?.nodeType === 3 || next?.matches?.('p,div,h1,h2,h3,h4,h5,h6,blockquote')) {
+        sel?.collapse(next, 0);
+      } else {
+        const prev = parent.childNodes[offset - 1];
+        if (!next && isEdgeTargetBlock(prev)) placeCaretAtBlockEdge(prev, 'after');
+        else if (!next && prev && (prev.nodeType === 3 || prev.matches?.('p,div,h1,h2,h3,h4,h5,h6,blockquote'))) placeCaretAtEnd(prev);
+        else sel?.collapse(parent, Math.min(offset, parent.childNodes.length));
+      }
       finishCardRemoval();
     }
 
@@ -13470,12 +13496,13 @@
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyX' &&
           e.isTrusted && !e.defaultPrevented && !e.isComposing && storyEl.isContentEditable &&
-          storyEl.contains(e.target) && window.getSelection()?.isCollapsed) {
+          storyEl.contains(e.target) && (window.getSelection()?.isCollapsed || getEdgeCaretState())) {
         const blocks = getPickedStoryBlocks();
         if (blocks.length) {
           e.preventDefault();
           e.stopImmediatePropagation();
           if (e.repeat || pendingCardCut) return;
+          heldBlockDelete = e.key;
           // У выделенных карточек нет нативного диапазона для команды cut.
           const request = {blocks, written: false};
           pendingCardCut = request;
