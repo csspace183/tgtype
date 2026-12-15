@@ -1384,7 +1384,7 @@
     }
     .publish-btn:hover:not(:disabled):not(.is-saved):not(.is-saving) { background: var(--text); color: var(--bg); }
     .publish-btn:disabled:not(.is-saved):not(.is-saving) { opacity: 0.35; cursor: default; }
-       .editor-header.is-editing .publish-btn:disabled:not(.is-saved):not(.is-saving):not(.is-error) {
+       .editor-header.is-editing .publish-group:not(.new-post-tools) .publish-btn:disabled:not(.is-saved):not(.is-saving):not(.is-error) {
       display: none !important;
     }
 
@@ -1432,13 +1432,24 @@
       color:var(--muted); font:500 12px/16px system-ui,sans-serif;
       white-space:nowrap; pointer-events:none;
     }
-    .draft-state:empty, .view-mode .draft-state { display:none }
-    .draft-state[data-state="saved"]::before {
+    .draft-state {
+      opacity:0; transform:translateY(3px); visibility:hidden;
+      transition:opacity 240ms ease, transform 260ms ease, visibility 0s linear 260ms;
+    }
+    .draft-state[data-state="saved"], .draft-state[data-state="error"] {
+      visibility:visible; opacity:1; transform:translateY(0);
+      transition:opacity 280ms ease, transform 320ms cubic-bezier(.22,.8,.25,1);
+    }
+    .view-mode .draft-state { display:none }
+    @media (prefers-reduced-motion: reduce) {
+      .publish-group .draft-state[data-state] { transition:none; transform:none }
+    }
+    .draft-state:not([data-tone="error"])::before {
       content:""; width:9px; height:5px; margin:-3px 2px 0 0;
       border:solid currentColor; border-width:0 0 2px 2px; transform:rotate(-45deg);
     }
-    .draft-state[data-state="error"] { color:#e76060 }
-    .publish-group:has(.draft-state:not(:empty)) { margin-bottom:18px }
+    .draft-state[data-tone="error"] { color:#e76060 }
+    .publish-group.new-post-tools { margin-bottom:18px }
     .publish-group {
       position: relative;
       display: flex;
@@ -10003,10 +10014,18 @@
 
     // Автосохранение и восстановление черновика для новой записи на /
     let draftSaveTimer = null, loadedDraft = null, draftWarned = false;
+    if (!pathSlug) actionBtn.closest('.publish-group')?.classList.add('new-post-tools');
     function setDraftState(state) {
       const badge = document.getElementById('newDraftState');
       if (!badge || badge.dataset.state === state) return;
       badge.dataset.state = state;
+      if (!state) {
+        setTimeout(() => {
+          if (!badge.dataset.state) badge.textContent = '';
+        }, 280);
+        return;
+      }
+      badge.dataset.tone = state;
       badge.textContent = ({saved:'Сохранено в черновик', error:'Черновик не сохранён'})[state] || '';
     }
     function hasNewPostContent() {
@@ -37736,7 +37755,10 @@ const titleText = titleEl.innerText.trim();
         } else {
           writeSiteLog(actor ? `${actor}: Отредактирована статья (/${targetSlug})${imgTargetTag}` : `Отредактирована статья (/${targetSlug})${imgTargetTag}`);
         }
-        if (isBrandNewPost) clearDraftFromLocal();
+        if (isBrandNewPost) {
+          clearDraftFromLocal();
+          actionBtn.closest('.publish-group')?.classList.remove('new-post-tools');
+        }
         const savedAuthorDisplay = payload.ownerLogin || currentArticleOwnerLogin || getLoginName(currentUser);
         const savedOwnerUid = payload.ownerUid || currentArticleOwner || '';
         const cleanSavedLogin = String(savedAuthorDisplay || '').replace(/[^\x20-\x7E]/g, '').trim();
