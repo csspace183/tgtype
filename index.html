@@ -13872,8 +13872,35 @@
               ? storyEl.childNodes[range.startOffset - (forward ? 0 : 1)]
               : topNode?.[forward ? 'nextSibling' : 'previousSibling'];
             let card = edgeNeighbor(candidate, forward);
+            if (e.key === 'ArrowDown' && !atRoot && card?.tagName === 'BR') {
+              const below = edgeNeighbor(card.nextSibling, true);
+              if (below?.matches?.('.tg-cloud-media.is-audio')) card = below;
+            }
             if (atRoot && card?.tagName === 'BR') {
               card = edgeNeighbor(card[forward ? 'nextSibling' : 'previousSibling'], forward);
+            }
+            if (e.key === 'ArrowDown' && storyEl.isContentEditable && !isViewMode &&
+                !e.isComposing && !slashMenuEl.classList.contains('open')) {
+              // If native line navigation enters a nested title, use the player edge instead.
+              const origin = range.startContainer;
+              const originEl = origin.nodeType === 1 ? origin : origin.parentElement;
+              if (!originEl?.closest('.tg-cloud-media, .tg-code-block')) {
+                const guard = new AbortController();
+                const cancel = () => guard.abort();
+                for (const type of ['pointerdown', 'keydown', 'beforeinput', 'blur'])
+                  window.addEventListener(type, cancel, {signal:guard.signal, capture:type !== 'blur'});
+                setTimeout(() => {
+                  if (guard.signal.aborted) return;
+                  cancel();
+                  if (e.defaultPrevented || isViewMode || !storyEl.isContentEditable || getEdgeCaretState()) return;
+                  const selection = window.getSelection();
+                  if (!selection?.isCollapsed) return;
+                  const node = selection.anchorNode;
+                  const title = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('.tg-cloud-audio-title');
+                  const player = title?.closest('.tg-cloud-media.is-audio');
+                  if (player && storyEl.contains(player)) placeCaretAtBlockEdge(player, 'before', true);
+                }, 0);
+              }
             }
             if (!isEdgeTargetBlock(card)) return;
             let atBoundary = atRoot || !topNode || !topNode.textContent.trim();
