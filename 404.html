@@ -13195,7 +13195,7 @@
       const selectedBlocks = request?.blocks || getPickedStoryBlocks();
       const cardsOnly = !!request || !!(edgeCopyState && selectedBlocks.includes(edgeCopyState.block));
       const hasRange = !cardsOnly && !!sel?.rangeCount && !sel.isCollapsed;
-      let cutRange = null;
+      let cutRange = null, rangeCards = null;
       if (cutting) {
         if (isViewMode || !storyEl.isContentEditable || !e.cancelable ||
             (!request && !e.isTrusted)) return;
@@ -13208,6 +13208,16 @@
           cutRange = range.cloneRange();
           if (touched[0].contains(range.startContainer)) cutRange.setStartBefore(touched[0]);
           if (touched.at(-1).contains(range.endContainer)) cutRange.setEndAfter(touched.at(-1));
+          // A drag may include the empty ends of adjacent paragraphs.
+          const probe = cutRange.cloneContents();
+          const cards = Array.from(probe.querySelectorAll('*')).filter(isEdgeTargetBlock);
+          if (cards.length === touched.length) {
+            cards.forEach(card => card.remove());
+            if (!probe.textContent.replace(/[\u200B\uFEFF]/g, '') &&
+                !probe.querySelector('img,iframe,audio,video,hr,br,table,li')) {
+              rangeCards = touched;
+            }
+          }
         } else if (!selectedBlocks.length || (!request && !storyEl.contains(e.target))) {
           return;
         }
@@ -13224,7 +13234,9 @@
         ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode)
         : null;
       const singleAnchorCopy = selAnchorEl?.closest('a');
-      if (hasRange) {
+      if (rangeCards) {
+        rangeCards.forEach(card => wrap.appendChild(card.cloneNode(true)));
+      } else if (hasRange) {
         const rawRange = cutRange || sel.getRangeAt(0).cloneRange();
         if (!cutRange && singleAnchorCopy && storyEl.contains(singleAnchorCopy) && singleAnchorCopy.contains(rawRange.endContainer)) {
           wrap.appendChild(singleAnchorCopy.cloneNode(true));
@@ -13352,6 +13364,7 @@
           return;
         }
         if (request) request.written = true;
+        else if (rangeCards) removePickedStoryBlocks(rangeCards, true);
         else if (cutRange) {
           clearEdgeCaret();
           selectedBlocks.forEach(b => b.classList.remove('is-selected-block'));
@@ -13360,7 +13373,7 @@
           sel.removeAllRanges();
           sel.addRange(cutRange);
           finishCardRemoval();
-        } else if (cutting) removePickedStoryBlocks(selectedBlocks);
+        } else if (cutting) removePickedStoryBlocks(selectedBlocks, true);
       }
     }
 
@@ -13434,17 +13447,42 @@
       return true;
     }
 
-    function removePickedStoryBlocks(blocks) {
+    function removePickedStoryBlocks(blocks, cutting = false) {
       if (!blocks.length || !blocks.every(b => storyEl.contains(b) && isEdgeTargetBlock(b))) return;
       const sel = window.getSelection();
-      const first = blocks[0];
+      const targets = new Set(blocks);
+      const spacer = n => n?.nodeType === 1 && (n.nodeName === 'BR' ||
+        (n.matches('p,div') && !n.attributes.length && n.childNodes.length <= 1 &&
+          (!n.firstChild || n.firstChild.nodeName === 'BR')));
+      const textLine = n => n && (n.nodeType === 3 || (n.matches?.('p,div,h1,h2,h3,h4,h5,h6') &&
+        !isSpecialBlock(n) && !n.querySelector('[contenteditable="false"]'))) && n.textContent.trim();
+      if (cutting) {
+        for (const card of blocks) {
+          let item = card;
+          while (item.parentNode !== storyEl && item.parentNode.matches?.('p,div') &&
+                 !isSpecialBlock(item.parentNode) && !item.parentNode.hasAttribute('contenteditable')) {
+            const box = item.parentNode;
+            const rest = Array.from(box.childNodes).filter(n => n !== item &&
+              !(n.nodeType === 3 && !n.textContent.replace(/[\u200B\uFEFF]/g,'')));
+            if (rest.length && !(rest.length === 1 && spacer(rest[0]))) break;
+            item = box;
+          }
+          targets.delete(card);
+          targets.add(item);
+          // Older uploads inserted one extra <p><br></p> after the player.
+          const following = firstLineNode(item.nextSibling);
+          if (spacer(following) && textLine(item.previousSibling) &&
+              textLine(firstLineNode(following.nextSibling))) targets.add(following);
+        }
+      }
+      const first = targets.values().next().value;
       const parent = first.parentNode;
       const offset = Array.prototype.indexOf.call(parent.childNodes, first);
       clearEdgeCaret();
       for (const block of blocks) block.classList.remove('is-selected-block');
       pushStoryUndoState();
       sel?.removeAllRanges();
-      for (const block of blocks) block.remove();
+      for (const block of targets) block.remove();
       storyEl.focus({preventScroll:true});
       // Anchor outside the removed widget, without inserting a spacer or editing adjacent text.
       const next = firstLineNode(parent.childNodes[offset]);
@@ -13510,7 +13548,7 @@
           try { copied = document.execCommand('copy') && request.written; }
           catch { copied = false; }
           finally { pendingCardCut = null; }
-          if (copied && blocks.every(b => storyEl.contains(b))) removePickedStoryBlocks(blocks);
+          if (copied && blocks.every(b => storyEl.contains(b))) removePickedStoryBlocks(blocks, true);
           else showToast('Не удалось вырезать. Выделение сохранено');
           return;
         }
