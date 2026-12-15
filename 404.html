@@ -11842,6 +11842,14 @@
       }
       return { title: withoutExt, version: '', customTitle: true };
     }
+    function firstLineNode(node) {
+      while (node && (node.nodeType === 8 ||
+             (node.nodeType === 3 && !node.data.replace(/[\u200B\uFEFF]/g, '')))) {
+        node = node.nextSibling;
+      }
+      return node;
+    }
+
     function buildAndInsertCodeBlock(opts = {}) {
             const {
         text = '',
@@ -11933,6 +11941,9 @@
               const next = host.cloneNode(false);
               next.removeAttribute('id');
               next.appendChild(tail.extractContents());
+              // A block boundary already separates the two lines.
+              const first = firstLineNode(next.firstChild);
+              if (first?.nodeName === 'BR' && firstLineNode(first.nextSibling)) first.remove();
               host.after(block, next);
             }
           }
@@ -11985,6 +11996,13 @@
         }
       } else {
         storyEl.append(block, afterP);
+      }
+      if (opts.emptyInsert && afterP.parentNode) {
+        const following = firstLineNode(afterP.nextSibling);
+        if (following) {
+          afterP.remove();
+          if (following.nodeName === 'BR' && firstLineNode(following.nextSibling)) following.remove();
+        }
       }
       updateCodeToggleUI(block);
       if (focusCode) {
@@ -13493,8 +13511,8 @@
                 placeCaretAtBlockEdge(prev, 'after');
               } else {
                 clearEdgeCaret();
+                heldBlockDelete = 'Backspace';
                 placeCaretAtEnd(prev);
-                document.execCommand('delete', false, null);
               }
             }
 
