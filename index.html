@@ -142,7 +142,7 @@
                                 [
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
           '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-outer-border', '--code-text', '--code-fade-color', '--code-fade-scale',
-          '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border', '--emoji-color',
+          '--selection-bg', '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border', '--emoji-color',
           '--quote-bg', '--quote-border', '--quote-text-dim',
           '--title-font', '--title-size', '--story-font', '--story-size',
           '--title-heavy', '--story-heavy', '--story-bold',
@@ -287,6 +287,7 @@
       root.classList.toggle('no-code-numbers', found.codeNumbers === false);
       root.classList.toggle('no-code-inner-lines', found.codeInnerLines === false);
       const accentHex = validHex(found.accentColor, '');
+      root.style.setProperty('--selection-bg', hexToRgba(validHex(found.selectionColor, '') || accentHex || (isDarkBase ? '#9E86FF' : '#7C5DFA'), Math.min(100,Math.max(0,Number(found.selectionOpacity ?? 35)))/100));
       const quoteFillHex = validHex(found.quoteBgColor, '') || accentHex;
       const quoteStrokeHex = validHex(found.quoteColor, '') || quoteFillHex;
       if (accentHex) {
@@ -500,6 +501,7 @@
       codeFadeEnabled: true,
       codeFadeColor: "#F6F6F6",
       codeFadeOpacity: 76,
+      selectionColor: '', selectionOpacity: 35,
       accentColor: "#7C5DFA",
       emojiColorEnabled: true,
       emojiColor: "#A28BFF",
@@ -546,6 +548,7 @@
       codeFadeEnabled: true,
       codeFadeColor: "#1B1D21",
       codeFadeOpacity: 70,
+      selectionColor: '', selectionOpacity: 35,
       accentColor: "#9E86FF",
       emojiColorEnabled: true,
       emojiColor: "#7867BB",
@@ -2274,9 +2277,8 @@
       background: var(--hover-bg);
       color: var(--text);
     }
-                html.has-custom-accent ::selection {
-      background: var(--accent-soft-hover);
-      color: var(--text);
+                html::selection, html ::selection {
+      background-color: var(--selection-bg, color-mix(in srgb,var(--accent,#7c5dfa) 35%,transparent));
     }
     html.has-custom-accent {
       scrollbar-color: var(--accent) transparent;
@@ -27013,7 +27015,7 @@ if (text) {
 
                   <div id="themePrevBodyCard" style="margin-top:12px; transition:all 0.15s ease;">
                     <div id="themePrevMiniStory" style="font-size:13.5px; line-height:1.55; margin-bottom:11px;">
-                      Так будут выглядеть карточки, <span id="themePrevMiniLink" data-theme-color="link" style="color:var(--link); text-decoration:underline; font-weight:600;">ссылки</span> и основной текст публикации в реальном времени.
+                      Так будут выглядеть карточки, <span id="themePrevMiniLink" data-theme-color="link" style="color:var(--link); text-decoration:underline; font-weight:600;">ссылки</span> и <span id="selectionSample">основной текст</span> публикации в реальном времени.
                     </div>
                     <div id="themePrevMiniQuote" style="padding:8px 12px; border-left:3px solid #9e86ff; border-radius:4px 8px 8px 4px; background:rgba(158,134,255,0.14); font-size:12.5px; line-height:1.4; margin-bottom:12px;">
                       Пример блока цитаты с акцентной полоской и подложкой
@@ -27342,6 +27344,21 @@ updatePreview(theme);
                     <input type="text" id="newThemeCardHexInput" class="theme-hex-mini" value="#FFFFFF" maxlength="7">
                   </div>
                 </div>
+              </div>
+              <div class="theme-palette-item" id="selectionSettings" style="flex-direction:column;align-items:stretch;gap:8px;font-size:12px;color:var(--muted)">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                  <span>Цвет выделения текста:</span>
+                  <div class="theme-palette-item-controls">
+                    <button type="button" class="theme-reset-dot-btn" id="selectionReset" title="Вернуть акцентный цвет" aria-label="Вернуть акцентный цвет">↺</button>
+                    <span class="theme-color-circle-wrap" style="width:26px;height:26px" title="Выбрать цвет выделения"><input type="color" id="selectionPicker" value="#9e86ff"></span>
+                    <input type="text" id="selectionHex" aria-label="Цвет выделения текста" class="theme-hex-mini" maxlength="7" value="#9E86FF">
+                  </div>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed var(--row-divider,var(--border-light))">
+                  Интенсивность
+                  <input id="selectionRange" type="range" min="0" max="100" value="35" style="flex:1;min-width:50px;accent-color:var(--accent,#58a6ff)">
+                  <span id="selectionPercent" style="min-width:34px;text-align:right;font-weight:700;color:var(--text)">35%</span>
+                </label>
               </div>
             </div>
 
@@ -29421,6 +29438,17 @@ updatePreview(theme);
       const strokeFor = color => color === originalQuoteBg ? originalQuoteStroke : color;
       const newThemeAccentPicker = wrap.querySelector('#newThemeAccentPicker');
       const newThemeAccentHexInput = wrap.querySelector('#newThemeAccentHexInput');
+      const selPicker=wrap.querySelector('#selectionPicker'), selHex=wrap.querySelector('#selectionHex');
+      const selRange=wrap.querySelector('#selectionRange'), selReset=wrap.querySelector('#selectionReset');
+      let selOverride='';
+      const selectionFields=()=>({selectionColor:selOverride,selectionOpacity:Number(selRange.value)});
+      const refreshSelection=()=>{
+        const color=selOverride || newThemeAccentPicker.value;
+        if(document.activeElement!==selHex) setPickerHexVal(selPicker,selHex,color,'#9E86FF');
+        wrap.querySelector('#selectionPercent').textContent=selRange.value+'%';
+        selReset.classList.toggle('is-dirty',!!selOverride);
+        wrap.querySelector('#selectionSample').style.backgroundColor='color-mix(in srgb, '+color+' '+selRange.value+'%, transparent)';
+      };
       const newThemeEmojiColorEnabledCheck = wrap.querySelector('#newThemeEmojiColorEnabledCheck');
       const newThemeEmojiColorControls = wrap.querySelector('#newThemeEmojiColorControls');
       const newThemeEmojiPicker = wrap.querySelector('#newThemeEmojiPicker');
@@ -29524,13 +29552,13 @@ updatePreview(theme);
         if (!obj || !['image','color'].includes(obj.type) || !obj.color || !obj.textColor)
           throw Error('Не хватает типа или основных цветов темы.');
         const theme = {...(obj.base === 'light' ? STATIC_DEFAULT_LIGHT_THEME : STATIC_DEFAULT_DARK_THEME)};
-        const limits = {titleSize:[20,56],storySize:[13,26],surfaceOpacity:[10,100],codeFadeOpacity:[0,100],quoteTextDimPct:[0,65]};
+        const limits = {titleSize:[20,56],storySize:[13,26],surfaceOpacity:[10,100],codeFadeOpacity:[0,100],selectionOpacity:[0,100],quoteTextDimPct:[0,65]};
         for (const [k,v] of Object.entries(obj)) {
           if (['id','base','premiumOnly','imageUrl'].includes(k)) continue;
           if (!Object.hasOwn(theme,k) && !Object.hasOwn(STATIC_DEFAULT_DARK_THEME,k)) continue;
           const range = limits[k];
           if (typeof v !== typeof (theme[k] ?? STATIC_DEFAULT_DARK_THEME[k]) ||
-              (/color$/i.test(k) && !/^#[\da-f]{6}$/i.test(v)) ||
+              (/color$/i.test(k) && !(k === 'selectionColor' && v === '') && !/^#[\da-f]{6}$/i.test(v)) ||
               (range && !(v >= range[0] && v <= range[1])) ||
               (/Font$/.test(k) && !/^[\p{L}\p{M}\d .,'"_\-]{1,150}$/u.test(v)))
             throw Error('Проверь поле ' + k);
@@ -30238,6 +30266,7 @@ updatePreview(theme);
         codeFadeEnabled: Boolean(newThemeCodeFadeEnabledCheck?.checked),
         codeFadeColor: String(newThemeCodeFadeHexInput?.value || '').trim().toUpperCase(),
         codeFadeOpacity: Number(newThemeCodeFadeOpacityRange?.value ?? 88),
+        ...selectionFields(),
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
         emojiColorEnabled: Boolean(newThemeEmojiColorEnabledCheck?.checked),
         emojiColor: String(newThemeEmojiHexInput?.value || '').trim().toUpperCase(),
@@ -30328,6 +30357,7 @@ updatePreview(theme);
           codeFadeEnabled: Boolean(newThemeCodeFadeEnabledCheck?.checked),
           codeFadeColor: readValidHex(newThemeCodeFadeHexInput, codeBodyVal),
           codeFadeOpacity: Math.min(100, Math.max(0, Number(newThemeCodeFadeOpacityRange?.value ?? 88))),
+          ...selectionFields(),
           accentColor: accVal,
           emojiColorEnabled: Boolean(newThemeEmojiColorEnabledCheck?.checked),
           emojiColor: readValidHex(newThemeEmojiHexInput, accVal),
@@ -30388,6 +30418,7 @@ updatePreview(theme);
           if (draft.codeFadeEnabled && Number(t.codeFadeOpacity ?? 88) !== draft.codeFadeOpacity) return false;
           const tAcc = normHex(t.accentColor, '#9E86FF');
           const tQBg = normHex(t.quoteBgColor, tAcc);
+          if (String(t.selectionColor || '').toUpperCase() !== draft.selectionColor || Number(t.selectionOpacity ?? 35) !== draft.selectionOpacity) return false;
           if (tAcc !== draft.accentColor) return false;
           if (Boolean(t.emojiColorEnabled) !== Boolean(draft.emojiColorEnabled)) return false;
           if (draft.emojiColorEnabled && normHex(t.emojiColor, tAcc) !== draft.emojiColor) return false;
@@ -30560,6 +30591,9 @@ updatePreview(theme);
         originalQuoteBg = resolvedQuoteBg;
         originalQuoteStroke = /^#[0-9a-f]{6}$/i.test(thm.quoteColor) ? thm.quoteColor.toUpperCase() : resolvedQuoteBg;
         setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, resolvedAcc, '#9E86FF');
+        selOverride=/^#[0-9a-f]{6}$/i.test(thm.selectionColor || '') ? thm.selectionColor.toUpperCase() : '';
+        selRange.value=String(thm.selectionOpacity ?? 35);
+        refreshSelection();
         if (newThemeEmojiColorEnabledCheck) newThemeEmojiColorEnabledCheck.checked = Boolean(thm.emojiColorEnabled);
         setPickerHexVal(newThemeEmojiPicker, newThemeEmojiHexInput, thm.emojiColor, resolvedAcc);
         setPickerHexVal(newThemeQuoteBgPicker, newThemeQuoteBgHexInput, resolvedQuoteBg, resolvedAcc);
@@ -30725,6 +30759,7 @@ updatePreview(theme);
         applyCustomThemeById('__temp_preview__', [draftObj]);
       };
             const updateLiveThemePreview = () => {
+        refreshSelection();
         syncColorResetButtons();
         if (editingThemeId && !editingThemeId.startsWith('__builtin_') && editingThemeId !== '__temp_preview__' && addCustomThemeBtn) {
           const formChanged = getEditingThemeFormSnapshot() !== editingThemeOriginalSnapshot;
@@ -31130,6 +31165,7 @@ updatePreview(theme);
             circleWrapEl.style.backgroundColor = curHex;
             if (pickerEl) pickerEl.value = curHex;
             if (hexEl) hexEl.value = curHex;
+            if (pickerEl === selPicker) selOverride=curHex.toUpperCase();
             updateLiveThemePreview();
           }
         });
@@ -31196,6 +31232,12 @@ updatePreview(theme);
         updateLiveThemePreview();
       });
                   bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
+      selPicker.addEventListener('input',()=>{selOverride=selPicker.value.toUpperCase()});
+      selHex.addEventListener('input',()=>{if(/^#[0-9a-f]{6}$/i.test(selHex.value.trim())) selOverride=selHex.value.trim().toUpperCase()});
+      selHex.addEventListener('blur',()=>setPickerHexVal(selPicker,selHex,selOverride || newThemeAccentPicker.value,'#9E86FF'));
+      bindColorPair(selPicker,selHex);
+      selRange.addEventListener('input',()=>updateLiveThemePreview());
+      selReset.addEventListener('click',()=>{selOverride='';updateLiveThemePreview()});
       bindColorPair(newThemeEmojiPicker, newThemeEmojiHexInput);
       newThemeEmojiColorEnabledCheck?.addEventListener('change', () => {
         newThemeEmojiColorEnabledCheck.blur();
@@ -31925,6 +31967,7 @@ updatePreview(theme);
             codeFadeEnabled,
             codeFadeColor,
             codeFadeOpacity,
+            ...selectionFields(),
             accentColor,
             emojiColorEnabled,
             emojiColor,
