@@ -23276,6 +23276,7 @@ if (text) {
       // Используем уже загруженное описание страницы из articles/premium
       const artData = preloadedPremArtData;
 
+      currentArticleOwnerLogin = savedAuthorLogin(artData?.ownerLogin);
       currentArticleOwner = artData?.ownerUid || (isAdminAcc ? currentUser.uid : null);
       currentArticleIsPrivate = false;
       currentArticleUpdatedAt = Number(artData?.updatedAt || 0);
@@ -28706,13 +28707,10 @@ updatePreview(theme);
             articlePatch.customMeta = `${resolvedLogin} • ${formatRuDate(foundTransferArticle.updatedAt)}`;
           }
 
-          await Promise.all([
-            db.collection('articles').doc(slug).update(articlePatch),
-            db.collection('articles_meta').doc(slug).set({
-              ownerUid: targetUid,
-              ownerLogin: resolvedLogin
-            }, { merge: true }).catch(() => {})
-          ]);
+          const transferBatch=db.batch();
+          transferBatch.update(db.collection('articles').doc(slug),articlePatch);
+          transferBatch.set(db.collection('articles_meta').doc(slug),{ownerUid:targetUid,ownerLogin:resolvedLogin},{merge:true});
+          await transferBatch.commit();
 
           foundTransferArticle.ownerUid = targetUid;
           foundTransferArticle.ownerLogin = resolvedLogin;
@@ -35663,6 +35661,58 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     let isLoadingBlogPage = false;
     window.__needReloadBlogPage = false;
 
+    function savedAuthorLogin(value){
+      return String((Array.isArray(value)?value[0]:value)||'').trim();
+    }
+    function articleAuthorFields(article){
+      const fields={};
+      const login=savedAuthorLogin(article.ownerLogin);
+      if(login)fields.ownerLogin=login;
+      if(article.ownerUid)fields.ownerUid=article.ownerUid;
+      return fields;
+    }
+    async function authorOnSave(tx,article,metaRef,editor){
+      const fields=articleAuthorFields(article);
+      if(fields.ownerLogin && fields.ownerUid)return fields;
+      const meta=articleAuthorFields((await tx.get(metaRef)).data()||{});
+      if(!fields.ownerUid && !fields.ownerLogin && !meta.ownerUid && !meta.ownerLogin){
+        const login=savedAuthorLogin(getLoginName(editor));
+        if(!editor?.uid || !login)throw new Error('Не удалось определить автора.');
+        return {ownerUid:editor.uid,ownerLogin:login};
+      }
+      if(!fields.ownerLogin && meta.ownerLogin && (!fields.ownerUid || fields.ownerUid===meta.ownerUid))
+        fields.ownerLogin=meta.ownerLogin;
+      if(!fields.ownerUid && meta.ownerUid && (!fields.ownerLogin || fields.ownerLogin===meta.ownerLogin))
+        fields.ownerUid=meta.ownerUid;
+      if(!fields.ownerLogin && fields.ownerUid && fields.ownerUid===editor.uid){
+        const login=savedAuthorLogin(getLoginName(editor));
+        if(login)fields.ownerLogin=login;
+      }
+      return fields;
+    }
+    async function fillBlogAuthors(rows){
+      const pending=rows.filter(p=>!savedAuthorLogin(p.ownerLogin));
+      const names=new Map();
+      async function load(){
+        while(pending.length){
+          const p=pending.pop();
+          try{
+            const snap=await db.collection('articles').doc(p.id).get();
+            if(!snap.exists)continue;
+            const source=snap.data();
+            if(p.ownerUid && source.ownerUid && p.ownerUid!==source.ownerUid)continue;
+            const uid=source.ownerUid||p.ownerUid;
+            let name=savedAuthorLogin(source.ownerLogin);
+            if(!name && uid){
+              if(!names.has(uid))names.set(uid,db.collection('users').doc(uid).get().then(doc=>savedAuthorLogin(doc.data()?.login)));
+              name=await names.get(uid);
+            }
+            if(name)p.ownerLogin=name;
+          }catch{}
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(4,pending.length)},load));
+    }
     async function loadBlogPage(skipAutoModal = false) {
       if (isLoadingBlogPage) {
         window.__needReloadBlogPage = true;
@@ -36124,6 +36174,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           });
         }
 
+        await fillBlogAuthors(posts);
         posts.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         const bannedUidSet = new Set();
         const bannedIpSet = new Set();
@@ -36171,12 +36222,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           try {
             const nextSnap = await buildPagedMetaQuery(lastCursorDoc, !fetchAllRemaining).get();
             recordFirestoreOps(nextSnap.size || 1, 0);
+            const beforePage=posts.length;
             nextSnap.forEach(doc => {
               if (!loadedIds.has(doc.id)) {
                 loadedIds.add(doc.id);
                 posts.push({ id: doc.id, ...doc.data() });
               }
             });
+            await fillBlogAuthors(posts.slice(beforePage));
             if (!fetchAllRemaining && nextSnap.docs.length === BLOG_PAGE_STEP) {
               lastCursorDoc = nextSnap.docs[nextSnap.docs.length - 1];
               hasMoreServerPosts = true;
@@ -36359,7 +36412,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             const temp = document.createElement('div');
             temp.innerHTML = post.title || post.id;
             const cleanTitle = temp.innerText.trim() || post.id;
-            const ownerName = Array.isArray(post.ownerLogin) ? post.ownerLogin.at(0) : (post.ownerLogin || 'неизвестен (старая запись)');
+            const ownerName = savedAuthorLogin(post.ownerLogin) || 'неизвестен';
             const matchesTagQuery = q.startsWith('#') && postTags.some(t => t.includes(q));
             if (q && !matchesTagQuery && !cleanTitle.toLowerCase().includes(q) && !post.id.toLowerCase().includes(q) && !(adminMode && ownerName.toLowerCase().includes(q))) {
               return;
@@ -38027,7 +38080,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         const common={title,tags,updatedAt:now,ip:net.ip||'',countryCode:net.countryCode||'',userAgent:navigator.userAgent||''};
         const payload={...common,story:count?'':story,chunksCount:count};
         if(['changelog','start','security','rules','premium'].includes(s.slug))payload.customMeta='Последнее обновление • '+formatRuDate(now);
-        await db.runTransaction(async tx=>{
+        const committedAuthor=await db.runTransaction(async tx=>{
           const doc=await tx.get(ref);
           if(!active())throw new Error('cancelled');
           if(!doc.exists||!canEditArticleNow(doc.data().ownerUid))fail('Нет доступа к статье.');
@@ -38038,12 +38091,17 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           }
           const previous=Number(old.chunksCount)||0;
           if(Math.max(count,previous)>498)fail('Статья слишком большая для автосохранения.');
-          tx.set(ref,payload,{merge:true});
-          tx.set(meta,{...common,bytesSize:bytes(story)+256,imgCount:root.querySelectorAll('img').length,isPrivate:Boolean(old.isPrivate??currentArticleIsPrivate)},{merge:true});
+          const fields=await authorOnSave(tx,old,meta,currentUser);
+          if(!active())throw new Error('cancelled');
+          tx.set(ref,{...payload,...fields},{merge:true});
+          tx.set(meta,{...common,...fields,bytesSize:bytes(story)+256,imgCount:root.querySelectorAll('img').length,isPrivate:Boolean(old.isPrivate??currentArticleIsPrivate)},{merge:true});
           for(let i=0;i<count;i++)tx.set(ref.collection('chunks').doc(String(i)),{idx:i,part:parts[i]});
           for(let i=count;i<previous;i++)tx.delete(ref.collection('chunks').doc(String(i)));
+          return fields;
         });
         if(backupSession!==s || currentSlug!==s.slug || isViewMode)return;
+        currentArticleOwner=committedAuthor.ownerUid||currentArticleOwner;
+        currentArticleOwnerLogin=committedAuthor.ownerLogin||'';
         currentArticleUpdatedAt=now;
         initialSnapshot=snapshot;
         diffBase=null;
@@ -38501,7 +38559,7 @@ const titleText = titleEl.innerText.trim();
           payload.customMeta = firebase.firestore.FieldValue.delete();
         }
         let authorChangedLogDetail = null;
-        if (!currentArticleOwner) {
+        if (!currentSlug) {
           let chosenUid = currentUser.uid;
           let chosenLogin = getLoginName(currentUser);
           if (isAdmin(currentUser)) {
@@ -38548,7 +38606,7 @@ const titleText = titleEl.innerText.trim();
         }
         delete metaInfoEl.dataset.chosenAuthor;
 
-               const activeOwnerLoginLow = String(payload.ownerLogin || getLoginName(currentUser) || '').trim().toLowerCase();
+               const activeOwnerLoginLow = String(payload.ownerLogin || currentArticleOwnerLogin || '').trim().toLowerCase();
         const canOwnerHaveEmoji = activeOwnerLoginLow === ADMIN_LOGIN || isLoginPremiumNow(activeOwnerLoginLow);
         const cachedOwnerEmoji = canOwnerHaveEmoji
           ? (detectColoredEmojiTokenFromEl(metaInfoEl) || getUserNickEmoji(activeOwnerLoginLow))
@@ -38595,9 +38653,9 @@ const titleText = titleEl.innerText.trim();
         const metaRef = db.collection('articles_meta').doc(targetSlug);
 
         const existingChunksSnap = await articleRef.collection('chunks').get().catch(() => null);
-        const stageArticle = saveBatch => {
-        saveBatch.set(articleRef, payload, { merge: true });
-        saveBatch.set(metaRef, metaPayload, { merge: true });
+        const stageArticle = (saveBatch,authorFields={}) => {
+        saveBatch.set(articleRef, {...payload,...authorFields}, { merge: true });
+        saveBatch.set(metaRef, {...metaPayload,...authorFields}, { merge: true });
 
         if (existingChunksSnap && !existingChunksSnap.empty) {
           existingChunksSnap.docs.forEach(d => saveBatch.delete(d.ref));
@@ -38608,13 +38666,18 @@ const titleText = titleEl.innerText.trim();
           }
         }
         };
-        if (!isBrandNewPost && !isAdmin(currentUser)) {
-          const latestArticle = await articleRef.get({ source: 'server' });
-          if (!latestArticle.exists || !canEditArticleNow(latestArticle.data().ownerUid || null)) {
-            throw new Error('Нет прав на изменение этой статьи.');
-          }
-        }
-        if (isBrandNewPost && fixedArticlePath) {
+        if (!isBrandNewPost) {
+          const committedAuthor=await db.runTransaction(async tx=>{
+            const latest=await tx.get(articleRef);
+            if(!latest.exists || !canEditArticleNow(latest.data().ownerUid || null))
+              throw new Error('Нет прав на изменение этой статьи.');
+            const fields=payload.ownerLogin ? articleAuthorFields(payload) : await authorOnSave(tx,latest.data(),metaRef,currentUser);
+            stageArticle(tx,fields);
+            return fields;
+          });
+          currentArticleOwner=committedAuthor.ownerUid||currentArticleOwner;
+          currentArticleOwnerLogin=committedAuthor.ownerLogin||'';
+        } else if (fixedArticlePath) {
           await db.runTransaction(async tx => {
             const existing = await tx.get(articleRef);
             if (existing.exists) throw new Error('Адрес уже занят. Черновик остался в этом браузере.');
