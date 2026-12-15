@@ -14935,12 +14935,12 @@ document.addEventListener('click', e => {
         // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
         storyEl.addEventListener('click', e => {
            clearEdgeCaret();
-               if (!isViewMode && e.target === storyEl) {
+      if (!isViewMode && e.target === storyEl) {
         const blocks = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block, .tg-hr-block, .tg-cloud-media, .tg-archive-card'));
         for (const b of blocks) {
 
           const rect = b.getBoundingClientRect();
-          if (e.clientY >= rect.top - 10 && e.clientY <= rect.bottom + 10) {
+          if (e.clientY >= rect.top && e.clientY < rect.bottom) {
             if (e.clientX <= rect.left + 12) {
               e.preventDefault();
               placeCaretAtBlockEdge(b, 'before');
@@ -14954,8 +14954,13 @@ document.addEventListener('click', e => {
           }
         }
 
-                const firstMedia = storyEl.firstElementChild;
-        if (firstMedia && isSpecialBlock(firstMedia)) {
+        // A bare text node before the first widget is editable story content.
+        let firstMedia = storyEl.firstChild;
+        while (firstMedia && (firstMedia.nodeType === 8 ||
+               (firstMedia.nodeType === 3 && !/[^\s\u200B\uFEFF]/.test(firstMedia.textContent)))) {
+          firstMedia = firstMedia.nextSibling;
+        }
+        if (firstMedia?.nodeType === 1 && isSpecialBlock(firstMedia)) {
           const rect = firstMedia.getBoundingClientRect();
           if (e.clientY < rect.top) {
             e.preventDefault();
