@@ -1587,8 +1587,13 @@
     #panelCustomThemesList .theme-pin-btn {width:80px}
     #panelCustomThemesList .theme-more {width:102px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
     #panelCustomThemesList .theme-more button {width:100%;justify-content:center;white-space:nowrap}
-    #panelCustomThemesList .theme-more-selected {font-size:11px;line-height:14px;color:var(--muted);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-    #panelCustomThemesList:not(:has(.is-extra-row.is-selected)) .theme-more-selected {display:none}
+    #panelCustomThemesList .theme-choice-card.theme-peek {
+      height:17px;min-height:0;box-sizing:border-box;padding:5px 0 0 !important;
+      flex-direction:column !important;justify-content:flex-start;overflow:hidden;
+      mask-image:linear-gradient(black 42%,transparent);pointer-events:none;
+    }
+    #panelCustomThemesList .theme-peek .theme-choice-swatch {flex:none}
+    #panelCustomThemesList .theme-peek :is(.theme-choice-name,.theme-prem-pill,.theme-card-hover-actions) {display:none !important}
     #panelCustomThemesList.pinned-themes.is-floating {
       border-top-color:transparent !important;
       background:linear-gradient(to bottom,transparent,var(--bg) 14px) !important;
@@ -31955,30 +31960,23 @@ updatePreview(theme);
         });
         expandRow.appendChild(expandBtn);
         topBarRow.appendChild(expandRow);
-        const selectedHint = document.createElement('span');
-        selectedHint.className = 'theme-more-selected';
-        expandRow.appendChild(selectedHint);
         applyPin();
         const cards = Array.from(grid.children);
         let lastWidth = -1;
         const fitThemeRows = () => {
           if (grid.clientWidth === lastWidth) return;
           lastWidth = grid.clientWidth;
-          cards.forEach(card => card.classList.remove('is-extra-row'));
+          cards.forEach(card => { card.classList.remove('is-extra-row','theme-peek'); card.inert = false; });
           // Compare horizontal positions so differing label heights and hover effects do not affect row detection.
           const nextRow = cards.findIndex((card,i) => i > 0 && card.offsetLeft <= cards[i-1].offsetLeft);
-          const extra = nextRow < 0 ? [] : cards.slice(nextRow);
-          if (!isThemesExpanded) extra.forEach(card => card.classList.add('is-extra-row'));
-          const n = extra.length;
-          const word = n%100 >= 11 && n%100 <= 14 ? 'тем' : n%10 === 1 ? 'тема' : [2,3,4].includes(n%10) ? 'темы' : 'тем';
-          expandRow.style.display = n ? 'flex' : 'none';
-          expandBtn.textContent = isThemesExpanded ? 'Свернуть ▴' : 'Ещё ' + n + ' ' + word + ' ▾';
+          if (!isThemesExpanded && nextRow > 0) {
+            cards.slice(nextRow).forEach((card, i) => {
+              card.classList.add(i < nextRow ? 'theme-peek' : 'is-extra-row');
+              card.inert = true;
+            });
+          }
+          expandRow.style.display = nextRow > 0 ? 'flex' : 'none';
           expandBtn.setAttribute('aria-expanded', String(isThemesExpanded));
-          const active = extra.find(card => card.classList.contains('is-selected'));
-          const name = active?.querySelector('.theme-choice-name')?.textContent.trim();
-          selectedHint.hidden = isThemesExpanded || !name;
-          selectedHint.title = selectedHint.textContent = name ? '✓ ' + name : '';
-          expandBtn.title = isThemesExpanded ? 'Свернуть' : extra.map(card => card.querySelector('.theme-choice-name')?.textContent.trim()).join(', ');
         };
         themeGridObserver?.disconnect();
         fitThemeRows();
