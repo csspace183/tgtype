@@ -2712,7 +2712,10 @@
     .lightbox-overlay.open img {
       transform: scale(1);
     }
-        #story a, #story a:visited { color: var(--link); text-decoration: underline; cursor: pointer; }
+        #story.offers-code-line {
+      cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke-linecap='round'%3E%3Cpath d='M4 12H20M12 4V20' stroke='%2314171c' stroke-width='4'/%3E%3Cpath d='M4 12H20M12 4V20' stroke='white' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E") 12 12, crosshair !important;
+    }
+    #story a, #story a:visited { color: var(--link); text-decoration: underline; cursor: pointer; }
     #story a font[color], #story a span[style*="color"], #story font[color] a, #story span[style*="color"] a {
       color: inherit;
     }
@@ -15200,6 +15203,37 @@ document.addEventListener('click', e => {
       saveDraftToLocal();
     }
     // Record the gap before native selection or focus changes the layout.
+    const codeGapGuide = document.createElement('div');
+    codeGapGuide.setAttribute('aria-hidden', 'true');
+    codeGapGuide.hidden = true;
+    codeGapGuide.style.cssText = 'position:fixed;pointer-events:none;height:2px;border-radius:2px;z-index:5;opacity:.5;background:linear-gradient(90deg,transparent,var(--accent,#9e86ff) 10% 90%,transparent)';
+    document.body.appendChild(codeGapGuide);
+    function hideCodeGapGuide() {
+      if (codeGapGuide.hidden) return;
+      codeGapGuide.hidden = true;
+      storyEl.classList.remove('offers-code-line');
+    }
+    function previewCodeGap(e) {
+      if (e.target !== storyEl || e.buttons || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
+          (isViewMode ? (!currentSlug || ['blog','panel','settings'].includes(pathSlug) || isSmsRoute ||
+             isUserProfileRoute || !canEditArticleNow()) : !storyEl.isContentEditable)) return hideCodeGapGuide();
+      const gap = findWidgetGap(e, true);
+      if (!gap || gap.line || !gap.upper.matches('.tg-code-block') || !gap.lower.matches('.tg-code-block'))
+        return hideCodeGapGuide();
+      const a = gap.upper.getBoundingClientRect(), b = gap.lower.getBoundingClientRect();
+      const left = Math.max(a.left,b.left), right = Math.min(a.right,b.right);
+      if (e.clientX < left || e.clientX > right) return hideCodeGapGuide();
+      Object.assign(codeGapGuide.style, {left:left+'px', width:(right-left)+'px', top:Math.round((a.bottom+b.top)/2-1)+'px'});
+      codeGapGuide.hidden = false;
+      storyEl.classList.add('offers-code-line');
+    }
+    storyEl.addEventListener('mousemove', previewCodeGap);
+    storyEl.addEventListener('mouseleave', hideCodeGapGuide);
+    storyEl.addEventListener('mousedown', hideCodeGapGuide, true);
+    window.addEventListener('scroll', hideCodeGapGuide, true);
+    window.addEventListener('resize', hideCodeGapGuide);
+    window.addEventListener('blur', hideCodeGapGuide);
+    document.addEventListener('keydown', hideCodeGapGuide, true);
     let codeGapPress = null;
     storyEl.addEventListener('mousedown', e => {
       codeGapPress = null;
