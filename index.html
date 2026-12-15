@@ -1596,6 +1596,7 @@
     #panelCustomThemesList .theme-peek .theme-choice-swatch {flex:none}
     #panelCustomThemesList .theme-peek :is(.theme-choice-name,.theme-prem-pill,.theme-card-hover-actions) {display:none !important}
     #panelCustomThemesList.pinned-themes.is-floating {
+      box-sizing:border-box;
       border-top:0 !important;
       padding-top:5px !important;
       background:var(--bg) !important;
@@ -31635,27 +31636,59 @@ updatePreview(theme);
           newThemeImageFileInput.value = '';
         }
       });
-      // A marker in the settings stays in normal flow when the sticky bar changes height.
+      // Pin the first row at the same screen position it occupies in normal flow.
       const paletteGrid = panelCustomThemesList.previousElementSibling;
-      paletteGrid.style.position = 'relative';
-      const paletteEnd = document.createElement('span');
-      paletteEnd.setAttribute('aria-hidden','true');
-      paletteEnd.style.cssText = 'position:absolute;bottom:0;left:0;width:1px;height:1px;pointer-events:none';
-      paletteGrid.appendChild(paletteEnd);
-      let barFloating = false;
-      const syncBarPosition = () => {
-        const floating = barFloating && panelCustomThemesList.classList.contains('pinned-themes');
-        panelCustomThemesList.classList.toggle('is-floating', floating);
-        const tools = panelCustomThemesList.querySelector('.theme-bar-tools');
-        const home = floating && tools ? tools : themeSaveHome;
+      const themeBar = panelCustomThemesList;
+      let restingHeight = 0, firstRowBottom = 0, lastBarWidth = 0;
+      const syncBarPosition = (measure = false) => {
+        if (!themeBar.isConnected || !themeBar.clientWidth) return;
+        const pinned = themeBar.classList.contains('pinned-themes');
+        const collapsed = !themeBar.classList.contains('all-rows');
+        const tools = themeBar.querySelector('.theme-bar-tools');
+        const card = themeBar.querySelector('.theme-choice-card');
+        const swatch = card?.querySelector('.theme-choice-swatch');
+        if (!swatch || !tools) return;
+        const wasFloating = themeBar.classList.contains('is-floating');
+        if (measure || !wasFloating || lastBarWidth !== themeBar.clientWidth) {
+          if (wasFloating) themeBar.classList.remove('is-floating');
+          themeBar.style.minHeight = '';
+          if (addCustomThemeBtn.parentElement !== themeSaveHome) themeSaveHome.appendChild(addCustomThemeBtn);
+          lastBarWidth = themeBar.clientWidth;
+          restingHeight = themeBar.offsetHeight;
+          firstRowBottom = collapsed ? Math.min(restingHeight,
+            card.getBoundingClientRect().top - themeBar.getBoundingClientRect().top +
+            swatch.offsetTop + swatch.offsetHeight + parseFloat(getComputedStyle(themeBar).paddingBottom)) : restingHeight;
+        }
+        const gap = parseFloat(getComputedStyle(themeBar.parentElement).rowGap) || 0;
+        const naturalTop = paletteGrid.getBoundingClientRect().bottom + gap;
+        const floating = pinned && naturalTop + firstRowBottom >= document.documentElement.clientHeight;
+        themeBar.classList.toggle('is-floating', floating);
+        const minHeight = floating && collapsed ? firstRowBottom + 'px' : '';
+        if (themeBar.style.minHeight !== minHeight) themeBar.style.minHeight = minHeight;
+        const home = floating ? tools : themeSaveHome;
         if (addCustomThemeBtn.parentElement !== home) home.appendChild(addCustomThemeBtn);
+        // Until the swatches reach the bottom, let the labels scroll off naturally.
+        const inset = !pinned ? '' : floating ? '0px' : (firstRowBottom - restingHeight) + 'px';
+        if (themeBar.style.bottom !== inset) themeBar.style.bottom = inset;
+        const reserve = floating && collapsed ? Math.max(0,restingHeight - themeBar.offsetHeight) : 0;
+        const space = reserve ? reserve + 'px' : '';
+        if (themeSaveHome.style.marginTop !== space) themeSaveHome.style.marginTop = space;
       };
-      const paletteObserver = new IntersectionObserver(([entry]) => {
-        if (!panelCustomThemesList.isConnected) return;
-        barFloating = Boolean(entry.rootBounds && entry.boundingClientRect.top >= entry.rootBounds.bottom);
+      const trackThemeBar = () => {
+        if (!themeBar.isConnected) {
+          window.removeEventListener('scroll',trackThemeBar);
+          window.removeEventListener('resize',trackThemeBar);
+          barObserver.disconnect();
+          return;
+        }
+        if (!themeBar.classList.contains('pinned-themes')) return;
         syncBarPosition();
-      }, {rootMargin:'0px 0px -104px 0px'});
-      paletteObserver.observe(paletteEnd);
+      };
+      const barObserver = new ResizeObserver(trackThemeBar);
+      barObserver.observe(paletteGrid);
+      barObserver.observe(themeBar);
+      window.addEventListener('scroll',trackThemeBar,{passive:true});
+      window.addEventListener('resize',trackThemeBar,{passive:true});
       let themeGridObserver;
       const renderAdminCustomThemesList = () => {
         if (!panelCustomThemesList) return;
@@ -31930,7 +31963,7 @@ updatePreview(theme);
           toggleBarBtn.textContent = isThemesBarPinned ? 'Открепить' : 'Закрепить';
           toggleBarBtn.setAttribute('aria-pressed', String(isThemesBarPinned));
           namesBtn.setAttribute('aria-pressed', String(panelCustomThemesList.classList.contains('show-names')));
-          syncBarPosition();
+          syncBarPosition(true);
         };
         toggleBarBtn.addEventListener('click', () => {
           isThemesBarPinned = !isThemesBarPinned;
@@ -31987,10 +32020,15 @@ updatePreview(theme);
         themeGridObserver?.disconnect();
         fitThemeRows();
         themeGridObserver = new ResizeObserver(() => {
-          if (grid.clientWidth !== lastWidth) requestAnimationFrame(fitThemeRows);
+          if (grid.clientWidth !== lastWidth) requestAnimationFrame(() => {
+            if (!grid.isConnected) return;
+            fitThemeRows();
+            syncBarPosition(true);
+          });
         });
         themeGridObserver.observe(grid);
         panelCustomThemesList.style.minHeight = '';
+        syncBarPosition(true);
         if (Math.abs(window.scrollY - savedScrollY) > 1) {
           window.scrollTo(window.scrollX, savedScrollY);
         }
