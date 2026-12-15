@@ -10658,27 +10658,7 @@
         hrBlock.setAttribute('contenteditable', 'false');
         hrBlock.innerHTML = '<hr>';
 
-        const edgeState = getEdgeCaretState();
-        const sel = window.getSelection();
-        if (edgeState && edgeState.block && storyEl.contains(edgeState.block)) {
-          clearEdgeCaret();
-          if (edgeState.side === 'before') edgeState.block.before(hrBlock);
-          else edgeState.block.after(hrBlock);
-        } else if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-          const range = sel.getRangeAt(0);
-          range.deleteContents();
-          const host = (range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer)?.closest('p, div');
-          if (host && host !== storyEl && storyEl.contains(host) && !(host.textContent || '').replace(/[\u200B\u00A0\s]/g, '') && !host.querySelector('img, iframe, .tg-code-block, .tg-img-block, .tg-hr-block')) {
-            host.replaceWith(hrBlock);
-          } else {
-            range.insertNode(hrBlock);
-          }
-        } else {
-          storyEl.appendChild(hrBlock);
-        }
-        while (hrBlock.nextSibling && hrBlock.nextSibling.nodeType === 1 && hrBlock.nextSibling.tagName === 'BR') {
-          hrBlock.nextSibling.remove();
-        }
+        insertStoryWidget(hrBlock);
         placeCaretAtBlockEdge(hrBlock, 'after');
         updatePublishState();
         saveDraftToLocal();
@@ -11850,6 +11830,63 @@
       return node;
     }
 
+    function insertStoryWidget(widget, point = null, replace = null, trailing = false) {
+      const edge = !point && !replace && getEdgeCaretState();
+      const sel = window.getSelection();
+      const range = point || (sel?.rangeCount ? sel.getRangeAt(0) : null);
+      clearEdgeCaret();
+      if (edge && storyEl.contains(edge.block)) {
+        if (edge.side === 'before') edge.block.before(widget);
+        else edge.block.after(widget);
+      } else if (replace && storyEl.contains(replace)) {
+        replace.replaceWith(widget);
+      } else if (range && storyEl.contains(range.commonAncestorContainer)) {
+        const node = range.startContainer;
+        const el = node.nodeType === 3 ? node.parentElement : node;
+        const locked = el.closest('[contenteditable="false"],.tg-code-block');
+        if (locked && storyEl.contains(locked)) {
+          locked.after(widget);
+        } else {
+          if (!range.collapsed) range.deleteContents();
+          let host = range.startContainer;
+          while (host !== storyEl && host.parentNode !== storyEl) host = host.parentNode;
+          if (host !== storyEl && host.matches?.('p,div,h1,h2,h3,h4,h5,h6,blockquote,ul,ol')) {
+            const filled = n => n.textContent.replace(/[\u200B\uFEFF\s]/g,'') ||
+              n.querySelector('img,iframe,video,audio,hr,[contenteditable="false"]');
+            if (isSpecialBlock(host) || host.matches('ul,ol')) host.after(widget);
+            else if (!filled(host) && host.querySelectorAll('br').length <= 1) host.replaceWith(widget);
+            else {
+              const head = range.cloneRange(), tail = range.cloneRange();
+              head.setStart(host, 0);
+              tail.setEnd(host, host.childNodes.length);
+              const empty = f => !filled(f) && !f.querySelector('br');
+              if (empty(head.cloneContents())) host.before(widget);
+              else if (empty(tail.cloneContents())) host.after(widget);
+              else {
+                const next = host.cloneNode(false);
+                next.removeAttribute('id');
+                next.appendChild(tail.extractContents());
+                const first = firstLineNode(next.firstChild);
+                if (first?.nodeName === 'BR' && firstLineNode(first.nextSibling)) first.remove();
+                host.after(widget, next);
+              }
+            }
+          } else {
+            range.insertNode(widget);
+            const first = firstLineNode(widget.nextSibling);
+            if (first?.nodeName === 'BR' && firstLineNode(first.nextSibling)) first.remove();
+          }
+        }
+      } else storyEl.append(widget);
+      if (trailing && !firstLineNode(widget.nextSibling)) {
+        const p = document.createElement('p');
+        p.innerHTML = '<br>';
+        widget.after(p);
+        return p;
+      }
+      return null;
+    }
+
     function buildAndInsertCodeBlock(opts = {}) {
             const {
         text = '',
@@ -11900,110 +11937,7 @@
       codeEl.textContent = cleanBody;
       applyCodeHighlight(codeEl, false);
 
-      const afterP = document.createElement('p');
-      afterP.innerHTML = '<br>';
-      const edgeState = getEdgeCaretState();
-      const sel = window.getSelection();
-      const activeRange = targetRange || ((sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) ? sel.getRangeAt(0) : null);
-
-      if (edgeState && edgeState.block && storyEl.contains(edgeState.block)) {
-        clearEdgeCaret();
-        if (opts.emptyInsert && edgeState.block.classList.contains('tg-code-block')) {
-          if (edgeState.side === 'before') edgeState.block.before(block);
-          else if (edgeState.block.nextSibling) edgeState.block.after(block);
-          else edgeState.block.after(block, afterP);
-        } else if (edgeState.side === 'before') edgeState.block.before(block, afterP);
-        else edgeState.block.after(block, afterP);
-      } else if (opts.emptyInsert && activeRange) {
-        const node = activeRange.startContainer;
-        const el = node.nodeType === 3 ? node.parentElement : node;
-        const host = el.closest('p,div,h1,h2,h3,h4,h5,h6,blockquote,ul,ol');
-        const locked = el.closest('[contenteditable="false"],.tg-code-block');
-        if (locked && storyEl.contains(locked)) {
-          locked.after(block, afterP);
-        } else if (host && host !== storyEl && host.parentNode === storyEl) {
-          const content = frag => frag.textContent.replace(/[\u200B\u00A0\s]/g, '') ||
-            frag.querySelector('img,iframe,video,audio,hr,[contenteditable="false"]');
-          if (!content(host) && host.querySelectorAll('br').length <= 1) {
-            host.replaceWith(block, afterP);
-          } else if (host.matches('ul,ol')) {
-            host.after(block, afterP);
-          } else {
-            const tail = activeRange.cloneRange();
-            tail.setEnd(host, host.childNodes.length);
-            const head = activeRange.cloneRange();
-            head.setStart(host, 0);
-            if (head.toString().length === 0 && !head.cloneContents().querySelector('br,img,iframe,video,audio,hr')) {
-              host.before(block);
-            } else if (!tail.toString().length && !tail.cloneContents().querySelector('br,img,iframe,video,audio,hr')) {
-              host.after(block, afterP);
-            } else {
-              const next = host.cloneNode(false);
-              next.removeAttribute('id');
-              next.appendChild(tail.extractContents());
-              // A block boundary already separates the two lines.
-              const first = firstLineNode(next.firstChild);
-              if (first?.nodeName === 'BR' && firstLineNode(first.nextSibling)) first.remove();
-              host.after(block, next);
-            }
-          }
-        } else {
-          const frag = document.createDocumentFragment();
-          frag.append(block, afterP);
-          activeRange.insertNode(frag);
-        }
-      } else if (activeRange) {
-        activeRange.deleteContents();
-        const startParentEl = activeRange.startContainer.nodeType === 3
-          ? activeRange.startContainer.parentElement
-          : activeRange.startContainer;
-        const containerBlock = startParentEl?.closest('blockquote, h3, li');
-        if (containerBlock && storyEl.contains(containerBlock)) {
-          const outerBlock = containerBlock.tagName === 'LI'
-            ? (containerBlock.closest('ul, ol') || containerBlock)
-            : containerBlock;
-          const isContainerEmpty = !(containerBlock.textContent || '').replace(/[\u200B\u00A0\s]/g, '') &&
-            !containerBlock.querySelector('img, iframe, .tg-code-block, .tg-archive-card');
-          if (isContainerEmpty) {
-            if (containerBlock.tagName === 'LI' && outerBlock.children.length > 1) {
-              containerBlock.remove();
-              outerBlock.after(block, afterP);
-            } else {
-              outerBlock.replaceWith(block, afterP);
-            }
-          } else {
-            const afterRange = document.createRange();
-            afterRange.setStart(activeRange.startContainer, activeRange.startOffset);
-            afterRange.setEndAfter(containerBlock.lastChild || containerBlock);
-            const tailFrag = afterRange.extractContents();
-            while (tailFrag.firstChild && tailFrag.firstChild.tagName === 'BR') tailFrag.firstChild.remove();
-            while (containerBlock.lastChild && containerBlock.lastChild.tagName === 'BR') containerBlock.lastChild.remove();
-
-            outerBlock.after(block, afterP);
-            if (tailFrag.textContent.trim() || tailFrag.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed')) {
-              afterP.innerHTML = '';
-              afterP.appendChild(tailFrag);
-            }
-          }
-        } else {
-          const hostBlock = startParentEl?.closest('p, div');
-          if (hostBlock && hostBlock !== storyEl && storyEl.contains(hostBlock) && !(hostBlock.textContent || '').trim() && !hostBlock.querySelector('img, iframe, .tg-code-block, .tg-archive-card')) {
-            hostBlock.replaceWith(block, afterP);
-          } else {
-            activeRange.insertNode(afterP);
-            activeRange.insertNode(block);
-          }
-        }
-      } else {
-        storyEl.append(block, afterP);
-      }
-      if (opts.emptyInsert && afterP.parentNode) {
-        const following = firstLineNode(afterP.nextSibling);
-        if (following) {
-          afterP.remove();
-          if (following.nodeName === 'BR' && firstLineNode(following.nextSibling)) following.remove();
-        }
-      }
+      insertStoryWidget(block, opts.emptyInsert && getEdgeCaretState() ? null : targetRange, null, true);
       updateCodeToggleUI(block);
       if (focusCode) {
         clearEdgeCaret();
@@ -13460,7 +13394,7 @@
       if (edgeState) {
         const { block: activeEdge, side } = edgeState;
         if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
-            activeEdge.matches('.tg-code-block.is-selected-block') &&
+            activeEdge.classList.contains('is-selected-block') &&
             ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -13567,12 +13501,9 @@
           newP.innerHTML = '<br>';
           if (side === 'before') {
             activeEdge.before(newP);
-          } else {
-            activeEdge.after(newP);
-          }
-          if (side === 'before' && activeEdge.classList.contains('tg-code-block')) {
             placeCaretAtBlockEdge(activeEdge, 'before');
           } else {
+            activeEdge.after(newP);
             const r = document.createRange();
             r.setStart(newP, 0);
             r.collapse(true);
@@ -14785,30 +14716,9 @@ document.addEventListener('click', e => {
       const isYtSrc = /youtube(?:-nocookie)?\.com/i.test(parsed.src || '');
       const refAttr = isYtSrc ? ' referrerpolicy="strict-origin-when-cross-origin"' : '';
       wrap.innerHTML = '<iframe src="' + parsed.src + '"' + refAttr + ' allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen></iframe><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>';
-      const afterP = document.createElement('p');
-      afterP.innerHTML = '<br>';
-
-      if (replaceNode && storyEl.contains(replaceNode)) {
-        replaceNode.replaceWith(wrap, afterP);
-      } else {
-        const sel = window.getSelection();
-        if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-          const range = sel.getRangeAt(0);
-          range.deleteContents();
-          range.insertNode(afterP);
-          range.insertNode(wrap);
-        } else {
-          storyEl.appendChild(wrap);
-          storyEl.appendChild(afterP);
-        }
-      }
-
-      const newRange = document.createRange();
-      newRange.setStart(afterP, 0);
-      newRange.collapse(true);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(newRange);
+      const afterP = insertStoryWidget(wrap, null, replaceNode, true);
+      if (afterP) window.getSelection()?.collapse(afterP, 0);
+      else placeCaretAtBlockEdge(wrap, 'after');
       updatePublishState();
       saveDraftToLocal();
     }
@@ -16758,8 +16668,9 @@ document.addEventListener('click', e => {
             storyEl.innerHTML = '';
             storyEl.append(block, afterP);
           } else if (matchedNodes.length > 0) {
-            matchedNodes[0].before(block, afterP);
+            matchedNodes[0].before(block);
             matchedNodes.forEach(n => n.remove());
+            if (!firstLineNode(block.nextSibling)) block.after(afterP);
           } else {
             storyEl.append(block, afterP);
           }
@@ -17013,7 +16924,8 @@ document.addEventListener('click', e => {
               pasteLine.remove();
             }
 
-            const hasBlockItem = Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol, h1, h2, h3, h4, h5, h6, p'));
+            const singleWidget = tmpWrap.childNodes.length === 1 && isEdgeTargetBlock(tmpWrap.firstChild);
+            const hasBlockItem = !singleWidget && Boolean(tmpWrap.querySelector('.tg-code-block, .tg-ymusic-embed, blockquote, ul, ol, h1, h2, h3, h4, h5, h6, p'));
             if (hasBlockItem) {
               const ancEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
               const inlineOrHeading = ancEl?.closest('h3, b, strong, i, em, u, s, span, font');
@@ -17041,7 +16953,9 @@ document.addEventListener('click', e => {
               lastInserted = tmpWrap.firstChild;
               frag.appendChild(lastInserted);
             }
-            range.insertNode(frag);
+            if (singleWidget) {
+              insertStoryWidget(lastInserted, range);
+            } else range.insertNode(frag);
             if (lastInserted) {
               setPasteEnd(range, lastInserted, wordPaste);
               sel.removeAllRanges();
@@ -19328,21 +19242,9 @@ if (text) {
       card.setAttribute('contenteditable', 'false');
       card.innerHTML = `<div class="tg-cloud-uploading" style="width:100%; padding:6px;">Загрузка архива: ${escapeHtml(cleanName)}...</div><button type="button" class="tg-ymusic-del" title="Удалить архив">✕</button>`;
 
-      const afterP = document.createElement('p');
-      afterP.innerHTML = '<br>';
-
       pushStoryUndoState();
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-        const range = sel.getRangeAt(0);
-        range.deleteContents();
-        range.insertNode(afterP);
-        range.insertNode(card);
-      } else {
-        storyEl.append(card, afterP);
-      }
-
-      window.__activeCloudUploads = (window.__activeCloudUploads || 0) + 1;
+      const afterP = insertStoryWidget(card, null, null, true);
+      window.__activeCloudUploads =window.__activeCloudUploads = (window.__activeCloudUploads || 0) + 1;
       window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
       updatePublishState();
       try {
@@ -19367,7 +19269,7 @@ if (text) {
         placeCaretAtBlockEdge(card, 'after');
       } catch (err) {
         card.remove();
-        afterP.remove();
+        if (afterP && afterP.innerHTML === '<br>') afterP.remove();
         showToast('Ошибка загрузки архива: ' + err.message, true);
       } finally {
         window.__activeCloudUploads = Math.max(0, (window.__activeCloudUploads || 0) - 1);
@@ -19431,21 +19333,9 @@ if (text) {
       wrap.setAttribute('contenteditable', 'false');
       wrap.innerHTML = `<div class="tg-cloud-uploading">Загрузка ${isAudio ? 'аудио' : 'видео'}: ${escapeHtml(cleanName)}...</div><button type="button" class="tg-ymusic-del" title="Удалить плеер">✕</button>`;
 
-      const afterP = document.createElement('p');
-      afterP.innerHTML = '<br>';
-
       pushStoryUndoState();
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-        const range = sel.getRangeAt(0);
-        range.deleteContents();
-        range.insertNode(afterP);
-        range.insertNode(wrap);
-      } else {
-        storyEl.appendChild(wrap);
-        storyEl.appendChild(afterP);
-      }
-           window.__activeCloudUploads = (window.__activeCloudUploads || 0) + 1;
+      const afterP = insertStoryWidget(wrap, null, null, true);
+      window.__activeCloudUploads =window.__activeCloudUploads = (window.__activeCloudUploads || 0) + 1;
       window.__activeImgbbUploads = (window.__activeImgbbUploads || 0) + 1;
       updatePublishState();
       try {
@@ -19506,7 +19396,7 @@ if (text) {
         wrap.appendChild(delBtn);
       } catch (err) {
         wrap.remove();
-        afterP.remove();
+        if (afterP && afterP.innerHTML === '<br>') afterP.remove();
         showToast('Ошибка загрузки медиа: ' + err.message, true);
            } finally {
         window.__activeCloudUploads = Math.max(0, (window.__activeCloudUploads || 0) - 1);
@@ -19946,60 +19836,7 @@ if (text) {
       imgEl.src = src;
       wrap.appendChild(imgEl);
 
-      const edgeState = getEdgeCaretState();
-      if (dropRange) {
-        clearEdgeCaret();
-        const n = dropRange.startContainer;
-        const el = n.nodeType === 3 ? n.parentElement : n;
-        const host = el.closest('p,div,h1,h2,h3,h4,h5,h6,blockquote');
-        if (host && host !== storyEl && host.parentNode === storyEl) {
-          const hasContent = fragment => fragment.textContent.length ||
-            fragment.querySelector('img,iframe,video,audio,hr,[contenteditable="false"]');
-          if (!hasContent(host) && host.querySelectorAll('br').length <= 1) {
-            host.replaceWith(wrap);
-          } else {
-            const tail = dropRange.cloneRange();
-            tail.setEnd(host,host.childNodes.length);
-            const head = dropRange.cloneRange();
-            head.setStart(host,0);
-            if (!hasContent(head.cloneContents()) && !head.cloneContents().querySelector('br')) host.before(wrap);
-            else if (!hasContent(tail.cloneContents()) && !tail.cloneContents().querySelector('br')) host.after(wrap);
-            else {
-              const next = host.cloneNode(false);
-              next.removeAttribute('id');
-              next.appendChild(tail.extractContents());
-              host.after(wrap,next);
-            }
-          }
-        } else dropRange.insertNode(wrap);
-      } else if (edgeState && edgeState.block && storyEl.contains(edgeState.block)) {
-        if (edgeState.side === 'before') {
-          edgeState.block.before(wrap);
-        } else {
-          edgeState.block.after(wrap);
-        }
-      } else {
-        const sel = window.getSelection();
-        if (sel && sel.rangeCount && storyEl.contains(sel.anchorNode)) {
-          const range = sel.getRangeAt(0);
-          range.deleteContents();
-          let topNode = range.startContainer === storyEl
-            ? (storyEl.childNodes[range.startOffset] || storyEl.childNodes[range.startOffset - 1] || null)
-            : range.startContainer;
-          while (topNode && topNode.parentNode !== storyEl) topNode = topNode.parentNode;
-
-          if (topNode && topNode.nodeType === 1 && !isSpecialBlock(topNode) && !isEdgeTargetBlock(topNode) && !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '') && !topNode.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed, .tg-img-block')) {
-            topNode.replaceWith(wrap);
-          } else {
-            range.insertNode(wrap);
-          }
-        } else {
-          storyEl.appendChild(wrap);
-        }
-      }
-      while (!dropRange && wrap.nextSibling && wrap.nextSibling.nodeType === 1 && wrap.nextSibling.tagName === 'BR') {
-        wrap.nextSibling.remove();
-      }
+      insertStoryWidget(wrap, dropRange);
       scheduleImgbbUploadForElement(imgEl);
       placeCaretAtBlockEdge(wrap, 'after');
       updatePublishState();
@@ -36866,9 +36703,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
         const parentBlock = insertedAnchor.parentElement;
         if (parentBlock && parentBlock !== storyEl && ['P', 'DIV'].includes(parentBlock.tagName) && parentBlock.textContent.trim() === insertedAnchor.textContent.trim()) {
-          parentBlock.replaceWith(wrap);
+          insertStoryWidget(wrap, null, parentBlock);
         } else {
-          insertedAnchor.replaceWith(wrap);
+          const linkRange = document.createRange();
+          linkRange.selectNode(insertedAnchor);
+          insertStoryWidget(wrap, linkRange);
         }
         placeCaretAtBlockEdge(wrap, 'after');
         updatePublishState();
