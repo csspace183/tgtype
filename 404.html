@@ -1583,13 +1583,16 @@
     #panelCustomThemesList .theme-choice-name{font-size:11px;line-height:1.15}
     #panelCustomThemesList .theme-card-hover-actions{right:0}
     #panelCustomThemesList .theme-choice-card.is-theme-drag-over .theme-choice-swatch{outline:2px dashed #58a6ff}
-    #panelCustomThemesList.pinned-themes {
-      border-top:0 !important;
-      padding:2px 0 5px !important;
+    #panelCustomThemesList .theme-bar-tools {width:102px}
+    #panelCustomThemesList .theme-pin-btn {width:80px}
+    #panelCustomThemesList .theme-more {width:102px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+    #panelCustomThemesList .theme-more button {width:100%;justify-content:center;white-space:nowrap}
+    #panelCustomThemesList .theme-more-selected {font-size:11px;line-height:14px;color:var(--muted);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    #panelCustomThemesList:not(:has(.is-extra-row.is-selected)) .theme-more-selected {display:none}
+    #panelCustomThemesList.pinned-themes.is-floating {
+      border-top-color:transparent !important;
       background:linear-gradient(to bottom,transparent,var(--bg) 14px) !important;
     }
-    #panelCustomThemesList.pinned-themes .theme-choice-card {gap:4px;padding-top:17px}
-    #panelCustomThemesList.pinned-themes .theme-bar-tools {padding-top:8px}
     #panelCustomThemesList.pinned-themes.is-floating:not(.all-rows) {
       align-items:end;
       padding-top:5px !important;
@@ -31630,7 +31633,11 @@ updatePreview(theme);
       paletteGrid.appendChild(paletteEnd);
       let barFloating = false;
       const syncBarPosition = () => {
-        panelCustomThemesList.classList.toggle('is-floating', barFloating && panelCustomThemesList.classList.contains('pinned-themes'));
+        const floating = barFloating && panelCustomThemesList.classList.contains('pinned-themes');
+        panelCustomThemesList.classList.toggle('is-floating', floating);
+        const tools = panelCustomThemesList.querySelector('.theme-bar-tools');
+        const home = floating && tools ? tools : themeSaveHome;
+        if (addCustomThemeBtn.parentElement !== home) home.appendChild(addCustomThemeBtn);
       };
       const paletteObserver = new IntersectionObserver(([entry]) => {
         if (!panelCustomThemesList.isConnected) return;
@@ -31895,26 +31902,30 @@ updatePreview(theme);
         const prevListHeight = panelCustomThemesList.offsetHeight;
         if (prevListHeight > 0) panelCustomThemesList.style.minHeight = prevListHeight + 'px';
         panelCustomThemesList.style.overflowAnchor = 'none';
-        const isThemesBarPinned = localStorage.getItem('tgtype_panel_themes_bar_pinned') === '1';
+        let isThemesBarPinned = localStorage.getItem('tgtype_panel_themes_bar_pinned') === '1';
         panelCustomThemesList.innerHTML = '';
-        panelCustomThemesList.classList.toggle('pinned-themes', isThemesBarPinned);
         panelCustomThemesList.classList.toggle('all-rows', window.__panelThemesExpanded === true);
-        if (!isThemesBarPinned) panelCustomThemesList.classList.remove('show-names');
-        syncBarPosition();
-        panelCustomThemesList.style.position = isThemesBarPinned ? 'sticky' : 'static';
-        panelCustomThemesList.style.bottom = isThemesBarPinned ? '0' : '';
-
         const topBarRow = document.createElement('div');
         topBarRow.className = 'theme-bar-tools';
         const toggleBarBtn = document.createElement('button');
         toggleBarBtn.type = 'button';
         toggleBarBtn.className = 'panel-online-btn theme-pin-btn';
-        toggleBarBtn.classList.toggle('is-pinned', isThemesBarPinned);
-        toggleBarBtn.textContent = isThemesBarPinned ? 'Открепить' : 'Закрепить';
+        const applyPin = () => {
+          panelCustomThemesList.classList.toggle('pinned-themes', isThemesBarPinned);
+          if (!isThemesBarPinned) panelCustomThemesList.classList.remove('show-names');
+          panelCustomThemesList.style.position = isThemesBarPinned ? 'sticky' : 'static';
+          panelCustomThemesList.style.bottom = isThemesBarPinned ? '0' : '';
+          toggleBarBtn.classList.toggle('is-pinned', isThemesBarPinned);
+          toggleBarBtn.textContent = isThemesBarPinned ? 'Открепить' : 'Закрепить';
+          toggleBarBtn.setAttribute('aria-pressed', String(isThemesBarPinned));
+          namesBtn.setAttribute('aria-pressed', String(panelCustomThemesList.classList.contains('show-names')));
+          syncBarPosition();
+        };
         toggleBarBtn.addEventListener('click', () => {
-          if (isThemesBarPinned) localStorage.removeItem('tgtype_panel_themes_bar_pinned');
-          else localStorage.setItem('tgtype_panel_themes_bar_pinned', '1');
-          renderAdminCustomThemesList();
+          isThemesBarPinned = !isThemesBarPinned;
+          if (isThemesBarPinned) localStorage.setItem('tgtype_panel_themes_bar_pinned', '1');
+          else localStorage.removeItem('tgtype_panel_themes_bar_pinned');
+          applyPin();
         });
         const namesBtn = document.createElement('button');
         namesBtn.type = 'button';
@@ -31932,7 +31943,7 @@ updatePreview(theme);
         const isThemesExpanded = window.__panelThemesExpanded === true;
 
         const expandRow = document.createElement('div');
-        expandRow.style.display = 'flex';
+        expandRow.className = 'theme-more';
         const expandBtn = document.createElement('button');
         expandBtn.type = 'button';
         expandBtn.className = 'panel-online-btn';
@@ -31944,17 +31955,30 @@ updatePreview(theme);
         });
         expandRow.appendChild(expandBtn);
         topBarRow.appendChild(expandRow);
-        (isThemesBarPinned ? topBarRow : themeSaveHome).appendChild(addCustomThemeBtn);
+        const selectedHint = document.createElement('span');
+        selectedHint.className = 'theme-more-selected';
+        expandRow.appendChild(selectedHint);
+        applyPin();
         const cards = Array.from(grid.children);
         let lastWidth = -1;
         const fitThemeRows = () => {
           if (grid.clientWidth === lastWidth) return;
           lastWidth = grid.clientWidth;
           cards.forEach(card => card.classList.remove('is-extra-row'));
-          const firstBottom = cards[0]?.getBoundingClientRect().bottom ?? 0;
-          const extra = firstBottom ? cards.slice(1).filter(card => card.getBoundingClientRect().top >= firstBottom) : [];
+          // Compare horizontal positions so differing label heights and hover effects do not affect row detection.
+          const nextRow = cards.findIndex((card,i) => i > 0 && card.offsetLeft <= cards[i-1].offsetLeft);
+          const extra = nextRow < 0 ? [] : cards.slice(nextRow);
           if (!isThemesExpanded) extra.forEach(card => card.classList.add('is-extra-row'));
-          expandRow.style.display = extra.length ? 'flex' : 'none';
+          const n = extra.length;
+          const word = n%100 >= 11 && n%100 <= 14 ? 'тем' : n%10 === 1 ? 'тема' : [2,3,4].includes(n%10) ? 'темы' : 'тем';
+          expandRow.style.display = n ? 'flex' : 'none';
+          expandBtn.textContent = isThemesExpanded ? 'Свернуть ▴' : 'Ещё ' + n + ' ' + word + ' ▾';
+          expandBtn.setAttribute('aria-expanded', String(isThemesExpanded));
+          const active = extra.find(card => card.classList.contains('is-selected'));
+          const name = active?.querySelector('.theme-choice-name')?.textContent.trim();
+          selectedHint.hidden = isThemesExpanded || !name;
+          selectedHint.title = selectedHint.textContent = name ? '✓ ' + name : '';
+          expandBtn.title = isThemesExpanded ? 'Свернуть' : extra.map(card => card.querySelector('.theme-choice-name')?.textContent.trim()).join(', ');
         };
         themeGridObserver?.disconnect();
         fitThemeRows();
