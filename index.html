@@ -4937,8 +4937,11 @@
       box-sizing:border-box; transition:color .15s ease; height:calc(var(--code-preview-row) + 10px);
       padding-bottom:10px; padding-top:0; cursor:pointer;
     }
-    html:not(.has-code-fade) #story .tg-code-block.is-collapsed .tg-code-body :is(pre,.tg-code-lines) {
-      clip-path:inset(0 0 var(--code-preview-row) 0);
+    html:not(.has-code-fade) #story .tg-code-block.is-collapsed[data-more-place="right"] .tg-code-foot {
+      justify-content:flex-end; padding-right:8px;
+    }
+    html:not(.has-code-fade) #story .tg-code-block.is-collapsed[data-more-place="below"] .tg-code-foot {
+      position:static;
     }
     html.has-code-fade #story .tg-code-block.is-collapsed .tg-code-foot-right {width:100%}
     html.has-code-fade #story .tg-code-block.is-collapsed:not(.is-short) .tg-code-foot .tg-code-toggle {
@@ -12153,6 +12156,30 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
       codeRowObserver.observe(code);
     }
 
+    function placeMoreButton(block, code, button) {
+      if (!code || !button || !block.classList.contains('is-collapsed')) return;
+      const box = block.getBoundingClientRect();
+      if (!box.width) return;
+      const range = document.createRange();
+      const nodes = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+      const line = parseFloat(getComputedStyle(code).lineHeight) || 20.925;
+      const top = code.getBoundingClientRect().top + 2 * line;
+      let end = box.left, rows = 0;
+      if (code.parentElement.hasAttribute('data-code-preview')) end = box.right;
+      for (let node; rows < 3 && (node = nodes.nextNode());) {
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          if (rect.top >= top + line) { rows = 3; break; }
+          if (rect.bottom > top + 1 && rect.width) end = Math.max(end, rect.right);
+        }
+        rows += node.data.split('\n', 4).length - 1;
+      }
+      const width = Math.max(130, Math.min(button.offsetWidth, 170));
+      const place = end + 12 < box.left + (box.width-width)/2 ? '' :
+        end + width + 24 < box.right ? 'right' : 'below';
+      if (place) block.dataset.morePlace = place;
+      else delete block.dataset.morePlace;
+    }
     function updateCodeToggleUI(block) {
       if (!block) return;
       const toggleBtn = block.querySelector('.tg-code-toggle');
@@ -12196,8 +12223,10 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
 
       const labelTxt = collapsed ? 'Развернуть' : 'Свернуть';
       if (toggleBtn) {
-        toggleBtn.textContent = collapsed ? 'Ещё ' + formatCodeLinesWord(Math.max(0, effectiveLines - 2)) : labelTxt;
+        toggleBtn.textContent = collapsed ? 'Ещё ' + formatCodeLinesWord(Math.max(0, effectiveLines - 3)) : labelTxt;
         toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        if (collapsed) placeMoreButton(block, code, toggleBtn);
+        else delete block.dataset.morePlace;
       }
       if (headToggleBtn) {
         headToggleBtn.title = labelTxt;
