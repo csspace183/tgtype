@@ -15199,19 +15199,45 @@ document.addEventListener('click', e => {
       updatePublishState();
       saveDraftToLocal();
     }
-    function findWidgetGap(e) {
-      if (e.target !== storyEl || e.button !== 0 || !e.detail || e.shiftKey || e.ctrlKey ||
-          e.altKey || e.metaKey || !window.getSelection()?.isCollapsed) return null;
+    // Record the gap before native selection or focus changes the layout.
+    let codeGapPress = null;
+    storyEl.addEventListener('mousedown', e => {
+      codeGapPress = null;
+      if (e.button || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
+          e.target.closest('button,a,input,textarea,select,iframe,code,.tg-code-head')) return;
+      const gap = findWidgetGap(e, true);
+      if (gap?.upper.matches('.tg-code-block') && gap.lower.matches('.tg-code-block'))
+        codeGapPress = {gap, x:e.clientX, y:e.clientY};
+    }, true);
+    storyEl.addEventListener('click', e => {
+      const press = codeGapPress;
+      codeGapPress = null;
+      if (!press || e.button || !e.detail || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
+          Math.abs(e.clientX-press.x) >= 4 || Math.abs(e.clientY-press.y) >= 4) return;
+      const {gap} = press;
+      if (!storyEl.contains(gap.lower) || !storyEl.contains(gap.upper)) return;
+      if (isViewMode) {
+        if (!currentSlug || ['blog','panel','settings'].includes(pathSlug) || isSmsRoute ||
+            isUserProfileRoute || !canEditArticleNow()) return;
+      } else if (!storyEl.isContentEditable) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (isViewMode) enterEditMode({x:e.clientX, y:e.clientY, widgetGap:gap});
+      else editWidgetGap(gap);
+    }, true);
+    function findWidgetGap(e, pressing = false) {
+      if (!pressing && (e.target !== storyEl || e.button !== 0 || !e.detail || e.shiftKey || e.ctrlKey ||
+          e.altKey || e.metaKey || !window.getSelection()?.isCollapsed)) return null;
       for (const upper of storyEl.children) {
         if (!isEdgeTargetBlock(upper)) continue;
         const next = edgeNeighbor(upper.nextSibling, true);
         const empty = next?.matches?.('br,p,div') && !isSpecialBlock(next) &&
-          !next.textContent.trim() && !next.querySelector(':not(br)') && next.childElementCount <= 1;
+          !/[^\s\u200B\uFEFF]/.test(next.textContent) && !next.querySelector(':not(br)') && next.childElementCount <= 1;
         const lower = empty ? edgeNeighbor(next.nextSibling, true) : next;
         if (!isEdgeTargetBlock(lower)) continue;
         const a = upper.getBoundingClientRect(), b = lower.getBoundingClientRect();
         if (a.height && b.height && e.clientY >= a.bottom && e.clientY < b.top)
-          return {lower, line:empty ? next : null};
+          return {upper, lower, line:empty ? next : null};
       }
       return null;
     }
@@ -15220,18 +15246,24 @@ document.addEventListener('click', e => {
       clearEdgeCaret();
       storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
       let line = gap.line;
-      if (!line) {
+      const codePair = gap.upper.matches('.tg-code-block') && gap.lower.matches('.tg-code-block');
+      const changed = !line || (codePair && line.nodeName === 'BR');
+      if (changed) {
         pushStoryUndoState();
-        line = document.createElement('p');
-        line.appendChild(document.createElement('br'));
-        gap.lower.before(line);
-        updatePublishState();
-        saveDraftToLocal();
+        const paragraph = document.createElement('p');
+        paragraph.appendChild(document.createElement('br'));
+        if (line) line.replaceWith(paragraph);
+        else gap.lower.before(paragraph);
+        line = paragraph;
       }
       storyEl.focus({preventScroll:true});
       const sel = window.getSelection();
       if (line.nodeName === 'BR') sel.collapse(storyEl, Array.prototype.indexOf.call(storyEl.childNodes, line));
       else sel.collapse(line, 0);
+      if (changed) {
+        updatePublishState();
+        saveDraftToLocal();
+      }
     }
         // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
         storyEl.addEventListener('click', e => {
