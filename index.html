@@ -15213,13 +15213,18 @@ document.addEventListener('click', e => {
       widgetGapGuide.hidden = true;
     }
     function previewWidgetGap(e) {
-      if (e.target !== storyEl || e.buttons || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
+      if (e.buttons || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
           (isViewMode ? (!currentSlug || ['blog','panel','settings'].includes(pathSlug) || isSmsRoute ||
              isUserProfileRoute || !canEditArticleNow()) : !storyEl.isContentEditable)) return hideWidgetGapGuide();
       const gap = findWidgetGap(e, true);
-      if (!gap || gap.line)
+      if (!gap || (e.target !== storyEl && !gap.line?.contains(e.target)))
         return hideWidgetGapGuide();
       const a = gap.upper.getBoundingClientRect(), b = gap.lower.getBoundingClientRect();
+      if (gap.line) {
+        const spacing = Math.max(24, parseFloat(getComputedStyle(gap.upper).marginBottom) || 0,
+          parseFloat(getComputedStyle(gap.lower).marginTop) || 0);
+        if (b.top - a.bottom > spacing + 2) return hideWidgetGapGuide();
+      }
       const {left, right} = storyEl.getBoundingClientRect();
       if (e.clientX < left || e.clientX > right) return hideWidgetGapGuide();
       Object.assign(widgetGapGuide.style, {left:left+'px', width:(right-left)+'px', top:Math.round((a.bottom+b.top)/2-1)+'px'});
