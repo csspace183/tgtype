@@ -15214,8 +15214,7 @@ document.addEventListener('click', e => {
     }
     function previewWidgetGap(e) {
       if (e.buttons || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ||
-          (isViewMode ? (!currentSlug || ['blog','panel','settings'].includes(pathSlug) || isSmsRoute ||
-             isUserProfileRoute || !canEditArticleNow()) : !storyEl.isContentEditable)) return hideWidgetGapGuide();
+          isViewMode || !storyEl.isContentEditable) return hideWidgetGapGuide();
       const gap = findWidgetGap(e, true);
       if (!gap)
         return hideWidgetGapGuide();
@@ -15253,16 +15252,13 @@ document.addEventListener('click', e => {
           Math.abs(e.clientX-press.x) >= 4 || Math.abs(e.clientY-press.y) >= 4) return;
       const {gap} = press;
       if (!storyEl.contains(gap.lower) || !storyEl.contains(gap.upper)) return;
-      if (isViewMode) {
-        if (!currentSlug || ['blog','panel','settings'].includes(pathSlug) || isSmsRoute ||
-            isUserProfileRoute || !canEditArticleNow()) return;
-      } else if (!storyEl.isContentEditable) return;
+      if (isViewMode || !storyEl.isContentEditable) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (isViewMode) enterEditMode({x:e.clientX, y:e.clientY, widgetGap:gap});
-      else editWidgetGap(gap);
+      editWidgetGap(gap);
     }, true);
     function findWidgetGap(e, pressing = false) {
+      if (isViewMode || !storyEl.isContentEditable) return null;
       if (!pressing && (e.target !== storyEl || e.button !== 0 || !e.detail || e.shiftKey || e.ctrlKey ||
           e.altKey || e.metaKey || !window.getSelection()?.isCollapsed)) return null;
       const selector = '.tg-code-block,.tg-cloud-media,.tg-ymusic-embed,.tg-img-block,.tg-archive-card,.tg-hr-block';
@@ -15628,7 +15624,7 @@ document.addEventListener('click', e => {
         if (canEditHere && isJustClick && !isInteractiveTarget) {
           e.preventDefault();
           const trackTitle = musicCard && e.target.closest('.tg-cloud-audio-title');
-          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock, musicCard, trackTitle, widgetGap });
+          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock, musicCard, trackTitle });
           return;
         }
       }
@@ -37575,6 +37571,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     });
 
     function setEditable(canEdit, animateOpen = false, capturing = false) {
+      if (!canEdit) hideWidgetGapGuide();
       if (!canEdit) {
         hideHoverLinkPencil(true);
         document.querySelectorAll('.tg-paste-link-bar, .tg-link-btn-edit-bar, .tg-paste-code-suggest').forEach(el => {
@@ -37843,9 +37840,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           });
         });
       }
-      if (clickPoint?.widgetGap) {
-        editWidgetGap(clickPoint.widgetGap);
-      } else if (header && storyEl.contains(header)) {
+      if (header && storyEl.contains(header)) {
         header.focus({ preventScroll: true });
         setCaretOffsetIn(header, offsetInHeader);
       } else if (musicAnchor) {
