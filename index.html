@@ -12093,13 +12093,39 @@
       return {range, offset: offset - a};
     }
 
+    function versionColorTarget(range) {
+      if (!range) return null;
+      const field = selectedCodeHeaderField(range);
+      if (field?.classList.contains('tg-code-tag')) return field;
+      if (range.collapsed) return null;
+      // Mouse selections may end just outside the editable span.
+      const common = range.commonAncestorContainer;
+      const root = common.nodeType === 1 ? common : common.parentElement;
+      const block = root?.closest('.tg-code-block');
+      if (!block || !storyEl.contains(block)) return null;
+      const tag = block.querySelector('.tg-code-tag');
+      if (!tag || !range.intersectsNode(tag)) return null;
+      const part = range.cloneRange();
+      if (!tag.contains(part.startContainer)) part.setStart(tag, 0);
+      if (!tag.contains(part.endContainer)) part.setEnd(tag, tag.childNodes.length);
+      const text = part.toString().trim();
+      const selected = range.toString().trim();
+      return text && (selected === text || selected.replace(/^•\s*/, '') === text) ? tag : null;
+    }
+
     function applyTextColorValue(color) {
       if (!color) return;
       const activeSel = window.getSelection();
-      const tagNode = activeSel?.anchorNode?.parentElement?.closest('.tg-code-tag') || activeSel?.focusNode?.parentElement?.closest('.tg-code-tag');
+      const tagNode = activeSel?.rangeCount ? versionColorTarget(activeSel.getRangeAt(0)) : null;
       if (tagNode && storyEl.contains(tagNode)) {
         const wrap = tagNode.closest('.tg-code-tag-wrap');
         const applied = color === '#222222' ? '#20B956' : color;
+        pushStoryUndoState();
+        // Clear legacy inline colors without replacing text nodes or moving the caret.
+        tagNode.querySelectorAll('font[color], [style]').forEach(node => {
+          node.removeAttribute('color');
+          node.style.removeProperty('color');
+        });
         tagNode.style.color = applied;
         if (wrap) wrap.style.color = applied;
         colorBar.style.backgroundColor = 'transparent';
@@ -13692,7 +13718,7 @@
 
       if (!storyEl.contains(sel.anchorNode) || !storyEl.contains(sel.focusNode)) return;
       const cleanRange = sel.getRangeAt(0);
-      const headerField = selectedCodeHeaderField(cleanRange);
+      const headerField = versionColorTarget(cleanRange) || selectedCodeHeaderField(cleanRange);
       if (headerField) {
         const isVersion = headerField.classList.contains('tg-code-tag');
         if (cleanRange.collapsed && !isVersion) return;
@@ -16152,7 +16178,7 @@ document.addEventListener('click', e => {
 
           const tagOut = safeBlock.querySelector('.tg-code-tag');
           tagOut.textContent = rawTag;
-          if (rawTagColor && /^#[0-9a-f]{3,6}$|^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i.test(rawTagColor.trim())) {
+          if (rawTagColor === 'var(--accent)' || /^#[0-9a-f]{3,6}$|^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i.test(rawTagColor.trim())) {
             tagOut.style.color = rawTagColor.trim();
             safeBlock.querySelector('.tg-code-tag-wrap').style.color = rawTagColor.trim();
           }
