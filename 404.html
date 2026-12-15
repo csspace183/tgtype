@@ -4590,9 +4590,6 @@
     :is(.tg-code-head-toggle, .tg-code-toggle)[aria-expanded="true"]::after {
       transform: rotate(180deg);
     }
-    #story[contenteditable="false"] .tg-code-block.is-empty-code {
-      display: none;
-    }
     #story .tg-code-head-left, #story .tg-code-head-right {
       min-height: 30px;
     }
@@ -11394,11 +11391,11 @@
       return null;
     }
 
-    function placeCaretAtBlockEdge(blockEl, side = 'before') {
+    function placeCaretAtBlockEdge(blockEl, side = 'before', preventScroll = false) {
       if (!blockEl) return;
       clearEdgeCaret();
       storyEl.querySelectorAll('.tg-edge-anchor').forEach(a => a.remove());
-      storyEl.focus();
+      storyEl.focus({ preventScroll });
       const sel = window.getSelection();
       if (sel) sel.removeAllRanges();
       blockEl.classList.add(side === 'after' ? 'is-edge-caret-after' : 'is-edge-caret-before');
@@ -37442,6 +37439,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
       const savedScrollY = window.scrollY;
       const storyTopBefore = storyEl.getBoundingClientRect().top;
+      const musicAnchor = clickPoint?.musicCard;
+      const musicTop = musicAnchor?.getBoundingClientRect().top;
       const header = clickPoint?.codeHeader || clickPoint?.trackTitle;
       const clickedBlock = clickPoint?.codeBlock;
       const clickedCode = !header && clickedBlock?.querySelector('code');
@@ -37488,7 +37487,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         const bounds = card.getBoundingClientRect();
         storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
         card.classList.add('is-selected-block');
-        placeCaretAtBlockEdge(card, clickPoint.x < bounds.left + bounds.width / 2 ? 'before' : 'after');
+        placeCaretAtBlockEdge(card, clickPoint.x < bounds.left + bounds.width / 2 ? 'before' : 'after', true);
       } else if (clickedCode && storyEl.contains(clickedCode)) {
         clickedBlock.classList.remove('is-collapsed');
         updateCodeToggleUI(clickedBlock);
@@ -37527,6 +37526,18 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         } catch (err) {}
       }
 
+      if (musicAnchor && savedScrollY > 0) {
+        const keepTrackVisible = () => {
+          if (isViewMode || !storyEl.contains(musicAnchor)) return;
+          const delta = musicAnchor.getBoundingClientRect().top - musicTop;
+          if (Math.abs(delta) > 0.5) window.scrollBy({top:delta, behavior:'instant'});
+        };
+        keepTrackVisible();
+        const restoredY = window.scrollY;
+        requestAnimationFrame(() => {
+          if (window.scrollY === restoredY) keepTrackVisible();
+        });
+      }
       if (currentSlug) {
         try {
           const freshSnap = await db.collection('articles').doc(currentSlug).get();
