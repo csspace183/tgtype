@@ -13694,17 +13694,22 @@
       const cleanRange = sel.getRangeAt(0);
       const headerField = selectedCodeHeaderField(cleanRange);
       if (headerField) {
-        if (cleanRange.collapsed) return;
-        pushStoryUndoState();
         const isVersion = headerField.classList.contains('tg-code-tag');
+        if (cleanRange.collapsed && !isVersion) return;
+        const caretOffset = cleanRange.collapsed ? getCaretOffsetIn(headerField) : null;
+        pushStoryUndoState();
         const whole = cleanRange.toString().trim() === headerField.textContent.trim();
         if (isVersion || whole) {
           headerField.removeAttribute('style');
           if (isVersion) headerField.closest('.tg-code-tag-wrap')?.style.removeProperty('color');
           headerField.textContent = headerField.textContent;
-          cleanRange.selectNodeContents(headerField);
-          sel.removeAllRanges();
-          sel.addRange(cleanRange);
+          if (caretOffset !== null) {
+            setCaretOffsetIn(headerField, caretOffset);
+          } else {
+            cleanRange.selectNodeContents(headerField);
+            sel.removeAllRanges();
+            sel.addRange(cleanRange);
+          }
         } else {
           document.execCommand('removeFormat', false, null);
           document.execCommand('unlink', false, null);
