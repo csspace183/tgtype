@@ -7027,6 +7027,12 @@
       padding: 1px 4px;
     }
     #todayRegBody a { color: inherit; font-weight: 600; }
+    #quotaHeavySummary {
+      min-width:0;
+      overflow-wrap:anywhere;
+
+    }
+    #quotaHeavySummary .heavy-details.keep-together { white-space:nowrap; }
     .quota-heavy-summary {
       font-size: 11.5px;
       color: var(--muted);
@@ -28176,6 +28182,18 @@ updatePreview(theme);
       const quotaCloudFill = wrap.querySelector('#quotaCloudFill');
       const quotaImgbbText = wrap.querySelector('#quotaImgbbText');
       const quotaHeavySummary = wrap.querySelector('#quotaHeavySummary');
+      const fitHeavySummary = () => {
+        const details = quotaHeavySummary.querySelector('.heavy-details');
+        if (!details || !quotaHeavySummary.clientWidth) return;
+        const range = document.createRange();
+        range.selectNodeContents(details);
+        details.classList.add('keep-together');
+        const fits = range.getBoundingClientRect().width <= quotaHeavySummary.getBoundingClientRect().width;
+        details.classList.toggle('keep-together', fits);
+      };
+      const heavySummaryObserver = new ResizeObserver(fitHeavySummary);
+      heavySummaryObserver.observe(quotaHeavySummary);
+      document.fonts?.ready.then(fitHeavySummary);
             const quotaHeavyHead = wrap.querySelector('#quotaHeavyHead');
       const quotaHeavyExpandedBox = wrap.querySelector('#quotaHeavyExpandedBox');
       const quotaHeavyExpandedHead = wrap.querySelector('#quotaHeavyExpandedHead');
@@ -33611,7 +33629,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           quotaHeavyList.innerHTML = '';
         } else {
           const heaviest = topHeavy[0];
-          quotaHeavySummary.innerHTML = `Самая тяжёлая: <b>${escapeHtml(heaviest.title)}</b> (${formatBytesSmart(heaviest.bytes)}, автор: ${escapeHtml(heaviest.owner)})`;
+          quotaHeavySummary.innerHTML = `Самая тяжёлая: <span class="heavy-details"><b>${escapeHtml(heaviest.title)}</b> (${formatBytesSmart(heaviest.bytes)}, автор: ${escapeHtml(heaviest.owner)})</span>`;
+          fitHeavySummary();
           quotaHeavyList.innerHTML = '';
           topHeavy.forEach((item, idx) => {
             const li = document.createElement('li');
