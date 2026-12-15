@@ -2904,6 +2904,13 @@
       min-width: 40px;
       white-space: nowrap;
     }
+    #story[contenteditable="true"] .tg-code-lang:empty::before {
+      content: "Введите название";
+      color: var(--muted);
+      font-weight: 400;
+      pointer-events: none;
+      user-select: none;
+    }
     .tg-code-tag-wrap {
       display: inline-flex;
       align-items: center;
@@ -12658,11 +12665,11 @@
           if (!headerField && !releasedOnHead) return;
           const sel = window.getSelection();
           const rect = codeInnerField.getBoundingClientRect();
-          if (sel && codeInnerField.contains(sel.anchorNode) &&
-              (releasedOnHead || ev.clientX <= rect.left || ev.clientX >= rect.right)) {
+          if (headerField && sel && codeInnerField.contains(sel.anchorNode) &&
+              (ev.clientX <= rect.left || ev.clientX >= rect.right)) {
             const edge = document.createRange();
             edge.selectNodeContents(codeInnerField);
-            edge.collapse(releasedOnHead || ev.clientX <= rect.left);
+            edge.collapse(ev.clientX <= rect.left);
             sel.extend(edge.startContainer, edge.startOffset);
           }
           // The browser sends the drag's click to the common ancestor of both endpoints.
@@ -12702,18 +12709,55 @@
             }
           }
         };
+        let frozen = false;
+        let lastInside = null;
+        const syncCodeSelection = () => {
+          const sel = window.getSelection();
+          if (!sel || headerField) return;
+          if (!frozen) {
+            if (codeInnerField.contains(sel.anchorNode) && codeInnerField.contains(sel.focusNode)) {
+              lastInside = [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset];
+            }
+            return;
+          }
+          if (!lastInside) return;
+          const [anchor, start, focus, end] = lastInside;
+          if (!codeInnerField.contains(anchor) || !codeInnerField.contains(focus)) return;
+          if (sel.anchorNode !== anchor || sel.anchorOffset !== start ||
+              sel.focusNode !== focus || sel.focusOffset !== end) {
+            sel.setBaseAndExtent(anchor, start, focus, end);
+          }
+        };
+        const endCodeDrag = () => {
+          document.removeEventListener('selectionchange', syncCodeSelection);
+          window.removeEventListener('mousemove', onCodeMouseMove, true);
+          window.removeEventListener('mouseup', onCodeMouseUp, true);
+          window.removeEventListener('blur', endCodeDrag);
+        };
         const onCodeMouseMove = ev => {
+          if (!(ev.buttons & 1)) return endCodeDrag();
           const rect = codeInnerField.getBoundingClientRect();
-          if (ev.clientY < rect.top - 4 || ev.clientY > rect.bottom + 4) {
+          if (!headerField) {
+            // Mousemove precedes the browser's default selection update.
+            if (!frozen) syncCodeSelection();
+            frozen = ev.clientY < rect.top || ev.clientY > rect.bottom ||
+                     ev.clientX < rect.left || ev.clientX > rect.right;
+            if (frozen) {
+              ev.preventDefault();
+              syncCodeSelection();
+              return;
+            }
+          } else if (ev.clientY < rect.top - 4 || ev.clientY > rect.bottom + 4) {
             ev.preventDefault();
           }
           clampSelectionToField();
         };
         const onCodeMouseUp = ev => {
           if (ev.button !== 0) return;
+          if (!headerField && !codeInnerField.contains(ev.target)) frozen = true;
+          if (frozen) syncCodeSelection();
           keepCodeSelection(ev);
-          window.removeEventListener('mousemove', onCodeMouseMove, true);
-          window.removeEventListener('mouseup', onCodeMouseUp, true);
+          endCodeDrag();
           clampSelectionToField();
           requestAnimationFrame(() => {
             if (Math.abs(window.scrollY - lockedScrollY) > 1) {
@@ -12721,6 +12765,8 @@
             }
           });
         };
+        if (!headerField) document.addEventListener('selectionchange', syncCodeSelection);
+        window.addEventListener('blur', endCodeDrag);
         window.addEventListener('mousemove', onCodeMouseMove, true);
         window.addEventListener('mouseup', onCodeMouseUp, true);
         return;
@@ -15914,6 +15960,7 @@ document.addEventListener('click', e => {
       }
                   const langEdit = e.target.closest('.tg-code-lang');
       if (langEdit && storyEl.contains(langEdit)) {
+        if (!langEdit.textContent.replace(/[\u200B\uFEFF]/g, '') && langEdit.firstChild) langEdit.replaceChildren();
         langEdit.dataset.customTitle = '1';
         updatePublishState();
         saveDraftToLocal();
@@ -16120,7 +16167,7 @@ document.addEventListener('click', e => {
           const preservedCodeId = (node.dataset && node.dataset.codeId) ? String(node.dataset.codeId).replace(/[^a-zA-Z0-9_-]/g, '') : '';
           node.querySelectorAll('.tg-code-lang-icon').forEach(ic => ic.remove());
           const preservedForcedLang = (node.dataset && node.dataset.forcedLang) ? String(node.dataset.forcedLang).replace(/[^a-z0-9_-]/gi, '') : '';
-          const rawLang = (node.querySelector('.tg-code-lang')?.textContent || 'Text').trim().slice(0, 120);
+          const rawLang = (node.querySelector('.tg-code-lang')?.textContent ?? 'Text').trim().slice(0, 120);
           const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 120);
           const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
@@ -16155,7 +16202,7 @@ document.addEventListener('click', e => {
             </div>
           `;
           const langOut = safeBlock.querySelector('.tg-code-lang');
-          langOut.textContent = rawLang || 'code';
+          langOut.textContent = isCustomTitle ? rawLang : (rawLang || 'code');
           if (isCustomTitle) langOut.dataset.customTitle = '1';
 
           const tagOut = safeBlock.querySelector('.tg-code-tag');
@@ -17232,6 +17279,104 @@ if (text) {
         button.title = 'Скачать трек';
       }
     }
+    const playerBindings = new WeakMap();
+    let pendingTrack = null;
+    function articleTracks() {
+      return Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio audio'))
+        .filter(a => a.src || a.currentSrc || a.querySelector('source[src]'));
+    }
+    function cancelTrackStart() {
+      pendingTrack?.abort();
+      pendingTrack = null;
+    }
+    function startArticleTrack(target, restart = true) {
+      cancelTrackStart();
+      const request = pendingTrack = new AbortController();
+      const signal = request.signal;
+      let retries = 0, attempt = 0, timer;
+      const active = () => !signal.aborted && storyEl.contains(target);
+      const fail = message => {
+        if (!active()) return;
+        cancelTrackStart();
+        showToast(message);
+      };
+      signal.addEventListener('abort', () => clearTimeout(timer), {once:true});
+      const play = () => {
+        if (!active()) return;
+        const id = ++attempt;
+        clearTimeout(timer);
+        const rejected = err => {
+          if (!active() || id !== attempt) return;
+          if (err?.name === 'NotAllowedError') {
+            fail('Браузер заблокировал запуск. Нажмите ▶ на треке.');
+            return;
+          }
+          if (target.dataset.tgFallbackFailed === '1') {
+            fail('Не удалось загрузить трек. Нажмите ▶ для повтора.');
+            return;
+          }
+          // The media error handler replaces Cloudinary URLs and calls load().
+          // Keep the request alive until the replacement source is ready.
+          if (target.dataset.tgFallbackActive === '1' ||
+              (target.error && EXTERNAL_MEDIA_HOST_RE.test(target.src) &&
+               target.dataset.tgFallbackDone !== '1')) return;
+          if (retries++ >= 1) {
+            fail('Не удалось запустить трек. Нажмите ▶ для повтора.');
+            return;
+          }
+          timer = setTimeout(() => {
+            if (!active() || !target.paused) return;
+            if (target.error) target.load();
+            play();
+          }, 350);
+        };
+        try {
+          target.preload = 'auto';
+          target.muted = false;
+          if (restart && target.currentTime > 0) target.currentTime = 0;
+          restart = false;
+          target.play().catch(rejected);
+        } catch (error) { rejected(error); }
+      };
+      target.addEventListener('pause', () => {
+        if (active() && target.paused && !target.error && target.readyState >= 2) cancelTrackStart();
+      }, {signal});
+      target.addEventListener('canplay', () => {
+        if (active() && target.paused && !target.error) play();
+      }, {signal});
+      target.addEventListener('playing', () => {
+        if (active()) cancelTrackStart();
+      }, {signal});
+      target.addEventListener('tg-track-failed', () => fail('Не удалось загрузить трек. Нажмите ▶ для повтора.'), {signal});
+      if (target.error && target.dataset.tgFallbackActive !== '1') {
+        target.load();
+      }
+      play();
+    }
+    function moveArticleTrack(audio, dir) {
+      const list = articleTracks();
+      const idx = list.indexOf(audio);
+      if (idx < 0) return;
+      const target = list[idx + dir];
+      if (!target) {
+        if (dir < 0) audio.currentTime = 0;
+        return;
+      }
+      if (!audio.paused) audio.pause();
+      startArticleTrack(target);
+      const card = target.closest('.tg-cloud-media');
+      const rect = card.getBoundingClientRect();
+      if (rect.top < 20 || rect.bottom > window.innerHeight - 20) {
+        card.scrollIntoView({behavior:'smooth', block:'center'});
+      }
+    }
+    // ended doesn't bubble. Capture it once, even when cards are rebuilt.
+    storyEl.addEventListener('ended', event => {
+      const audio = event.target;
+      if (!audio.matches('.tg-cloud-media.is-audio audio') || !audio.ended) return;
+      if (articleTracks().some(a => a !== audio && !a.paused)) return;
+      moveArticleTrack(audio, 1);
+    }, true);
     let autoplayedAudioEl = null;
     function initCustomAudioPlayers(rootEl = storyEl) {
       const scopeEl = rootEl || storyEl;
@@ -17240,6 +17385,10 @@ if (text) {
 
         const audio = card.querySelector('audio');
         if (!audio) return;
+        playerBindings.get(audio)?.abort();
+        const binding = new AbortController();
+        playerBindings.set(audio, binding);
+        const listen = (type, handler) => audio.addEventListener(type, handler, {signal: binding.signal});
         card.querySelectorAll('.tg-ap-controls, .tg-ap-auto-btn, .tg-ap-download').forEach(old => old.remove());
 
         const titleElInCard = card.querySelector('.tg-cloud-audio-title');
@@ -17328,19 +17477,28 @@ if (text) {
         playBtn.addEventListener('click', e => {
           e.preventDefault();
           e.stopPropagation();
+          cancelTrackStart();
           if (audio.paused) {
             storyEl.querySelectorAll('audio').forEach(other => {
               if (other !== audio && !other.paused) other.pause();
             });
-            audio.muted = false;
-            audio.play().catch(() => {});
+            if (storyEl.contains(audio)) startArticleTrack(audio, false);
+            else { audio.muted = false; audio.play().catch(() => {}); }
           } else {
             audio.pause();
           }
         });
-        audio.addEventListener('play', () => {
+        const showPlaying = () => {
           playBtn.innerHTML = AP_PAUSE_SVG;
           playBtn.title = 'Пауза';
+          const tracks = articleTracks();
+          const idx = tracks.indexOf(audio);
+          const next = idx >= 0 && tracks[idx + 1];
+          if (next && !next.readyState && !next.error && next.preload === 'none') next.preload = 'metadata';
+        };
+        if (!audio.paused) showPlaying();
+        listen('play', () => {
+          showPlaying();
           if ('mediaSession' in navigator) {
             try {
               const trackName = (card.querySelector('.tg-cloud-audio-title')?.textContent || card.dataset?.title || 'Аудиозапись').trim();
@@ -17351,42 +17509,15 @@ if (text) {
               });
               navigator.mediaSession.playbackState = 'playing';
 
-              const switchPlaylistTrack = (dir) => {
-                const list = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio audio')).filter(a => a && a.src);
-                if (!list.length) return;
-                const idx = list.indexOf(audio);
-                if (idx === -1) return;
-                if (dir < 0 && audio.currentTime > 3 && list.length === 1) {
-                  audio.currentTime = 0;
-                  return;
-                }
-                const targetIdx = idx + dir;
-                if (targetIdx >= 0 && targetIdx < list.length) {
-                  audio.pause();
-                  const targetAudio = list[targetIdx];
-                  targetAudio.currentTime = 0;
-                  targetAudio.muted = false;
-                  targetAudio.play().catch(() => {});
-                  const targetCard = targetAudio.closest('.tg-cloud-media');
-                  if (targetCard) {
-                    const rect = targetCard.getBoundingClientRect();
-                    if (rect.top < 20 || rect.bottom > window.innerHeight - 20) {
-                      targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }
-                  }
-                } else if (dir < 0) {
-                  audio.currentTime = 0;
-                }
-              };
-
+              const switchPlaylistTrack = dir => moveArticleTrack(audio, dir);
               navigator.mediaSession.setActionHandler('play', () => { audio.muted = false; audio.play().catch(() => {}); });
-              navigator.mediaSession.setActionHandler('pause', () => { audio.pause(); });
+              navigator.mediaSession.setActionHandler('pause', () => { cancelTrackStart(); audio.pause(); });
               navigator.mediaSession.setActionHandler('previoustrack', () => switchPlaylistTrack(-1));
               navigator.mediaSession.setActionHandler('nexttrack', () => switchPlaylistTrack(1));
             } catch (e) {}
           }
         });
-               audio.addEventListener('pause', () => {
+        listen('pause', () => {
           playBtn.innerHTML = AP_PLAY_SVG;
           playBtn.title = 'Воспроизвести';
           if ('mediaSession' in navigator) {
@@ -17399,38 +17530,21 @@ if (text) {
             } catch (e) {}
           }
         });
-          audio.addEventListener('ended', () => {
+        listen('ended', () => {
           playBtn.innerHTML = AP_PLAY_SVG;
           playBtn.title = 'Воспроизвести';
-          const allAudios = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio audio')).filter(a => a && a.src);
-          const curIdx = allAudios.indexOf(audio);
-          if (curIdx >= 0 && curIdx + 1 < allAudios.length) {
-            const nextAudio = allAudios[curIdx + 1];
-            nextAudio.currentTime = 0;
-            nextAudio.muted = false;
-            nextAudio.play().catch(() => {});
-            const nextCard = nextAudio.closest('.tg-cloud-media');
-            if (nextCard) {
-              const rect = nextCard.getBoundingClientRect();
-              if (rect.top < 20 || rect.bottom > window.innerHeight - 20) {
-                nextCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              }
-            }
-          }
         });
-                if (!audio._tgLoadStartAt) audio._tgLoadStartAt = performance.now();
-        audio.addEventListener('loadedmetadata', () => {
+        if (!audio._tgLoadStartAt) audio._tgLoadStartAt = performance.now();
+        listen('loadedmetadata', () => {
           if (!audio.dataset.tgLoadMs && audio._tgLoadStartAt) {
             audio.dataset.tgLoadMs = String(Math.max(1, Math.round(performance.now() - audio._tgLoadStartAt)));
           }
           syncTimeUI();
           if (typeof renderAdminMediaSourceBadges === 'function') renderAdminMediaSourceBadges(scopeEl);
         });
-        audio.addEventListener('timeupdate', syncTimeUI);
+        listen('timeupdate', syncTimeUI);
         if (audio.readyState >= 1) {
           syncTimeUI();
-        } else {
-          audio.preload = 'none';
         }
         seekEl.addEventListener('input', e => {
           e.stopPropagation();
@@ -17768,7 +17882,10 @@ if (text) {
     }
        const audioObserver = new MutationObserver(() => {
       if (typeof abortRemovedImgbbUploads === 'function') abortRemovedImgbbUploads();
-      const hasUninitAudio = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio')).some(c => c.querySelector('audio') && !c.querySelector('.tg-ap-controls'));
+      const hasUninitAudio = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-audio')).some(c => {
+        const audio = c.querySelector('audio');
+        return audio && (!playerBindings.has(audio) || !c.querySelector('.tg-ap-controls'));
+      });
       const hasUninitVideo = Array.from(storyEl.querySelectorAll('.tg-cloud-media.is-video')).some(c => c.querySelector('video') && !c.querySelector('.tg-vp-controls'));
       if (hasUninitAudio || hasUninitVideo) initCustomAudioPlayers();
     });
@@ -19017,6 +19134,7 @@ if (text) {
           }, 320);
         } else {
           mediaEl.dataset.tgFallbackFailed = '1';
+          if (isAudio) mediaEl.dispatchEvent(new Event('tg-track-failed'));
           mediaEl.dataset.tgFallbackReason = 'Ни один из каналов не ответил';
           delete mediaEl.dataset.tgFallbackActive;
           card.classList.add('is-failed');
@@ -19089,13 +19207,14 @@ if (text) {
           const sep = baseClean.includes('?') ? '&' : '?';
           const delayMs = [1000, 2200][retryCount] || 1500;
           setTimeout(() => {
-            if (!target.isConnected || target.dataset.tgFallbackActive === '1') return;
+            if (!target.isConnected || target.dataset.tgFallbackActive === '1' || (tag === 'AUDIO' && !target.error && target.readyState >= 1)) return;
             target._tgLoadStartAt = performance.now();
             target.src = `${baseClean}${sep}_r=${Date.now()}`;
             if (typeof target.load === 'function') target.load();
           }, delayMs);
           return;
         }
+        if (tag === 'AUDIO' && !isViewMode && !isSmsRoute) target.dispatchEvent(new Event('tg-track-failed'));
         handleBlockedRegionalMedia(target, 'Ошибка загрузки потока');
       }
     }, true);
