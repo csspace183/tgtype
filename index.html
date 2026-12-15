@@ -13447,6 +13447,49 @@
       return true;
     }
 
+    function textBesideCards(first, targets, forward) {
+      const find = after => {
+        const step = after ? 'nextSibling' : 'previousSibling';
+        const child = after ? 'firstChild' : 'lastChild';
+        let n = first;
+        while (n && n !== storyEl) {
+          while (n !== storyEl && !n[step]) n = n.parentNode;
+          if (n === storyEl) break;
+          n = n[step];
+          while (!targets.has(n)) {
+            if (n.nodeType === 3) {
+              if (/[^\s\u200B\uFEFF]/.test(n.data)) return {node:n, offset:after ? 0 : n.data.length};
+              break;
+            }
+            if (isEdgeTargetBlock(n) || n.contentEditable === 'false') return null;
+            if (!n[child]) break;
+            n = n[child];
+          }
+        }
+        return null;
+      };
+      return find(forward) || find(!forward);
+    }
+
+    function settleCardCaret(point) {
+      if (!point || !storyEl.contains(point.node)) return;
+      const {node, offset} = point;
+      const sel = window.getSelection();
+      if (!sel || !storyEl.isContentEditable) return;
+      sel.collapse(node, offset);
+      const guard = new AbortController();
+      const cancel = () => guard.abort();
+      for (const name of ['keydown','pointerdown','beforeinput','input','compositionstart','blur'])
+        window.addEventListener(name, cancel, {capture:true, signal:guard.signal});
+      requestAnimationFrame(() => {
+        if (guard.signal.aborted) return;
+        cancel();
+        if (document.activeElement !== storyEl || !sel.isCollapsed || !storyEl.contains(node) ||
+            !storyEl.isContentEditable || getEdgeCaretState() || offset > node.length) return;
+        if (sel.anchorNode !== node || sel.anchorOffset !== offset) sel.collapse(node, offset);
+      });
+    }
+
     function removePickedStoryBlocks(blocks, forward = false) {
       if (!blocks.length || !blocks.every(b => storyEl.contains(b) && isEdgeTargetBlock(b))) return;
       const sel = window.getSelection();
@@ -13474,6 +13517,7 @@
             textLine(edgeNeighbor(following.nextSibling, true))) targets.add(following);
       }
       const first = targets.values().next().value;
+      const point = textBesideCards(first, targets, forward);
       const parent = first.parentNode;
       const offset = Array.prototype.indexOf.call(parent.childNodes, first);
       clearEdgeCaret();
@@ -13482,6 +13526,12 @@
       sel?.removeAllRanges();
       for (const block of targets) block.remove();
       storyEl.focus({preventScroll:true});
+      if (point && storyEl.contains(point.node)) {
+        sel?.collapse(point.node, point.offset);
+        finishCardRemoval();
+        settleCardCaret(point);
+        return;
+      }
       // Ищем строку и за пределами обёртки удалённой карточки.
       function adjacentLine(after) {
         const step = after ? 'nextSibling' : 'previousSibling';
@@ -15239,13 +15289,15 @@ document.addEventListener('click', e => {
         const selCheck = window.getSelection();
         const isJustClick = !selCheck || selCheck.isCollapsed;
         const codeHeader = e.target.closest('.tg-code-head .tg-code-lang, .tg-code-head .tg-code-tag');
-        const isInteractiveTarget = e.target.closest('a, button, iframe, .tg-code-foot, .tg-ymusic-embed, .tg-cloud-media, .prem-add-row-wrap, .prem-del-row-btn')
+        const musicCard = e.target.closest('.tg-cloud-media.is-audio, .tg-ymusic-embed');
+        const isInteractiveTarget = e.target.closest('a, button, iframe, input, audio, video, .tg-ap-controls, .tg-ap-actions, .tg-code-foot, .tg-cloud-media:not(.is-audio), .prem-add-row-wrap, .prem-del-row-btn')
           || e.target.closest('.tg-code-lang-icon, .tg-code-edit, [role="button"]');
         const codeBlock = e.target.closest('.tg-code-block');
 
         if (canEditHere && isJustClick && !isInteractiveTarget) {
           e.preventDefault();
-          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock });
+          enterEditMode({ x: e.clientX, y: e.clientY, codeHeader, codeBlock,
+            musicCard, trackTitle: musicCard && e.target.closest('.tg-cloud-audio-title') });
           return;
         }
       }
@@ -37390,7 +37442,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
       const savedScrollY = window.scrollY;
       const storyTopBefore = storyEl.getBoundingClientRect().top;
-      const header = clickPoint?.codeHeader;
+      const header = clickPoint?.codeHeader || clickPoint?.trackTitle;
       const clickedBlock = clickPoint?.codeBlock;
       const clickedCode = !header && clickedBlock?.querySelector('code');
       const codeOffset = clickedCode ? headerCaretOffset(clickedCode, clickPoint.x, clickPoint.y) : null;
@@ -37431,6 +37483,12 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       if (header && storyEl.contains(header)) {
         header.focus({ preventScroll: true });
         setCaretOffsetIn(header, offsetInHeader);
+      } else if (clickPoint?.musicCard && storyEl.contains(clickPoint.musicCard)) {
+        const card = clickPoint.musicCard;
+        const bounds = card.getBoundingClientRect();
+        storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
+        card.classList.add('is-selected-block');
+        placeCaretAtBlockEdge(card, clickPoint.x < bounds.left + bounds.width / 2 ? 'before' : 'after');
       } else if (clickedCode && storyEl.contains(clickedCode)) {
         clickedBlock.classList.remove('is-collapsed');
         updateCodeToggleUI(clickedBlock);
