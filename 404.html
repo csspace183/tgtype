@@ -37852,7 +37852,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     backupLabel.setAttribute('aria-expanded','false');
     actionBtn.after(backupLabel);
     function centerBackupLabel(){
-      if(backupLabel.hidden || !actionBtn.offsetWidth)return;
+      const visible = !!backupSession && !isViewMode && actionBtn.offsetWidth > 0 &&
+        !actionBtn.disabled && !actionBtn.classList.contains('is-saved') &&
+        getComputedStyle(actionBtn).visibility !== 'hidden';
+      backupLabel.hidden = !visible;
+      if(!visible){closeBackupMenu();return;}
       const center=actionBtn.offsetLeft+actionBtn.offsetWidth/2;
       const x=actionBtn.parentElement.getBoundingClientRect().left;
       const half=backupLabel.offsetWidth/2+6;
@@ -37866,6 +37870,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     backupMenu.hidden = true;
     document.body.append(backupMenu);
     let backupSession = null, backupTimer = 0;
+    new MutationObserver(centerBackupLabel).observe(actionBtn, {
+      attributes:true, attributeFilter:['disabled','style','class','hidden']
+    });
     const backupIntervals = [15,30,60,300];
     function backupAllowed(){
       return !!backupSession && !isViewMode && currentSlug === backupSession.slug &&
