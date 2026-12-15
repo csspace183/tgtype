@@ -37188,6 +37188,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     cancelEditBtn.addEventListener('click', () => {
       if (isViewMode || !currentSlug) return;
       if (savedBtnTimer) clearTimeout(savedBtnTimer);
+      clearRevertedBackup();
       finishEditingTransition(true);
     });
     var hoverLinkPencilBtn = null;
@@ -37987,6 +37988,22 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       backupLabel.title='Настройки автосохранения';
       if(on)backupTimer=setInterval(writeBackup,seconds*1000);
     }
+    function matchesPublishedBackup(d,base){
+      if(typeof d.title!=='string'||typeof d.story!=='string')return false;
+      return d.meta===base.meta && (d.tags??'[]')===(base.tags??'[]') &&
+        normalizeHtmlForDiff(d.title)===normalizeHtmlForDiff(base.title) &&
+        normalizeHtmlForDiff(d.story)===normalizeHtmlForDiff(base.story);
+    }
+    function clearRevertedBackup(){
+      const s=backupSession;
+      if(!s?.last)return;
+      try{
+        if(localStorage.getItem(s.key)===s.last && !hasUnsavedChanges()){
+          localStorage.removeItem(s.key);
+          s.last=null;
+        }
+      }catch{}
+    }
     function startEditBackup(){
       stopEditBackup(false);
       if(!currentSlug || !canEditArticleNow())return;
@@ -38019,7 +38036,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       try{
         const d=JSON.parse(raw);
         if(d.version!==currentArticleUpdatedAt){showToast('Статья изменилась. Старый черновик не применён.');return}
-        if(!confirm('На этом устройстве есть черновик. Восстановить изменения?'))return;
+        if(matchesPublishedBackup(d,initialSnapshot))return;
+        if(!confirm('На этом устройстве есть неопубликованные изменения. Восстановить их?\n\n«Отмена» откроет опубликованную версию без восстановления.'))return;
         s.last=raw;
         const title=sanitizePastedHtml(d.title||''), story=sanitizePastedHtml(d.story||'');
         currentArticleTags=JSON.parse(d.tags||'[]').map(normalizeSingleTag).filter(Boolean).slice(0,5);
