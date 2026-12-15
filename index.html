@@ -4542,8 +4542,8 @@
     }
     #story .tg-code-block:is(.is-collapsed, .is-short, .is-no-foot) > .tg-code-body {
       border-width: 1px 0 0;
-      border-bottom-left-radius: 0 !important;
-      border-bottom-right-radius: 0 !important;
+      border-bottom-left-radius: 11px !important;
+      border-bottom-right-radius: 11px !important;
     }
             .tg-code-lines {
       padding: 10px 8px 10px 10px;
@@ -11169,6 +11169,73 @@
       });
     }
 
+    function edgeNeighbor(node, forward) {
+      const step = forward ? 'nextSibling' : 'previousSibling';
+      while (node && (node.nodeType === 8 ||
+             (node.nodeType === 3 && !/[^\s\u200B\uFEFF]/.test(node.data)) ||
+             node.classList?.contains('tg-edge-anchor'))) node = node[step];
+      return node;
+    }
+
+    function navigateBlockEdge(block, side, key, move) {
+      const forward = key === 'ArrowDown' || key === 'ArrowRight';
+      const step = forward ? 'nextSibling' : 'previousSibling';
+      if (!move && forward === (side === 'before')) {
+        placeCaretAtBlockEdge(block, forward ? 'after' : 'before');
+        return;
+      }
+      let node = edgeNeighbor(block[step], forward);
+      if (move) {
+        if (!node) return;
+        // Move past a complete run of formatted text, preserving line breaks.
+        const inline = n => n && (n.nodeType === 3 || n.matches?.('a,b,i,u,em,strong,span,s,strike,font,mark,sub,sup'));
+        if (inline(node)) {
+          while (inline(node[step])) node = node[step];
+        }
+        pushStoryUndoState();
+        if (forward) node.after(block);
+        else node.before(block);
+        placeCaretAtBlockEdge(block, side);
+        updatePublishState();
+        saveDraftToLocal();
+        return;
+      }
+      if (isEdgeTargetBlock(node)) {
+        placeCaretAtBlockEdge(node, forward ? 'before' : 'after');
+        return;
+      }
+      clearEdgeCaret();
+      const created = !node;
+      if (created) {
+        pushStoryUndoState();
+        node = document.createElement('p');
+        node.appendChild(document.createElement('br'));
+        if (forward) block.after(node);
+        else block.before(node);
+      }
+      const range = document.createRange();
+      if (node.tagName === 'BR' || isSpecialBlock(node)) {
+        if (forward) range.setStartAfter(node);
+        else range.setStartBefore(node);
+      } else {
+        const empty = node.nodeType === 1 && !node.textContent.trim();
+        if (empty) range.setStart(node, 0);
+        else if (!forward && node.lastChild?.nodeName === 'BR') range.setStartBefore(node.lastChild);
+        else {
+          range.selectNodeContents(node);
+          range.collapse(forward);
+        }
+      }
+      range.collapse(true);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      if (created) {
+        updatePublishState();
+        saveDraftToLocal();
+      }
+    }
+
     function clearEdgeCaret() {
       storyEl.querySelectorAll('.is-edge-caret-before, .is-edge-caret-after').forEach(b => {
         b.classList.remove('is-edge-caret-before', 'is-edge-caret-after');
@@ -13478,147 +13545,11 @@
           saveDraftToLocal();
           return;
         }
-               const isEmptyParaBetweenCards = el => el && el.nodeType === 1 && !isSpecialBlock(el) &&
-          !(el.textContent || '').replace(/[\u200B\u00A0\s]/g, '') &&
-          !el.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed');
-
-        if (e.key === 'ArrowRight') {
+        if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
           e.preventDefault();
           e.stopImmediatePropagation();
-          if (side === 'before') {
-            placeCaretAtBlockEdge(activeEdge, 'after');
-          } else {
-            let probe = activeEdge.nextElementSibling;
-            while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.nextElementSibling)) {
-              probe = probe.nextElementSibling;
-            }
-            clearEdgeCaret();
-            let afterEl = probe;
-            if (!afterEl) {
-              afterEl = document.createElement('p');
-              afterEl.innerHTML = '<br>';
-              activeEdge.after(afterEl);
-            }
-            if (isEdgeTargetBlock(afterEl)) {
-              placeCaretAtBlockEdge(afterEl, 'before');
-            } else {
-              const r = document.createRange();
-              r.setStart(afterEl, 0);
-              r.collapse(true);
-              sel.removeAllRanges();
-              sel.addRange(r);
-            }
-          }
-          return;
-        }
-        if (e.key === 'ArrowLeft') {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          if (side === 'after') {
-            placeCaretAtBlockEdge(activeEdge, 'before');
-          } else {
-            let probe = activeEdge.previousElementSibling;
-            while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.previousElementSibling)) {
-              probe = probe.previousElementSibling;
-            }
-            clearEdgeCaret();
-            let beforeEl = probe;
-            if (!beforeEl) {
-              beforeEl = document.createElement('p');
-              beforeEl.innerHTML = '<br>';
-              activeEdge.before(beforeEl);
-            }
-            if (isEdgeTargetBlock(beforeEl)) {
-              placeCaretAtBlockEdge(beforeEl, 'after');
-            } else {
-              placeCaretAtEnd(beforeEl);
-            }
-          }
-          return;
-        }
-
-        if ((e.altKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          pushStoryUndoState();
-          if (e.key === 'ArrowUp') {
-            let prevEl = activeEdge.previousElementSibling;
-            while (prevEl && prevEl.tagName === 'BR') {
-              const br = prevEl;
-              prevEl = prevEl.previousElementSibling;
-              br.remove();
-            }
-            if (prevEl) {
-              prevEl.before(activeEdge);
-              placeCaretAtBlockEdge(activeEdge, side);
-              updatePublishState();
-              saveDraftToLocal();
-            }
-          } else {
-            let nextEl = activeEdge.nextElementSibling;
-            while (nextEl && nextEl.tagName === 'BR') {
-              const br = nextEl;
-              nextEl = nextEl.nextElementSibling;
-              br.remove();
-            }
-            if (nextEl) {
-              nextEl.after(activeEdge);
-              placeCaretAtBlockEdge(activeEdge, side);
-              updatePublishState();
-              saveDraftToLocal();
-            }
-          }
-          return;
-        }
-
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          if (side === 'before') {
-            placeCaretAtBlockEdge(activeEdge, 'after');
-          } else {
-            let probe = activeEdge.nextElementSibling;
-            while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.nextElementSibling)) {
-              probe = probe.nextElementSibling;
-            }
-            if (!probe) return;
-            clearEdgeCaret();
-            if (isEdgeTargetBlock(probe)) {
-              placeCaretAtBlockEdge(probe, 'before');
-            } else {
-              const r = document.createRange();
-              r.setStart(probe, 0);
-              r.collapse(true);
-              sel.removeAllRanges();
-              sel.addRange(r);
-            }
-          }
-          return;
-        }
-
-        if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          if (side === 'after') {
-            placeCaretAtBlockEdge(activeEdge, 'before');
-          } else {
-            let probe = activeEdge.previousElementSibling;
-            while (probe && isEmptyParaBetweenCards(probe) && isEdgeTargetBlock(probe.previousElementSibling)) {
-              probe = probe.previousElementSibling;
-            }
-            clearEdgeCaret();
-            let beforeEl = probe;
-            if (!beforeEl) {
-              beforeEl = document.createElement('p');
-              beforeEl.innerHTML = '<br>';
-              activeEdge.before(beforeEl);
-            }
-            if (isEdgeTargetBlock(beforeEl)) {
-              placeCaretAtBlockEdge(beforeEl, 'after');
-            } else {
-              placeCaretAtEnd(beforeEl);
-            }
-          }
+          const move = (e.altKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
+          navigateBlockEdge(activeEdge, side, e.key, move);
           return;
         }
 
@@ -13680,129 +13611,40 @@
               }
             }
 
-                    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-                        let caretRectUp = range.getBoundingClientRect();
-            if (!caretRectUp || caretRectUp.height === 0) {
-              const clientRects = range.getClientRects();
-              if (clientRects && clientRects.length) {
-                caretRectUp = clientRects[0];
-              } else if (topNode && topNode.nodeType === 1) {
-
-                caretRectUp = topNode.getBoundingClientRect();
-              } else if (range.startContainer === storyEl) {
-                const prevEl = storyEl.childNodes[range.startOffset - 1];
-                const nextEl = storyEl.childNodes[range.startOffset];
-                if (prevEl && prevEl.nodeType === 1) {
-                  const pr = prevEl.getBoundingClientRect();
-                  caretRectUp = { top: pr.bottom + 4, bottom: pr.bottom + 24, height: 20 };
-                } else if (nextEl && nextEl.nodeType === 1) {
-                  const nr = nextEl.getBoundingClientRect();
-                  caretRectUp = { top: nr.top, bottom: nr.top + 20, height: 20 };
-                }
+          } else if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            const forward = e.key === 'ArrowDown' || e.key === 'ArrowRight';
+            const atRoot = range.startContainer === storyEl;
+            const candidate = atRoot
+              ? storyEl.childNodes[range.startOffset - (forward ? 0 : 1)]
+              : topNode?.[forward ? 'nextSibling' : 'previousSibling'];
+            let card = edgeNeighbor(candidate, forward);
+            if (atRoot && card?.tagName === 'BR') {
+              card = edgeNeighbor(card[forward ? 'nextSibling' : 'previousSibling'], forward);
+            }
+            if (!isEdgeTargetBlock(card)) return;
+            let atBoundary = atRoot || !topNode || !topNode.textContent.trim();
+            if (!atBoundary) {
+              const contents = document.createRange();
+              contents.selectNodeContents(topNode);
+              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                if (forward) contents.setStart(range.startContainer, range.startOffset);
+                else contents.setEnd(range.startContainer, range.startOffset);
+                atBoundary = !contents.toString().length;
+              } else {
+                const rect = range.getBoundingClientRect();
+                const lines = contents.getClientRects();
+                const edge = lines[forward ? lines.length - 1 : 0];
+                atBoundary = !edge || !rect.height ||
+                  (forward ? edge.bottom - rect.bottom : rect.top - edge.top) < rect.height * 0.6;
               }
             }
-            const allCardsUp = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block'));
-            for (let i = allCardsUp.length - 1; i >= 0; i--) {
-              const card = allCardsUp[i];
-              const cardRect = card.getBoundingClientRect();
-              const distAbove = (caretRectUp ? caretRectUp.top : 0) - cardRect.bottom;
-              if (caretRectUp && caretRectUp.height > 0 && distAbove >= -12 && distAbove <= 56) {
-                const isLineEmpty = !topNode || !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
-                const atLineStart = isLineEmpty || (range.startOffset === 0 && (range.startContainer === topNode || range.startContainer === topNode?.firstChild));
-                if (e.key === 'ArrowUp' || atLineStart) {
-                  e.preventDefault();
-                  e.stopImmediatePropagation();
-                  placeCaretAtBlockEdge(card, 'after');
-                  return;
-                }
-              }
-            }
-
-            const isSpacerUp = n => n && (
-              isSpacer(n) ||
-              (n.nodeType === 1 && !isSpecialBlock(n) && !(n.textContent || '').replace(/[\u200B\u00A0\s]/g, '') && !n.querySelector('img, iframe, .tg-code-block, .tg-ymusic-embed, .tg-img-block'))
-            );
-            let prev = range.startContainer === storyEl
-              ? storyEl.childNodes[range.startOffset - 1]
-              : topNode?.previousSibling;
-            while (prev && isSpacerUp(prev)) prev = prev.previousSibling;
-            if (isEdgeTargetBlock(prev)) {
-              const isEmpty = !topNode || !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
-              const rect = range.getBoundingClientRect();
-              const nodeRect = (topNode && topNode.nodeType === 1) ? topNode.getBoundingClientRect() : rect;
-              const isFirstVisualLine = isEmpty || !rect.height || !nodeRect.height || (rect.top - nodeRect.top <= 22);
-              const atStart = isEmpty || (range.startOffset === 0 && (range.startContainer === topNode || range.startContainer === topNode?.firstChild));
-              if (e.key === 'ArrowUp' ? isFirstVisualLine : atStart) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                placeCaretAtBlockEdge(prev, 'after');
-                return;
-              }
-            }
-          } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-
-            let caretRect = range.getBoundingClientRect();
-            if (!caretRect || caretRect.height === 0) {
-              const clientRects = range.getClientRects();
-              if (clientRects && clientRects.length) {
-                caretRect = clientRects[0];
-              } else if (topNode && topNode.nodeType === 1) {
-                caretRect = topNode.getBoundingClientRect();
-              } else if (range.startContainer === storyEl) {
-                const prevEl = storyEl.childNodes[range.startOffset - 1];
-                const nextEl = storyEl.childNodes[range.startOffset];
-                if (prevEl && prevEl.nodeType === 1) {
-                  const pr = prevEl.getBoundingClientRect();
-                  caretRect = { top: pr.bottom, bottom: pr.bottom + 20, height: 20 };
-                } else if (nextEl && nextEl.nodeType === 1) {
-                  const nr = nextEl.getBoundingClientRect();
-                  caretRect = { top: nr.top - 24, bottom: nr.top - 4, height: 20 };
-                }
-              }
-            }
-            const allCards = Array.from(storyEl.querySelectorAll('.tg-code-block, .tg-ymusic-embed, .tg-img-block'));
-            for (const card of allCards) {
-              const cardRect = card.getBoundingClientRect();
-              const distBelow = cardRect.top - (caretRect ? caretRect.bottom : 0);
-              if (caretRect && caretRect.height > 0 && distBelow >= -12 && distBelow <= 56) {
-                const isLineEmpty = !topNode || !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
-                const atLineEnd = isLineEmpty || (range.startContainer.nodeType === 3 ? range.startOffset >= range.startContainer.textContent.length : true);
-                if (e.key === 'ArrowDown' || atLineEnd) {
-                  e.preventDefault();
-                  e.stopImmediatePropagation();
-                  placeCaretAtBlockEdge(card, 'before');
-                  return;
-                }
-              }
-            }
-
-            let next = null;
-            let canJumpDown = false;
-
-            if (range.startContainer === storyEl) {
-              next = storyEl.childNodes[range.startOffset] || null;
-              while (next && isSpacer(next)) next = next.nextSibling;
-              canJumpDown = true;
-            } else if (topNode && !isSpecialBlock(topNode)) {
-              next = topNode.nextSibling;
-              while (next && isSpacer(next)) next = next.nextSibling;
-              const isEmpty = !(topNode.textContent || '').replace(/[\u200B\u00A0\s]/g, '');
-              const rect = range.getBoundingClientRect();
-              const nodeRect = topNode.nodeType === 1 ? topNode.getBoundingClientRect() : rect;
-              const isLastVisualLine = isEmpty || !rect.height || !nodeRect.height || (nodeRect.bottom - rect.bottom <= 24);
-              const atEnd = isEmpty || (range.startContainer.nodeType === 3 ? range.startOffset >= range.startContainer.textContent.length : true);
-              canJumpDown = e.key === 'ArrowDown' ? isLastVisualLine : atEnd;
-            }
-
-            if (canJumpDown && isEdgeTargetBlock(next)) {
+            if (atBoundary) {
               e.preventDefault();
               e.stopImmediatePropagation();
-              placeCaretAtBlockEdge(next, 'before');
+              placeCaretAtBlockEdge(card, forward ? 'before' : 'after');
               return;
             }
           }
-
-
         }
       }
 
