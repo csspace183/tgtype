@@ -771,6 +771,7 @@
       grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
       gap: 10px 14px;
     }
+    .theme-option-off { display:none !important; }
     .theme-palette-item {
       display: flex;
       align-items: center;
@@ -30337,49 +30338,28 @@ updatePreview(theme);
         card: [newThemeCardPicker, newThemeCardHexInput]
       };
                        const syncCardControlsState = () => {
-        const borderControls = newThemeBorderPicker.closest('.theme-palette-item-controls');
-        borderControls.inert = !newThemeBorderEnabledCheck.checked;
-        borderControls.style.opacity = newThemeBorderEnabledCheck.checked ? '1' : '0.45';
-        newThemeTagFillColorControls.inert = !newThemeTagFillEnabledCheck.checked;
-        newThemeTagFillColorControls.style.opacity = newThemeTagFillEnabledCheck.checked ? '1' : '0.45';
-        newThemeTagFillColorControls.style.pointerEvents = newThemeTagFillEnabledCheck.checked ? 'auto' : 'none';
-        const isInnerLinesOn = newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true;
-        if (newThemeCodeInnerControls) {
-          newThemeCodeInnerControls.style.opacity = isInnerLinesOn ? '1' : '0.45';
-          newThemeCodeInnerControls.style.pointerEvents = isInnerLinesOn ? 'auto' : 'none';
-        }
-        const isOuterLinesOn = newThemeCodeOuterLinesCheck ? Boolean(newThemeCodeOuterLinesCheck.checked) : true;
-        if (newThemeCodeOuterControls) {
-          newThemeCodeOuterControls.style.opacity = isOuterLinesOn ? '1' : '0.45';
-          newThemeCodeOuterControls.style.pointerEvents = isOuterLinesOn ? 'auto' : 'none';
-        }
-        const isCodeFadeOn = Boolean(newThemeCodeFadeEnabledCheck?.checked);
-        [newThemeCodeFadeControls, newThemeCodeFadeRangeRow].forEach(el => {
+        const show = (el, enabled) => {
           if (!el) return;
-          el.style.opacity = isCodeFadeOn ? '1' : '0.45';
-          el.style.pointerEvents = isCodeFadeOn ? 'auto' : 'none';
-        });
-        const isEmojiColorOn = Boolean(newThemeEmojiColorEnabledCheck?.checked);
-        if (newThemeEmojiColorControls) {
-          newThemeEmojiColorControls.style.opacity = isEmojiColorOn ? '1' : '0.45';
-          newThemeEmojiColorControls.style.pointerEvents = isEmojiColorOn ? 'auto' : 'none';
-        }
-        const isDimOn = Boolean(newThemeQuoteDimCheck?.checked);
-        if (newThemeQuoteDimControls) {
-          newThemeQuoteDimControls.style.opacity = isDimOn ? '1' : '0.45';
-          newThemeQuoteDimControls.style.pointerEvents = isDimOn ? 'auto' : 'none';
-        }
-        const isHeadOn = Boolean(newThemeHeadCardEnabledCheck?.checked);
-        if (newThemeHeadCardColorControls) {
-          newThemeHeadCardColorControls.style.opacity = isHeadOn ? '1' : '0.45';
-          newThemeHeadCardColorControls.style.pointerEvents = isHeadOn ? 'auto' : 'none';
-        }
-        const isCardOn = Boolean(newThemeCardEnabledCheck?.checked);
-        if (newThemeCardColorControls) {
-          newThemeCardColorControls.style.opacity = isCardOn ? '1' : '0.45';
-          newThemeCardColorControls.style.pointerEvents = isCardOn ? 'auto' : 'none';
-        }
+          el.inert = !enabled;
+          el.style.removeProperty('opacity');
+          el.style.removeProperty('pointer-events');
+          el.classList.toggle('theme-option-off', !enabled);
+        };
+        const controls = picker => picker.closest('.theme-palette-item-controls');
+        show(controls(newThemeBorderPicker), newThemeBorderEnabledCheck.checked);
+        show(controls(newThemeCodeGutterPicker), newThemeCodeNumbersCheck.checked);
+        show(newThemeCodeInnerControls, newThemeCodeInnerLinesCheck.checked);
+        show(newThemeCodeOuterControls, newThemeCodeOuterLinesCheck.checked);
+        show(newThemeCodeFadeControls, newThemeCodeFadeEnabledCheck.checked);
+        show(newThemeCodeFadeRangeRow, newThemeCodeFadeEnabledCheck.checked);
+        show(newThemeEmojiColorControls, newThemeEmojiColorEnabledCheck.checked);
+        show(newThemeQuoteDimControls, newThemeQuoteDimCheck.checked);
+        show(controls(newThemeQuotePicker).parentElement, !newThemeQuoteFillCheck.checked);
+        show(newThemeTagFillColorControls, newThemeTagFillEnabledCheck.checked);
+        show(newThemeHeadCardColorControls, newThemeHeadCardEnabledCheck.checked);
+        show(newThemeCardColorControls, newThemeCardEnabledCheck.checked);
       };
+      syncCardControlsState();
 
       const syncColorResetButtons = () => {
         wrap.querySelectorAll('.theme-reset-dot-btn').forEach(btn => {
@@ -31090,9 +31070,10 @@ updatePreview(theme);
         updateLiveThemePreview();
       });
       newThemeLinkUnderlineCheck.addEventListener('change', () => updateLiveThemePreview());
-      newThemeCodeNumbersCheck.addEventListener('change', () => updateLiveThemePreview());
+      newThemeCodeNumbersCheck.addEventListener('change', () => { syncCardControlsState(); updateLiveThemePreview(); });
       newThemeCodeInnerLinesCheck?.addEventListener('change', () => {
         newThemeCodeInnerLinesCheck.blur();
+        syncCardControlsState();
         updateLiveThemePreview();
       });
                   bindColorPair(newThemeAccentPicker, newThemeAccentHexInput);
@@ -31108,6 +31089,7 @@ updatePreview(theme);
       quoteModes.forEach(mode => mode.addEventListener('change', () => {
         const selected = mode.checked ? mode : mode === newThemeQuoteBarCheck ? newThemeQuoteBorderCheck : newThemeQuoteBarCheck;
         quoteModes.forEach(item => { item.checked = item === selected; });
+        syncCardControlsState();
         updateLiveThemePreview();
       }));
       newThemeQuoteDimCheck?.addEventListener('change', () => {
