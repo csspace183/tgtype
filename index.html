@@ -12698,6 +12698,16 @@
     }
          let isDraggingStorySelection = false;
     let didDragStorySelection = false;
+    // A drag ending in the gap above a card can produce a click on #story.
+    // Consume only that click, before the edge-caret handler clears the range.
+    let storyDragClick = false;
+    document.addEventListener('mousedown', () => { storyDragClick = false; }, true);
+    storyEl.addEventListener('click', e => {
+      if (!storyDragClick || e.button !== 0 || !e.detail) return;
+      storyDragClick = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
     let dragStartY = 0;
     let dragStartX = 0;
         storyEl.addEventListener('mousedown', e => {
@@ -12852,14 +12862,20 @@
       });
     });
     document.addEventListener('mouseup', e => {
-      if (!isDraggingStorySelection) return;
-      const wasDragged = didDragStorySelection;
+      if (!isDraggingStorySelection || e.button !== 0) return;
+      const selection = window.getSelection();
+      const hasTextRange = selection && !selection.isCollapsed && selection.rangeCount &&
+        storyEl.contains(selection.anchorNode) && storyEl.contains(selection.focusNode);
+      const wasDragged = didDragStorySelection || Math.abs(e.clientX - dragStartX) >= 4 ||
+        Math.abs(e.clientY - dragStartY) >= 4;
+      storyDragClick = Boolean(wasDragged && hasTextRange);
       isDraggingStorySelection = false;
       didDragStorySelection = false;
       if (!wasDragged) return;
       const selectedBlocks = Array.from(storyEl.querySelectorAll('.tg-code-block.is-selected-block, .tg-img-block.is-selected-block, .tg-hr-block.is-selected-block, .tg-cloud-media.is-selected-block, .tg-ymusic-embed.is-selected-block, .tg-archive-card.is-selected-block'));
 
       if (selectedBlocks.length > 0) {
+        storyDragClick = true;
         const sel = window.getSelection();
         if (sel) {
 
