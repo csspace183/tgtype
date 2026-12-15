@@ -1586,7 +1586,9 @@
     #panelCustomThemesList .theme-bar-tools {width:102px}
     #panelCustomThemesList .theme-pin-btn {width:80px}
     #panelCustomThemesList .theme-more {width:102px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
-    #panelCustomThemesList .theme-more button {width:100%;justify-content:center;white-space:nowrap}
+    #panelCustomThemesList + .theme-actions {min-height:28px}
+    .theme-actions > .theme-more {width:102px; margin-inline:calc(50% - 51px) auto}
+    #panelCustomThemesList .theme-more button, .theme-actions > .theme-more button {width:100%;justify-content:center;white-space:nowrap}
     #panelCustomThemesList.pinned-themes.is-floating:not(.all-rows) .theme-choice-card.theme-peek {display:none !important}
     #panelCustomThemesList .theme-choice-card.theme-peek {
       height:17px;min-height:0;box-sizing:border-box;padding:5px 0 0 !important;
@@ -27546,7 +27548,7 @@ updatePreview(theme);
               </div>
             </div>
             <div id="panelCustomThemesList" style="position:sticky; bottom:0; z-index:24; background:var(--bg); border-top:1px dashed var(--row-divider, var(--border-light)); padding:4px 0;"></div>
-                       <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
+                       <div class="theme-actions" style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
                            <button type="button" id="duplicateThemeBtn" class="panel-online-btn" style="display:none; padding:6px 12px; font-size:12px; border-color:#58a6ff; color:#58a6ff;">Создать копию</button>
               <button type="button" id="resetThemeChangesBtn" class="panel-online-btn" style="display:none; padding:6px 14px; font-size:12px;">Сброс</button>
               <button type="button" id="addCustomThemeBtn" class="panel-online-btn" style="display:none; padding:6px 14px; font-size:12px;">Сохранить</button>
@@ -31656,8 +31658,10 @@ updatePreview(theme);
         const swatch = card?.querySelector('.theme-choice-swatch');
         if (!swatch || !tools) return;
         const wasFloating = themeBar.classList.contains('is-floating');
+        const more = tools.querySelector('.theme-more') || themeSaveHome.querySelector('.theme-more');
         if (measure || !wasFloating || lastBarWidth !== themeBar.clientWidth) {
           if (wasFloating) themeBar.classList.remove('is-floating');
+          if (more && more.parentElement !== themeSaveHome) themeSaveHome.prepend(more);
           themeBar.style.minHeight = '';
           if (addCustomThemeBtn.parentElement !== themeSaveHome) themeSaveHome.appendChild(addCustomThemeBtn);
           lastBarWidth = themeBar.clientWidth;
@@ -31671,6 +31675,10 @@ updatePreview(theme);
         const floating = pinned && naturalTop + firstRowBottom >= document.documentElement.clientHeight;
         themeBar.classList.toggle('is-floating', floating);
         const home = floating ? tools : themeSaveHome;
+        if (more && more.parentElement !== home) {
+          if (floating) tools.querySelector('.theme-pin-btn').after(more);
+          else themeSaveHome.prepend(more);
+        }
         if (addCustomThemeBtn.parentElement !== home) home.appendChild(addCustomThemeBtn);
         // Until the swatches reach the bottom, let the labels scroll off naturally.
         const inset = !pinned ? '' : floating ? '0px' : (firstRowBottom - restingHeight) + 'px';
@@ -31957,6 +31965,7 @@ updatePreview(theme);
         if (prevListHeight > 0) panelCustomThemesList.style.minHeight = prevListHeight + 'px';
         panelCustomThemesList.style.overflowAnchor = 'none';
         let isThemesBarPinned = localStorage.getItem('tgtype_panel_themes_bar_pinned') === '1';
+        themeSaveHome.querySelector('.theme-more')?.remove();
         panelCustomThemesList.innerHTML = '';
         panelCustomThemesList.classList.toggle('all-rows', window.__panelThemesExpanded === true);
         const topBarRow = document.createElement('div');
