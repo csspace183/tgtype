@@ -1453,6 +1453,9 @@
     #backupCloud svg{grid-area:1/1;transition:opacity .22s ease,transform .28s ease}
     #backupCloud .on{color:#55bf84}
     #backupCloud[data-on=true] .off,#backupCloud:not([data-on=true]) .on{opacity:0;transform:scale(.8)}
+    #backupCloud[data-error=true] .on{color:#eb7068}
+    @keyframes tgCloudSaving{50%{opacity:.35}}
+    @media(prefers-reduced-motion:no-preference){#backupCloud[data-busy=true]{animation:tgCloudSaving .9s ease-in-out infinite}}
     #backupCloud:hover{background:var(--hover-bg);border-radius:8px}
     .toolbar-row:not(.view-mode):has(#backupCloud:not([hidden])){justify-content:flex-start}
     #backupLabel span{display:inline-block}
@@ -10103,10 +10106,12 @@
       }
       try {
         localStorage.setItem('tgtype_live_sync_evt', JSON.stringify(payload));
+        localStorage.removeItem('tgtype_live_sync_evt');
       } catch (e) {}
     }
 
     function handleIncomingLiveEdit(data) {
+      if(!isViewMode)return;
       if (!data || !currentSlug || data.slug !== currentSlug) return;
       if (titleEl.innerHTML === data.title && storyEl.innerHTML === data.story) return;
       const savedScrollY = window.scrollY;
@@ -11381,8 +11386,8 @@
         wrap.appendChild(hr);
       });
     }
-    function unwrapImageBlocksToPlainImg() {
-      storyEl.querySelectorAll('.tg-img-block').forEach(wrap => {
+    function unwrapImageBlocksToPlainImg(root=storyEl) {
+      root.querySelectorAll('.tg-img-block').forEach(wrap => {
         const img = wrap.querySelector('img');
         if (img) {
           applyImageAlignValue(img, wrap.dataset.align || detectImageAlignValue(img));
@@ -11391,7 +11396,7 @@
           wrap.remove();
         }
       });
-      storyEl.querySelectorAll('.tg-hr-block').forEach(wrap => {
+      root.querySelectorAll('.tg-hr-block').forEach(wrap => {
         const hr = wrap.querySelector('hr') || document.createElement('hr');
         wrap.replaceWith(hr);
       });
@@ -37188,7 +37193,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     cancelEditBtn.addEventListener('click', () => {
       if (isViewMode || !currentSlug) return;
       if (savedBtnTimer) clearTimeout(savedBtnTimer);
-      clearRevertedBackup();
+      if(backupSession?.busy){showToast('Идёт сохранение в Firebase. Дождитесь завершения.');return}
       finishEditingTransition(true);
     });
     var hoverLinkPencilBtn = null;
@@ -37942,79 +37947,141 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     function stopEditBackup(clear){
       clearInterval(backupTimer);
       backupSession?.unsubscribe?.();
-      if(clear && backupSession) {
-        try { localStorage.removeItem(backupSession.key); } catch {}
-      }
+      delete backupCloud.dataset.error;
+      delete backupCloud.dataset.busy;
       backupSession=null;
       backupCloud.hidden=true;
       backupLabel.removeAttribute("data-session");
       closeBackupMenu();
       backupLabel.hidden=true;
     }
-    function writeBackup(){
-      const session=backupSession;
-      if(!session || !session.seconds) return;
-      if(!backupAllowed()){configureBackup(0);closeBackupMenu();return}
-      if(actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved') ||
-         window.__activeCloudUploads || window.__activeImgbbUploads) return;
-      try {
-        if(!hasUnsavedChanges()){
-          if(session.last && localStorage.getItem(session.key)===session.last){
-            localStorage.removeItem(session.key);
-            session.last=null;
+    function articleSaveError(s,message){
+      if(s!==backupSession)return;
+      backupCloud.dataset.error='true';
+      backupCloud.title=backupLabel.title=message;
+      backupCloud.setAttribute('aria-label',message);
+      if(s.error!==message)showToast(message);
+      s.error=message;
+    }
+    function prepareArticleCopy(){
+      const root=storyEl.cloneNode(true);
+      unwrapImageBlocksToPlainImg(root);
+      root.querySelectorAll('.tg-edge-anchor,.tg-img-load-box,.tg-img-edit-placeholder').forEach(el=>el.remove());
+      root.querySelectorAll('.is-selected-block,.is-edge-caret-before,.is-edge-caret-after').forEach(el=>el.classList.remove('is-selected-block','is-edge-caret-before','is-edge-caret-after'));
+      root.querySelectorAll('.tg-code-block[data-auto-code]').forEach(el=>delete el.dataset.autoCode);
+      root.querySelectorAll('img').forEach(im=>{
+        if(im.style.display==='none')im.style.display='';
+        if(im.dataset.tgOrigSrc && (!im.getAttribute('src') || im.dataset.tgFallbackFailed==='1'))im.src=im.dataset.tgOrigSrc;
+      });
+      syncTrackTitlesForSave(root);
+      return root;
+    }
+    async function writeBackup(){
+      const s=backupSession;
+      if(s?.error && !s.conflict && !s.busy && !hasUnsavedChanges()){
+        s.error='';
+        delete backupCloud.dataset.error;
+        backupLabel.title='Настройки автосохранения';
+        renderBackup(s.seconds);
+        return;
+      }
+      if(!s?.seconds || s.busy || !backupAllowed() || s.conflict || isApplyingRemoteLiveEdit ||
+         actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved') ||
+         window.__activeCloudUploads || window.__activeImgbbUploads || !hasUnsavedChanges())return;
+      if(!titleEl.innerText.trim())return articleSaveError(s,'Для автосохранения нужен заголовок.');
+      if(metaInfoEl.dataset.chosenAuthor || (isAdmin(currentUser)&&metaInfoEl.innerText.trim()!==initialSnapshot.meta))
+        return articleSaveError(s,'Изменения автора или подписи нужно опубликовать вручную.');
+      if(storyEl.querySelector('[src^="blob:"],.tg-img-edit-placeholder'))return articleSaveError(s,'Дождитесь загрузки медиа перед сохранением.');
+      const version=currentArticleUpdatedAt, epoch=s.epoch;
+      const active=()=>backupSession===s && s.epoch===epoch && s.seconds && backupAllowed() && currentArticleUpdatedAt===version;
+      s.busy=true;
+      backupCloud.dataset.busy='true';
+      const fail=msg=>{throw Object.assign(new Error(msg),{userMessage:msg})};
+      try{
+        const snapshot=getCurrentSnapshot();
+        const root=prepareArticleCopy();
+        const title=snapshot.title,tags=JSON.parse(snapshot.tags).slice(0,5);
+        const limit=getActiveArticleLimitConfig();
+        const bytes=html=>new TextEncoder().encode(title+html).length;
+        if(limit.enabled && bytes(snapshot.story)>limit.maxKb*1024)fail('Автосохранение остановлено. Превышен размер статьи.');
+        await ensureImgbbConfigReady();
+        if(!active())return;
+        if(shouldForceFirebaseImages(s.slug)||!imgbbUploadEnabled){
+          if(Array.from(root.querySelectorAll('img')).some(im=>/^https?:\/\/[^/]*ibb\.co\//i.test(im.dataset.tgOrigSrc||im.src)))
+            fail('Для переноса фото в Firebase нажмите «Опубликовать».');
+        }else if(imgbbApiKey && root.querySelector('img[src^="data:image/"]'))
+          fail('Для загрузки встроенных фото нажмите «Опубликовать».');
+        const story=root.innerHTML, parts=splitStringByUtf8Bytes(story,720000);
+        const count=parts.length>1?parts.length:0;
+        const net=await getClientNetworkInfo();
+        if(!active())return;
+        if(!isAdmin(currentUser) && await checkBanStatus(s.uid,net.ip))fail('Публикация ограничена.');
+        if(!active())return;
+        const ref=db.collection('articles').doc(s.slug),meta=db.collection('articles_meta').doc(s.slug);
+        const now=Math.max(Date.now(),version+1);
+        const common={title,tags,updatedAt:now,ip:net.ip||'',countryCode:net.countryCode||'',userAgent:navigator.userAgent||''};
+        const payload={...common,story:count?'':story,chunksCount:count};
+        if(['changelog','start','security','rules','premium'].includes(s.slug))payload.customMeta='Последнее обновление • '+formatRuDate(now);
+        await db.runTransaction(async tx=>{
+          const doc=await tx.get(ref);
+          if(!active())throw new Error('cancelled');
+          if(!doc.exists||!canEditArticleNow(doc.data().ownerUid))fail('Нет доступа к статье.');
+          const old=doc.data();
+          if((Number(old.updatedAt)||0)!==version){
+            s.conflict=true;
+            fail('Статья изменилась в другой вкладке. Скопируйте свои правки и обновите страницу.');
           }
-          return;
+          const previous=Number(old.chunksCount)||0;
+          if(Math.max(count,previous)>498)fail('Статья слишком большая для автосохранения.');
+          tx.set(ref,payload,{merge:true});
+          tx.set(meta,{...common,bytesSize:bytes(story)+256,imgCount:root.querySelectorAll('img').length,isPrivate:Boolean(old.isPrivate??currentArticleIsPrivate)},{merge:true});
+          for(let i=0;i<count;i++)tx.set(ref.collection('chunks').doc(String(i)),{idx:i,part:parts[i]});
+          for(let i=count;i<previous;i++)tx.delete(ref.collection('chunks').doc(String(i)));
+        });
+        if(backupSession!==s || currentSlug!==s.slug || isViewMode)return;
+        currentArticleUpdatedAt=now;
+        initialSnapshot=snapshot;
+        diffBase=null;
+        normalizedBase='';
+        storyDirtyFast=false;
+        updatePublishState();
+        s.error='';
+        delete backupCloud.dataset.error;
+        if(s.seconds){
+          renderBackup(s.seconds);
+          backupLabel.title='Сохранено в Firebase в '+new Date().toLocaleTimeString('ru');
         }
-        const data=JSON.stringify({...getCurrentSnapshot(),version:currentArticleUpdatedAt});
-        if(data===session.last)return;
-        localStorage.setItem(session.key,data);
-        session.last=data;
-        backupLabel.dataset.on='true';
-        backupLabel.title='Черновик сохранён на устройстве в '+new Date().toLocaleTimeString('ru');
-        renderBackup(session.seconds);
-      } catch {
-        renderBackup(session.seconds,true);
-        backupLabel.title='Не удалось сохранить черновик';
-        backupLabel.dataset.on='false';
+        recordFirestoreOps(1,2+count);
+      }catch(e){
+        if(active())articleSaveError(s,e.userMessage||'Не удалось сохранить в Firebase. Правки остались в редакторе.');
+      }finally{
+        s.busy=false;
+        if(backupSession===s)delete backupCloud.dataset.busy;
       }
     }
     function configureBackup(seconds){
       if(!backupSession)return;
       clearInterval(backupTimer);
       const on=backupAllowed() && backupIntervals.includes(seconds);
+      backupSession.epoch++;
+      backupSession.error='';
+      delete backupCloud.dataset.error;
       backupSession.seconds=on?seconds:0;
       backupLabel.dataset.on=String(on);
       renderBackup(backupSession.seconds);
       backupLabel.title='Настройки автосохранения';
       if(on)backupTimer=setInterval(writeBackup,seconds*1000);
     }
-    function matchesPublishedBackup(d,base){
-      if(typeof d.title!=='string'||typeof d.story!=='string')return false;
-      return d.meta===base.meta && (d.tags??'[]')===(base.tags??'[]') &&
-        normalizeHtmlForDiff(d.title)===normalizeHtmlForDiff(base.title) &&
-        normalizeHtmlForDiff(d.story)===normalizeHtmlForDiff(base.story);
-    }
-    function clearRevertedBackup(){
-      const s=backupSession;
-      if(!s?.last)return;
-      try{
-        if(localStorage.getItem(s.key)===s.last && !hasUnsavedChanges()){
-          localStorage.removeItem(s.key);
-          s.last=null;
-        }
-      }catch{}
-    }
     function startEditBackup(){
       stopEditBackup(false);
       if(!currentSlug || !canEditArticleNow())return;
       const uid=currentUser.uid;
       const id='p_'+encodeURIComponent(currentSlug).replaceAll('.', '%2E');
-      const s=backupSession={uid,slug:currentSlug,key:'tg.edit.v1:'+uid+':'+currentSlug,
-        pref:'tg.auto.v2:'+uid+':'+currentSlug,seconds:0,interval:60,id,
+      const s=backupSession={uid,slug:currentSlug,epoch:0,
+        pref:'tg.publish.v1:'+uid+':'+currentSlug,seconds:0,interval:60,id,
         ref:db.collection('user_private').doc(uid)};
       backupLabel.dataset.session="active";
       backupLabel.hidden=false;
-      let raw=null;
       function apply(value){
         if(backupSession!==s)return;
         s.interval=backupIntervals.includes(value?.interval)?value.interval:60;
@@ -38024,33 +38091,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
       configureBackup(0);
       centerBackupLabel();
-      try {raw=localStorage.getItem(s.key);apply(JSON.parse(localStorage.getItem(s.pref)))}catch{}
+      try {apply(JSON.parse(localStorage.getItem(s.pref)))}catch{}
       s.unsubscribe=s.ref.onSnapshot(doc=>{
         if(backupSession!==s || doc.metadata.hasPendingWrites || doc.metadata.fromCache)return;
-        const value=doc.data()?.articleAutosave?.[id];
-        if(!value)return;
+        const value=doc.data()?.articleAutoPublish?.[id];
+        if(!value || (value.enabled && !s.seconds && hasUnsavedChanges()))return;
         apply(value);
         try{localStorage.setItem(s.pref,JSON.stringify(value))}catch{}
       },()=>{if(backupSession===s)backupLabel.title='Синхронизация настроек недоступна';});
-      if(!raw)return;
-      try{
-        const d=JSON.parse(raw);
-        if(d.version!==currentArticleUpdatedAt){showToast('Статья изменилась. Старый черновик не применён.');return}
-        if(matchesPublishedBackup(d,initialSnapshot))return;
-        if(!confirm('На этом устройстве есть неопубликованные изменения. Восстановить их?\n\n«Отмена» откроет опубликованную версию без восстановления.'))return;
-        s.last=raw;
-        const title=sanitizePastedHtml(d.title||''), story=sanitizePastedHtml(d.story||'');
-        currentArticleTags=JSON.parse(d.tags||'[]').map(normalizeSingleTag).filter(Boolean).slice(0,5);
-        titleEl.innerHTML=title;
-        restoreStoryWithAudio(story);
-        if(isAdmin(currentUser) && d.meta!==initialSnapshot.meta)metaInfoEl.textContent=d.meta;
-        renderArticleTagsBar();
-        initCustomAudioPlayers();
-        refreshAllCodeBlocks(false);
-        wrapStandaloneImagesInEditor();
-        syncCodeEditableState();
-        updatePublishState();
-      }catch{showToast('Не удалось восстановить черновик.')}
     }
     function openBackupMenu(){
       if(!backupSession)return;
@@ -38059,13 +38107,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         configureBackup(0);
         backupMenu.innerHTML='<b>Автосохранение</b><small>Доступно с Premium и администраторам.</small><a href="/premium">Подробнее о Premium</a>';
       }else{
-        backupMenu.innerHTML='<header>Автосохранение<button type="button" id="backupSwitch" role="switch" aria-label="Автосохранение" aria-checked="'+enabled+'"></button></header><small>Интервал</small><div id="backupTimes"></div><small>Черновик хранится в этом браузере. Изменения видны читателям только после публикации.</small>';
+        backupMenu.innerHTML='<header>Автосохранение<button type="button" id="backupSwitch" role="switch" aria-label="Автосохранение" aria-checked="'+enabled+'"></button></header><small>Интервал</small><div id="backupTimes"></div><small>Изменения автоматически публикуются в Firebase и сразу становятся доступны читателям.</small>';
         const choose=n=>{
           if(!backupAllowed())return closeBackupMenu();
           if(n)s.interval=n;
           configureBackup(n);
           const value={enabled:!!n,interval:s.interval};
-          s.ref.set({articleAutosave:{[s.id]:value}},{merge:true}).catch(()=>{
+          s.ref.set({articleAutoPublish:{[s.id]:value}},{merge:true}).catch(()=>{
             if(backupSession===s)showToast('Не удалось синхронизировать настройки с Firebase.');
           });
           try{localStorage.setItem(s.pref,JSON.stringify(value))}catch{showToast('Не удалось запомнить настройку.')}
@@ -38093,7 +38141,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     document.addEventListener('keydown',e=>{if(e.key==='Escape')closeBackupMenu()});
     window.addEventListener('resize',closeBackupMenu);
     window.addEventListener('scroll',closeBackupMenu);
-    window.addEventListener('pagehide',writeBackup);
+
 
     async function enterEditMode(clickPoint = null) {
       if (!isViewMode || !db || !canEditArticleNow()) return;
@@ -38209,7 +38257,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             if (freshTs > currentArticleUpdatedAt && !hasUnsavedChanges()) {
               const editingSlug = currentSlug;
               const freshStoryHtml = await hydrateChunkedStory(editingSlug, fresh);
-              if (isViewMode || currentSlug !== editingSlug || hasUnsavedChanges()) return;
+              if (isViewMode || currentSlug !== editingSlug || freshTs<=currentArticleUpdatedAt || hasUnsavedChanges()) return;
               titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
               storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
               storyUndoStack.length = storyRedoStack.length = 0;
@@ -38252,6 +38300,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     actionBtn.addEventListener('click', async () => {
 
       if (!db || !auth) return;
+      if(backupSession?.busy){showToast('Идёт сохранение в Firebase.');return}
+      if(backupSession?.conflict){showToast('Скопируйте правки и обновите страницу. Статья изменилась.');return}
       if (actionBtn.classList.contains('is-saved')) return;
            if (!currentUser) {
         publishAfterAuth = true;
@@ -38714,6 +38764,7 @@ const titleText = titleEl.innerText.trim();
         }
         try {
           localStorage.setItem('tgtype_live_sync_evt', JSON.stringify(savedSyncPayload));
+          localStorage.removeItem('tgtype_live_sync_evt');
         } catch (e) {}
         if (savedBtnTimer) clearTimeout(savedBtnTimer);
         savedBtnTimer = setTimeout(() => {
@@ -38744,6 +38795,8 @@ const titleText = titleEl.innerText.trim();
     // Бесшумная автосинхронизация статьи при возврате на вкладку (сверка по лёгкому articles_meta)
     let lastSilentArticleSyncAt = Date.now();
     async function syncLatestArticleSilently() {
+      if(!isViewMode)return;
+      const syncSlug=currentSlug;
       if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || isSmsRoute || isUserProfileRoute || lockedPrivateArticle) return;
       if (document.hidden || window.__tgQuotaExceeded) return;
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
@@ -38765,6 +38818,7 @@ const titleText = titleEl.innerText.trim();
         const freshTs = Number(fresh.updatedAt) || 0;
         if (freshTs <= currentArticleUpdatedAt) return;
         const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
+        if(!isViewMode || syncSlug!==currentSlug || freshTs<=currentArticleUpdatedAt)return;
         isApplyingRemoteLiveEdit = true;
         titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
         storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
