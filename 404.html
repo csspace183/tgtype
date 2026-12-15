@@ -2606,6 +2606,11 @@
           border-radius: 24px;
           padding: 14px 20px;
         }
+        html.quote-solid #story blockquote[data-single-quote-line],
+        #themePrevMiniQuote.is-solid[data-single-quote-line] {
+          padding: 11px 16px !important;
+          border-radius: 999px !important;
+        }
         #story ul, #story ul ul { margin: 12px 0; padding-left: 24px; list-style-type: disc !important; }
         #story ol { margin: 12px 0; padding-left: 24px; list-style-type: decimal !important; }
     #story li {
@@ -8203,6 +8208,31 @@
     const titleSideLabel = document.getElementById('titleSideLabel');
     const metaInfoEl = document.getElementById('metaInfo');
     const storyEl = document.getElementById('story');
+    let quoteSizes;
+    // Measure the content box only, excluding the quote's padding.
+    if (storyEl && typeof ResizeObserver !== 'undefined') {
+      const quoteSelector = 'blockquote, #themePrevMiniQuote';
+      quoteSizes = new ResizeObserver(entries => {
+        for (const {target, contentRect} of entries) {
+          const css = getComputedStyle(target);
+          const line = parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.3;
+          target.toggleAttribute('data-single-quote-line', contentRect.height > 0 && contentRect.height < line * 1.5);
+        }
+      });
+      const trackQuotes = (node, add) => {
+        if (node.nodeType !== 1) return;
+        const track = el => add ? quoteSizes.observe(el) : quoteSizes.unobserve(el);
+        if (node.matches(quoteSelector)) track(node);
+        node.querySelectorAll(quoteSelector).forEach(track);
+      };
+      trackQuotes(storyEl, true);
+      new MutationObserver(records => {
+        for (const record of records) {
+          record.removedNodes.forEach(node => trackQuotes(node, false));
+          record.addedNodes.forEach(node => trackQuotes(node, true));
+        }
+      }).observe(storyEl, {childList:true, subtree:true});
+    }
          const actionBtn = document.getElementById('actionBtn');
     const isWindowsPlatform = /Windows/i.test(navigator.userAgent || '') || /Win/i.test(navigator.platform || '');
     if (isWindowsPlatform) {
@@ -29443,6 +29473,7 @@ updatePreview(theme);
       const themePrevMiniStar = wrap.querySelector('#themePrevMiniStar');
       const themePrevMiniTag = wrap.querySelector('#themePrevMiniTag');
       const themePrevMiniQuote = wrap.querySelector('#themePrevMiniQuote');
+      if (themePrevMiniQuote) quoteSizes?.observe(themePrevMiniQuote);
       const themePrevMiniScrollThumb = wrap.querySelector('#themePrevMiniScrollThumb');
       const themePrevMiniCode = wrap.querySelector('#themePrevMiniCode');
       const themePrevMiniCodeHead = wrap.querySelector('#themePrevMiniCodeHead');
