@@ -12652,15 +12652,17 @@
       if (codeInnerField) {
         const lockedScrollY = window.scrollY;
         const headerField = codeInnerField.matches('.tg-code-lang, .tg-code-tag');
-        const keepHeaderSelection = ev => {
-          if (!headerField || codeInnerField.contains(ev.target)) return;
+        const keepCodeSelection = ev => {
+          if (codeInnerField.contains(ev.target)) return;
+          const releasedOnHead = !headerField && inCode.querySelector('.tg-code-head')?.contains(ev.target);
+          if (!headerField && !releasedOnHead) return;
           const sel = window.getSelection();
           const rect = codeInnerField.getBoundingClientRect();
           if (sel && codeInnerField.contains(sel.anchorNode) &&
-              (ev.clientX <= rect.left || ev.clientX >= rect.right)) {
+              (releasedOnHead || ev.clientX <= rect.left || ev.clientX >= rect.right)) {
             const edge = document.createRange();
             edge.selectNodeContents(codeInnerField);
-            edge.collapse(ev.clientX <= rect.left);
+            edge.collapse(releasedOnHead || ev.clientX <= rect.left);
             sel.extend(edge.startContainer, edge.startOffset);
           }
           // The browser sends the drag's click to the common ancestor of both endpoints.
@@ -12677,7 +12679,7 @@
           if (!sel || !sel.rangeCount || sel.isCollapsed) return;
           const r = sel.getRangeAt(0);
           if (!codeInnerField.contains(r.startContainer) || !codeInnerField.contains(r.endContainer)) {
-            if (headerField && codeInnerField.contains(sel.anchorNode)) {
+            if (codeInnerField.contains(sel.anchorNode)) {
               sel.extend(codeInnerField, codeInnerField.contains(r.startContainer) ? codeInnerField.childNodes.length : 0);
               return;
             }
@@ -12709,7 +12711,7 @@
         };
         const onCodeMouseUp = ev => {
           if (ev.button !== 0) return;
-          keepHeaderSelection(ev);
+          keepCodeSelection(ev);
           window.removeEventListener('mousemove', onCodeMouseMove, true);
           window.removeEventListener('mouseup', onCodeMouseUp, true);
           clampSelectionToField();
