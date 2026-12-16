@@ -8283,9 +8283,9 @@ SOFTWARE.
 #cropBox .picture{position:relative;max-width:100%;touch-action:none;user-select:none;line-height:0}
 #cropBox img{display:block;width:auto;max-width:100%;max-height:56dvh;pointer-events:none}
 #cropBox .frame{position:absolute;inset:0;overflow:hidden}
-#cropBox .area{position:absolute;box-sizing:border-box;cursor:move;border:1px solid #7998dc;box-shadow:0 0 0 5000px #121315}
+#cropBox .area{position:absolute;box-sizing:border-box;cursor:move;border:0;box-shadow:0 0 0 5000px #121315}
 #cropBox .picture i{display:grid;place-items:center;position:absolute;width:24px;height:24px;transform:translate(-50%,-50%)}
-#cropBox .picture i:before{content:'';display:block;box-sizing:border-box;width:11px;height:11px;border:1px solid #7998dc;border-radius:0;background:#fafafe}
+#cropBox .picture i:before{content:'';display:block;box-sizing:border-box;width:11px;height:11px;border:1px solid #888;border-radius:0;background:#fafafe}
 #cropBox .note{font-size:13px;color:var(--muted);margin:10px 0 16px}
 #cropBox [hidden],#cropMenu[hidden]{display:none}
 </style>
@@ -8318,6 +8318,10 @@ SOFTWARE.
  #cropBox[open]{opacity:0;transform:scale(.86)}
  #cropBox[open]::backdrop{opacity:0}
 }
+</style>
+<style>
+#cropBox .picture.dragging .area{box-shadow:inset 0 0 0 1px #7998dc,0 0 0 5000px #121315}
+#cropBox .picture.dragging i:before{border-color:#7998dc}
 </style>
 </head>
 <body>
@@ -37754,9 +37758,15 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         const photo=e.target.closest('img');
         if(!photo||e.shiftKey||!editable()||photo.closest('.tg-code-block,.tg-cloud-media,.tg-archive-card,.tg-ymusic-embed,.tg-admin-img-ui'))return;
         e.preventDefault();e.stopPropagation();
-        target=photo;menu.hidden=false;
+        target=photo;
+        // Commit the starting frame even if the previous transition is active.
+        menu.style.transition='none';
+        menu.hidden=true;
         menu.style.left=Math.max(4,Math.min(e.clientX,innerWidth-menu.offsetWidth-5))+'px';
         menu.style.top=Math.max(4,Math.min(e.clientY,innerHeight-menu.offsetHeight-5))+'px';
+        void menu.offsetWidth;
+        menu.style.transition='';
+        menu.hidden=false;
       },true);
       document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.hidden=true},true);
       window.addEventListener('scroll',()=>menu.hidden=true,true);
@@ -37775,6 +37785,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         serial++;
         ready=false;
         drag=null;
+        pic.classList.remove('dragging');
         box.inert=true;
         box.classList.add('crop-exit');
         setTimeout(()=>{
@@ -37830,7 +37841,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
       pic.onpointerdown=e=>{
         if(!ready||e.button!==0||!e.target.dataset.edge)return;
-        e.preventDefault();pic.setPointerCapture(e.pointerId);
+        e.preventDefault();pic.setPointerCapture(e.pointerId);pic.classList.add('dragging');
         drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:rect,edge:e.target.dataset.edge};
         note.textContent=hint;
       };
@@ -37845,7 +37856,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           edge.includes('e')?clamp(r+dx,l+1,w):r,edge.includes('s')?clamp(b+dy,t+1,h):b];
         draw();
       };
-      pic.onlostpointercapture=()=>{
+      pic.onpointerup=pic.onpointercancel=pic.onlostpointercapture=()=>{
+        pic.classList.remove('dragging');
         if(!drag)return;
         if(!same(rect,drag.start))history.push(drag.start);
         drag=null;draw();
