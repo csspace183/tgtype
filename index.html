@@ -27132,7 +27132,7 @@ if (text) {
           <div id="themesBody" style="flex-direction:column; gap:10px; background:var(--bg); border-radius:10px; padding:12px;">
 
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start;">
-              <textarea id="newThemeNameInput" rows="1" placeholder="Название темы (Shift+Enter — новая строка)" maxlength="48" style="flex:1; min-width:170px; height:30px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-family:inherit; font-size:12.5px; line-height:1.35; resize:none; overflow-x:hidden; overflow-y:auto; outline:none; box-sizing:border-box;"></textarea>
+              <textarea id="newThemeNameInput" rows="1" placeholder="Название темы" aria-label="Название темы" title="Shift+Enter — новая строка" maxlength="48" style="flex:1; min-width:170px; min-height:31px;height:auto; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-family:inherit; font-size:12.5px; line-height:1.35; resize:none; overflow-x:hidden; overflow-y:hidden; outline:none; box-sizing:border-box;"></textarea>
               <select id="newThemeTypeSelect" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
 
                 <option value="color">Сплошной цвет</option>
@@ -30662,8 +30662,21 @@ if (text) {
       });
       const syncThemeNameTextareaHeight = () => {
         if (!newThemeNameInput) return;
-        newThemeNameInput.style.height = '30px';
+        const field = newThemeNameInput;
+        if (!field.clientWidth) return;
+        field.style.height = 'auto';
+        const borders = field.offsetHeight - field.clientHeight;
+        field.style.height = Math.max(31, field.scrollHeight + borders) + 'px';
+        field.scrollTop = 0;
       };
+      let themeNameWidth = -1;
+      const themeNameObserver = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.width === themeNameWidth) return;
+        themeNameWidth = entry.contentRect.width;
+        syncThemeNameTextareaHeight();
+      });
+      themeNameObserver.observe(newThemeNameInput);
+      panelUnsubs.push(() => themeNameObserver.disconnect());
       const syncTempApplyBtnUI = () => {};
       const loadThemeIntoFormFields = (thm, targetEditId = '') => {
 
@@ -30824,6 +30837,7 @@ if (text) {
               if (baseThm) {
                 loadThemeIntoFormFields(baseThm, '');
                 newThemeNameInput.value = '';
+                syncThemeNameTextareaHeight();
                 if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
                 const premLabelInit = newThemePremiumOnlyCheck?.closest('label');
                 if (premLabelInit) premLabelInit.style.display = 'none';
@@ -30859,6 +30873,7 @@ if (text) {
         if (initBaseThm) {
           loadThemeIntoFormFields(initBaseThm, '');
           newThemeNameInput.value = '';
+          syncThemeNameTextareaHeight();
         if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
           const premLabelInit = newThemePremiumOnlyCheck?.closest('label');
           if (premLabelInit) premLabelInit.style.display = 'none';
@@ -30995,11 +31010,12 @@ if (text) {
         if (pane && !pane.closed) pane.close();
       }
       panelUnsubs.push(closeTestPreview);
+      const useInlinePreview = () => window.matchMedia?.('(max-width: 768px), (pointer: coarse) and (max-width: 1100px)').matches;
       async function openTestPreview() {
         if (openingTest) return;
         openingTest = true;
         try {
-          if (window.matchMedia?.('(max-width: 768px), (pointer: coarse) and (max-width: 1100px)').matches) {
+          if (useInlinePreview()) {
             openMobileTest();
             return;
           }
@@ -31516,6 +31532,7 @@ updatePreview(theme);
         body.prepend(frame);
       }
 
+      let firstThemeExpansion = true;
       const themesHeader = wrap.querySelector('#themesHeader');
       const toggleThemesBtn = wrap.querySelector('#toggleThemesBtn');
       themesHeader.addEventListener('click', e => {
@@ -31523,7 +31540,12 @@ updatePreview(theme);
         const collapsed = themesHeader.classList.toggle('is-collapsed');
         toggleThemesBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
         toggleThemesBtn.setAttribute('aria-expanded', String(!collapsed));
-        if (!collapsed) drawThemePreview();
+        if (!collapsed) {
+          const autoPreview = firstThemeExpansion && useInlinePreview();
+          firstThemeExpansion = false;
+          if (autoPreview && !drawInlineTest && !previewFrame) openTestPreview();
+          else drawThemePreview();
+        }
       });
       toggleThemePreviewBtn.addEventListener('click', () => {
         if (previewFrame || drawInlineTest) closeTestPreview();
@@ -31763,6 +31785,7 @@ updatePreview(theme);
         }
         loadThemeIntoFormFields(baseThm, '');
         newThemeNameInput.value = '';
+        syncThemeNameTextareaHeight();
         if (newThemePremiumOnlyCheck) newThemePremiumOnlyCheck.checked = false;
         const premLabelBoxReset = newThemePremiumOnlyCheck?.closest('label');
         if (premLabelBoxReset) premLabelBoxReset.style.display = 'none';
@@ -31829,6 +31852,7 @@ updatePreview(theme);
         const baseName = (newThemeNameInput?.value || '').trim() || 'Тема';
         const copyName = /\(копия\)$/i.test(baseName) ? baseName : `${baseName} (копия)`.slice(0, 32);
         newThemeNameInput.value = copyName;
+        syncThemeNameTextareaHeight();
         editingThemeId = '__temp_preview__';
         const premLabelBoxCopy = newThemePremiumOnlyCheck?.closest('label');
         if (premLabelBoxCopy) premLabelBoxCopy.style.display = 'inline-flex';
@@ -32147,6 +32171,7 @@ updatePreview(theme);
               editingThemeId = '';
               resetThemeChangesBtn.style.display = 'none';
               newThemeNameInput.value = '';
+              syncThemeNameTextareaHeight();
               if (duplicateThemeBtn) duplicateThemeBtn.style.display = 'none';
             }
             syncThemeSaveButton();
