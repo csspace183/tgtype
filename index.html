@@ -1097,10 +1097,10 @@
     .tg-dcp-reset:disabled {opacity:.46;cursor:default}
     .nick-picker-cell {position:relative;display:grid;min-width:0}
     .nick-picker-reset {
-      position:absolute;right:-3px;top:-3px;z-index:1;
-      width:16px;height:16px;padding:0;border-radius:50%;
+      position:absolute;right:0;top:-4px;z-index:2;
+      width:24px;height:24px;padding:0;border-radius:50%;
       background:var(--surface,#161b22);color:var(--text);border:1px solid var(--border-light);
-      cursor:pointer;opacity:0;pointer-events:none;line-height:1;font-size:13px;
+      cursor:pointer;opacity:0;pointer-events:none;line-height:1;font-size:18px;
     }
     .nick-picker-cell:is(:hover,:focus-within) .nick-picker-reset {opacity:1;pointer-events:auto}
     @media (hover:none) {.nick-picker-reset {opacity:1;pointer-events:auto}}
@@ -9631,19 +9631,22 @@ SOFTWARE.
       quick.setAttribute('aria-label',quick.title);
       cell.append(picker,quick);
       grid.appendChild(cell);
-      function commit(color){
+      let baseline=hex;
+      function rememberColor(color){
         paint(color);
+        baseline=hex;
         try {localStorage.setItem(key,hex)} catch {}
+      }
+      function commit(color){
+        rememberColor(color);
         const active=nickTint(selected);
         if(active && active.hex!==hex) save(tintNickToken(active.index,hex));
       }
       quick.addEventListener('click',e=>{
         e.stopPropagation();
         const pop=window.__tgActiveDarkColorAnchor===picker && window.__tgActiveDarkColorPop;
-        if(pop){
-          pop.querySelector('.tg-dcp-reset').click();
-          pop.querySelector('.tg-dcp-done').click();
-        }else commit('#58A6FF');
+        if(pop) pop.querySelector('.tg-dcp-reset').click();
+        rememberColor('#58A6FF');
       });
       const items=themeNickEmojis.map((token,index)=>{
         const btn=document.createElement('button');
@@ -9683,7 +9686,7 @@ SOFTWARE.
       };
       paint(hex);
       picker.addEventListener('click',()=>{
-        const initial=hex;
+        baseline=hex;
         let confirmed=false;
         window.openDarkColorPickerPopover({
           anchorEl:picker,title:'Цвет значков',initialHex:hex,
@@ -9713,7 +9716,7 @@ SOFTWARE.
             const icon=trigger?.querySelector('[data-tint-token]');
             const original=nickTint(icon?.dataset.tintToken || '');
             if(original)icon.style.setProperty('--emoji-color',original.hex);
-            if(grid.isConnected)paint(nickTint(selected)?.hex || initial);
+            if(grid.isConnected)paint(baseline);
           }
         });
         observer.observe(document.body,{childList:true});
