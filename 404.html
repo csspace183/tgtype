@@ -8037,7 +8037,7 @@ SOFTWARE.
       transition: opacity var(--tg-enter) cubic-bezier(.2,.8,.25,1),
                   scale var(--tg-enter) cubic-bezier(.2,.8,.25,1);
     }
-    .tg-motion-1:not(.open), .tg-motion-2.is-closing {
+    .tg-motion-1:not(.open), .tg-motion-2.is-closing, .tg-audio-gate-overlay.is-closing {
       opacity: 0;
       pointer-events: none;
       transition: opacity 330ms ease-in 65ms, scale 330ms ease-in 65ms;
@@ -8047,7 +8047,7 @@ SOFTWARE.
       transition: opacity 330ms ease-in 65ms, scale 330ms ease-in 65ms,
                   display 395ms allow-discrete;
     }
-    .tg-motion-2.is-closing > .modal-box {
+    .tg-motion-2.is-closing > .modal-box, .tg-audio-gate-overlay.is-closing > .tg-audio-gate-box {
       scale: .86;
       transition: scale 330ms ease-in 65ms;
     }
@@ -8168,9 +8168,9 @@ SOFTWARE.
       align-items: center;
       justify-content: center;
       padding: 20px;
-      animation: smoothFadeIn 0.2s ease forwards;
     }
     .tg-audio-gate-box {
+      transform-origin: top center;
       background: var(--popover-bg);
       color: var(--text);
       border: 1px solid var(--border);
@@ -9328,7 +9328,8 @@ SOFTWARE.
       layer.classList.add('is-closing');
       const finish = () => {
         if (!layer.classList.contains('is-closing')) return;
-        layer.style.display = 'none';
+        if (layer.id === 'tgAudioGateOverlay') layer.remove();
+        else layer.style.display = 'none';
         layer.classList.remove('is-closing');
         layer.inert = false;
         afterClose?.();
@@ -19465,7 +19466,7 @@ if (text) {
       }
       if (!e.newValue.startsWith('play:') || localStorage.getItem(articleSoundKey) !== e.newValue) return;
       soundRevision++;
-      document.getElementById('tgAudioGateOverlay')?.remove();
+      closeMotionWindow(document.getElementById('tgAudioGateOverlay'));
       cancelTrackStart();
       for (const track of articleTracks()) if (!track.paused) track.pause();
       releaseIdleSound();
@@ -19768,7 +19769,7 @@ if (text) {
               }
               singleAudio.muted = false;
               singleAudio.play().catch(() => {});
-              gate.remove();
+              closeMotionWindow(gate);
             };
             gate.querySelector('.tg-audio-gate-btn').addEventListener('click', confirmStart);
             gate.addEventListener('click', e => {
