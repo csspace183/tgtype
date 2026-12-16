@@ -6881,30 +6881,6 @@
     #themesHeader.is-collapsed { margin-bottom: -16px; padding-bottom: 16px; }
     #themesBody { display: none; }
     #themesHeader:not(.is-collapsed) + #themesBody { display: flex; }
-    #themeLivePreviewWrap {
-      position:fixed; z-index:2147483640; display:flex; flex-direction:column;
-      box-sizing:border-box; overflow:hidden; isolation:isolate;
-      border:1px solid var(--border,#414654); border-radius:14px;
-      background:var(--surface,#191d24); color:var(--text); box-shadow:0 12px 48px #0005,0 2px 6px #0002;
-      font:14px/1.35 system-ui,sans-serif;
-    }
-    #themeLivePreviewWrap .test-toolbar {
-      display:flex; flex:none; gap:9px; align-items:center; padding:6px 8px 6px 15px;
-      cursor:grab; user-select:none; touch-action:none; border-bottom:1px solid var(--border);
-    }
-    #themeLivePreviewWrap .test-toolbar:active {cursor:grabbing}
-    #themeLivePreviewWrap .test-toolbar span {font:13px monospace;color:var(--muted);margin-right:auto}
-    #themeLivePreviewWrap .test-toolbar button {
-      background:none; border:none; color:inherit; border-radius:8px; padding:0;
-      width:30px; height:30px; font:21px/1 system-ui; cursor:pointer;
-    }
-    #themeLivePreviewWrap .test-toolbar button:hover {background:color-mix(in srgb,currentColor 10%,transparent)}
-    #themeLivePreviewWrap .test-content {position:relative; flex:1; min-height:0}
-    #themeLivePreviewWrap iframe {display:block; width:100%;height:100%;border:0}
-    #themeLivePreviewWrap [role=status]:not([hidden]) {position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:var(--bg);text-align:center}
-    #themeLivePreviewWrap.moving iframe {pointer-events:none}
-    #themeLivePreviewWrap .test-grip {position:absolute;bottom:0;right:0;width:24px;height:24px;cursor:nwse-resize;touch-action:none;background:var(--surface);border-top-left-radius:12px}
-    #themeLivePreviewWrap .test-grip::after {content:"";position:absolute;inset:4px 5px 5px 4px;background:linear-gradient(135deg,transparent 45%,currentColor 46% 52%,transparent 53% 66%,currentColor 67% 73%,transparent 74%);opacity:.65}
     #themesHeader.is-collapsed #toggleThemePreviewBtn { display: none; }
 
     #themesHeader:hover .panel-section-title { color: var(--text); }
@@ -27134,7 +27110,7 @@ if (text) {
           <div class="panel-section-head is-collapsed" id="themesHeader">
             <h4 class="panel-section-title" id="customThemesSectionTitle">Темы оформления сайта (0)</h4>
             <div class="theme-actions">
-              <button type="button" id="toggleThemePreviewBtn" role="switch" aria-checked="false" aria-controls="themeLivePreviewWrap">Предпросмотр<span aria-hidden="true"></span></button>
+              <button type="button" id="toggleThemePreviewBtn" role="switch" aria-checked="false" title="Открыть /test в отдельном окне">Предпросмотр<span aria-hidden="true"></span></button>
               <button type="button" id="toggleThemesBtn" class="panel-online-btn" aria-expanded="false" aria-controls="themesBody">Развернуть ▾</button>
             </div>
           </div>
@@ -30979,7 +30955,8 @@ if (text) {
         drawThemePreview();
       };
       let previewWindow = null, previewFrame = null, previewPaint = 0;
-      const previewKey = 'tgtype.panel.testWindow.v1';
+      const previewKey = 'tgtype.panel.testWindow.v2';
+      let openingTest = false, releaseTest = null;
       function drawThemePreview() {
         if (!previewFrame || previewPaint) return;
         previewPaint = requestAnimationFrame(() => {
@@ -30995,77 +30972,74 @@ if (text) {
         });
       }
       function closeTestPreview() {
-        if (!previewWindow) return;
-        previewWindow.dispose();
-        previewWindow.remove();
-        previewWindow = previewFrame = null;
-        cancelAnimationFrame(previewPaint);
-        previewPaint = 0;
-        toggleThemePreviewBtn.setAttribute('aria-checked','false');
+        const pane = previewWindow;
+        if (releaseTest) releaseTest();
+        else previewWindow = previewFrame = null;
+        if (pane && !pane.closed) pane.close();
       }
       panelUnsubs.push(closeTestPreview);
-      function openTestPreview() {
-        const pane = previewWindow = document.createElement('section');
-        pane.id = 'themeLivePreviewWrap';
-        pane.setAttribute('role','dialog');
-        pane.setAttribute('aria-label','Предпросмотр темы на странице /test');
-        pane.innerHTML = `<div class="test-toolbar">
-          <strong>Предпросмотр</strong><span>/test</span>
-          <button type="button" title="Обновить страницу" aria-label="Обновить страницу">↻</button>
-          <button type="button" title="Закрыть" aria-label="Закрыть предпросмотр">×</button>
-        </div><div class="test-content"><div role="status">Загрузка /test…</div></div>
-        <div class="test-grip" title="Изменить размер"></div>`;
-        const bar = pane.firstElementChild, body = bar.nextElementSibling;
-        const status = body.firstElementChild, grip = pane.lastElementChild;
-        const [reload, close] = bar.querySelectorAll('button');
-        const frame = previewFrame = document.createElement('iframe');
+      async function openTestPreview() {
+        if (openingTest) return;
+        openingTest = true;
+        try {
+          let width = 620, height = 720;
+          try {
+            const size = JSON.parse(localStorage.getItem(previewKey));
+            if (size?.width >= 280 && size?.height >= 180) {
+              width = Math.min(size.width, 4096);
+              height = Math.min(size.height, 2160);
+            }
+          } catch {}
+          let pane;
+          if (window.documentPictureInPicture?.requestWindow) {
+            try { pane = await window.documentPictureInPicture.requestWindow({width,height}); }
+            catch { /* Use a regular popup when picture-in-picture is unavailable. */ }
+          }
+          if (!pane) pane = window.open('about:blank','_blank',
+            'popup=yes,resizable=yes,width='+width+',height='+height);
+          if (!pane || pane.closed) {
+            showToast('Разрешите всплывающие окна для сайта и включите предпросмотр снова.');
+            return;
+          }
+          if (!toggleThemePreviewBtn.isConnected) { pane.close(); return; }
+          previewWindow = pane;
+          mountTestPreview(pane);
+        } catch (error) {
+          closeTestPreview();
+          console.error(error);
+          showToast('Не удалось открыть окно предпросмотра.');
+        } finally { openingTest = false; }
+      }
+      function mountTestPreview(pane) {
+        const doc = pane.document;
+        doc.title = 'Предпросмотр темы · /test';
+        doc.documentElement.lang = 'ru';
+        const style = doc.createElement('style');
+        style.textContent = `
+          html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block;overflow:hidden}
+          body{background:#15181f;color:#e2e6ed;font:14px system-ui}
+          [role=status]:not([hidden]){position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:22px;background:#15181f}
+          button{position:fixed;top:10px;right:12px;border:1px solid #495463;background:#202632;color:white;border-radius:9px;font:20px system-ui;width:34px;height:34px;cursor:pointer;opacity:.65}
+          button:hover,button:focus{opacity:1}`;
+        doc.head.append(style);
+        const body = doc.body;
+        const frame = previewFrame = doc.createElement('iframe');
         frame.title = 'Страница /test в редактируемой теме';
         frame.dataset.themeTest = '1';
         frame.themeDraft = buildDraftThemeObject();
-        let geometry = {x:innerWidth-596,y:54,w:560,h:Math.min(690,innerHeight-90)};
-        try {
-          const saved = JSON.parse(localStorage.getItem(previewKey));
-          if (saved && Object.keys(geometry).every(k => Number.isFinite(saved[k]))) geometry = saved;
-        } catch {}
-        function place(rect) {
-          const maxW = Math.max(1,document.documentElement.clientWidth-16), maxH = Math.max(1,innerHeight-16);
-          const w = Math.min(maxW,Math.max(300,rect.w)), h = Math.min(maxH,Math.max(190,rect.h));
-          const x = Math.max(8,Math.min(rect.x,maxW+8-w)), y = Math.max(8,Math.min(rect.y,maxH+8-h));
-          geometry = {x,y,w,h};
-          Object.assign(pane.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
-        }
-        const constrain = () => place(geometry);
-        const remember = () => { try { localStorage.setItem(previewKey,JSON.stringify(geometry)); } catch {} };
-        for (const handle of [bar,grip]) {
-          let start;
-          handle.addEventListener('pointerdown', e => {
-            if (start || e.button !== 0 || e.target.closest('button')) return;
-            e.preventDefault();
-            handle.setPointerCapture(e.pointerId);
-            start = {...geometry,id:e.pointerId,px:e.clientX,py:e.clientY};
-            pane.classList.add('moving');
-          });
-          handle.addEventListener('pointermove', e => {
-            if (!start || e.pointerId !== start.id) return;
-            const dx = e.clientX-start.px, dy = e.clientY-start.py;
-            if (handle === bar) place({...start,x:start.x+dx,y:start.y+dy});
-            else place({...start,w:Math.min(start.w+dx,document.documentElement.clientWidth-start.x-8),
-              h:Math.min(start.h+dy,innerHeight-start.y-8)});
-          });
-          handle.addEventListener('lostpointercapture', e => {
-            if (start?.id !== e.pointerId) return;
-            start = null;
-            pane.classList.remove('moving');
-            remember();
-          });
-        }
+        const status = doc.createElement('div');
+        status.setAttribute('role','status');
+        const reload = doc.createElement('button');
+        reload.title = 'Обновить /test';
+        reload.textContent = '↻';
+        body.append(status,reload);
         let timeout;
         function loadTest() {
           clearTimeout(timeout);
           status.hidden = false;
           status.textContent = 'Загрузка /test…';
           timeout = setTimeout(() => { status.textContent = 'Не удалось загрузить /test. Нажмите ↻ для повтора.'; },20000);
-          frame.src = '/test';
+          frame.src = new URL('/test', location.origin).href;
         }
         frame.addEventListener('load', () => {
           if (frame !== previewFrame) return;
@@ -31084,19 +31058,38 @@ if (text) {
           },true);
           drawThemePreview();
         });
-        close.onclick = closeTestPreview;
         reload.onclick = loadTest;
-        pane.dispose = () => {
+        let sizeTimer;
+        function rememberSize() {
+          if (pane.closed) return;
+          try {
+            localStorage.setItem(previewKey,JSON.stringify({width:pane.innerWidth,height:pane.innerHeight}));
+          } catch {}
+        }
+        function resized() {
+          clearTimeout(sizeTimer);
+          sizeTimer = setTimeout(rememberSize,250);
+        }
+        function release() {
+          if (previewWindow !== pane) return;
           clearTimeout(timeout);
-          window.removeEventListener('resize',constrain);
-          remember();
-        };
-        window.addEventListener('resize',constrain);
-        constrain();
+          clearTimeout(sizeTimer);
+          rememberSize();
+          pane.removeEventListener('resize',resized);
+          pane.removeEventListener('pagehide',release);
+          window.removeEventListener('pagehide',closeTestPreview);
+          cancelAnimationFrame(previewPaint);
+          previewPaint = 0;
+          releaseTest = previewFrame = previewWindow = null;
+          toggleThemePreviewBtn.setAttribute('aria-checked','false');
+        }
+        releaseTest = release;
+        pane.addEventListener('resize',resized);
+        pane.addEventListener('pagehide',release);
+        window.addEventListener('pagehide',closeTestPreview);
         toggleThemePreviewBtn.setAttribute('aria-checked','true');
         loadTest();
         body.prepend(frame);
-        document.body.append(pane);
       }
 
       const themesHeader = wrap.querySelector('#themesHeader');
