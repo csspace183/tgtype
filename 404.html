@@ -10662,6 +10662,7 @@
 
     // Живая синхронизация заголовка и текста между открытыми вкладками одной статьи
     const tabSyncChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('tgtype_live_sync') : null;
+    let backupSession = null, backupTimer = 0;
     let isApplyingRemoteLiveEdit = false;
         let lastBroadcastOutsideSig = null;
     function getOutsideCodeSignature() {
@@ -10795,6 +10796,7 @@
         (hasNewPostContent() || window.__activeImgbbUploads > 0 || window.__activeCloudUploads > 0);
     }
     function saveDraftToLocal() {
+      if(currentSlug && !isViewMode) scheduleArticleBackup();
       clearTimeout(draftSaveTimer);
       if (!pathSlug && !currentSlug && !isViewMode) {
         const state = document.getElementById('newDraftState')?.dataset.state;
@@ -10948,6 +10950,10 @@
       }
 
       actionBtn.disabled = justCaptured === true || !hasUnsavedChanges();
+      if(currentSlug && !isApplyingRemoteLiveEdit && backupSession?.seconds){
+        if(actionBtn.disabled) cancelBackupTimer();
+        else if(!backupSession.busy || !backupTimer) scheduleArticleBackup();
+      }
     }
         function syncNewPostAuthorPickerUI() {
       const pickWrap = document.getElementById('newPostAuthorPickWrap');
@@ -39325,11 +39331,48 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     backupMenu.id = 'backupMenu';
     backupMenu.hidden = true;
     document.body.append(backupMenu);
-    let backupSession = null, backupTimer = 0;
+
     new MutationObserver(centerBackupLabel).observe(actionBtn, {
       attributes:true, attributeFilter:['disabled','style','class','hidden']
     });
-    const backupIntervals = [15,30,60,300];
+    const backupIntervals = [3,15,60,300];
+    function backupDelay(value){
+      if(value===1)return 3;
+      if(value===30)return 15;
+      if(value===5)return 3;
+      return backupIntervals.includes(value)?value:15;
+    }
+    function cancelBackupTimer(){
+      clearTimeout(backupTimer);
+      backupTimer=0;
+      if(backupSession)backupSession.firstEdit=null;
+    }
+    function scheduleArticleBackup(){
+      const s=backupSession;
+      if(!s?.seconds || s.conflict || isViewMode || isApplyingRemoteLiveEdit || s.slug!==currentSlug)return;
+      const now=Date.now();
+      if(s.firstEdit==null)s.firstEdit=now;
+      const due=Math.min(now+s.seconds*1000,s.firstEdit+Math.max(60000,s.seconds*1000));
+      clearTimeout(backupTimer);
+      const epoch=s.epoch;
+      const attempt=async()=>{
+        if(backupSession!==s || epoch!==s.epoch || !s.seconds || s.conflict || !backupAllowed())return;
+        backupTimer=0;
+        if(s.busy || isApplyingRemoteLiveEdit || window.__activeCloudUploads || window.__activeImgbbUploads ||
+           actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')){
+          backupTimer=setTimeout(attempt,1000);
+          return;
+        }
+        s.firstEdit=null;
+        await writeBackup();
+        if(backupSession!==s || epoch!==s.epoch || !s.seconds || s.conflict || backupTimer)return;
+        if(s.error && hasUnsavedChanges() && !s.manualRequired){
+          backupTimer=setTimeout(attempt,30000);
+        }
+      };
+      backupTimer=setTimeout(attempt,Math.max(0,due-now));
+    }
+
     function backupAllowed(){
       return !!backupSession && !isViewMode && currentSlug === backupSession.slug &&
         currentUser?.uid === backupSession.uid && canEditArticleNow() &&
@@ -39341,7 +39384,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       backupLabel.setAttribute('aria-expanded','false');
     }
     function stopEditBackup(clear){
-      clearInterval(backupTimer);
+      cancelBackupTimer();
       backupSession?.unsubscribe?.();
       delete backupCloud.dataset.error;
       delete backupCloud.dataset.busy;
@@ -39384,10 +39427,12 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       if(!s?.seconds || s.busy || !backupAllowed() || s.conflict || isApplyingRemoteLiveEdit ||
          actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved') ||
          window.__activeCloudUploads || window.__activeImgbbUploads || !hasUnsavedChanges())return;
+      s.manualRequired=true;
       if(!titleEl.innerText.trim())return articleSaveError(s,'Для автосохранения нужен заголовок.');
       if(metaInfoEl.dataset.chosenAuthor || (isAdmin(currentUser)&&metaInfoEl.innerText.trim()!==initialSnapshot.meta))
         return articleSaveError(s,'Изменения автора или подписи нужно опубликовать вручную.');
       if(storyEl.querySelector('[src^="blob:"],.tg-img-edit-placeholder'))return articleSaveError(s,'Дождитесь загрузки медиа перед сохранением.');
+      s.manualRequired=false;
       const version=currentArticleUpdatedAt, epoch=s.epoch;
       const active=()=>backupSession===s && s.epoch===epoch && s.seconds && backupAllowed() && currentArticleUpdatedAt===version;
       s.busy=true;
@@ -39449,11 +39494,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         s.error='';
         delete backupCloud.dataset.error;
         if(s.seconds){
+          if(hasUnsavedChanges() && !backupTimer)scheduleArticleBackup();
           renderBackup(s.seconds);
           backupLabel.title='Сохранено в Firebase в '+new Date().toLocaleTimeString('ru');
         }
         recordFirestoreOps(1,2+count);
       }catch(e){
+        s.manualRequired=!!e.userMessage;
         if(active())articleSaveError(s,e.userMessage||'Не удалось сохранить в Firebase. Правки остались в редакторе.');
       }finally{
         s.busy=false;
@@ -39462,7 +39509,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     }
     function configureBackup(seconds){
       if(!backupSession)return;
-      clearInterval(backupTimer);
+      cancelBackupTimer();
       const on=backupAllowed() && backupIntervals.includes(seconds);
       backupSession.epoch++;
       backupSession.error='';
@@ -39471,7 +39518,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       backupLabel.dataset.on=String(on);
       renderBackup(backupSession.seconds);
       backupLabel.title='Настройки автосохранения';
-      if(on)backupTimer=setInterval(writeBackup,seconds*1000);
+      if(on && hasUnsavedChanges())scheduleArticleBackup();
     }
     function startEditBackup(){
       stopEditBackup(false);
@@ -39479,13 +39526,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const uid=currentUser.uid;
       const id='p_'+encodeURIComponent(currentSlug).replaceAll('.', '%2E');
       const s=backupSession={uid,slug:currentSlug,epoch:0,
-        pref:'tg.publish.v1:'+uid+':'+currentSlug,seconds:0,interval:60,id,
+        pref:'tg.publish.v1:'+uid+':'+currentSlug,seconds:0,interval:15,id,
         ref:db.collection('user_private').doc(uid)};
       backupLabel.dataset.session="active";
       backupLabel.hidden=false;
       function apply(value){
         if(backupSession!==s)return;
-        s.interval=backupIntervals.includes(value?.interval)?value.interval:60;
+        s.interval=backupDelay(value?.interval);
         const seconds=value?.enabled===true && backupAllowed()?s.interval:0;
         if(seconds!==s.seconds) configureBackup(seconds);
         if(!backupMenu.hidden)openBackupMenu();
@@ -39508,7 +39555,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         configureBackup(0);
         backupMenu.innerHTML='<b>Автосохранение</b><small>Доступно с Premium и администраторам.</small><a href="/premium">Подробнее о Premium</a>';
       }else{
-        backupMenu.innerHTML='<header>Автосохранение<button type="button" id="backupSwitch" role="switch" aria-label="Автосохранение" aria-checked="'+enabled+'"></button></header><small>Интервал</small><div id="backupTimes"></div><small>Настройка действует только для этой страницы.<br>Изменения сохраняются и публикуются автоматически.</small>';
+        backupMenu.innerHTML='<header>Автосохранение<button type="button" id="backupSwitch" role="switch" aria-label="Автосохранение" aria-checked="'+enabled+'"></button></header><small>Интервал</small><div id="backupTimes"></div><small>Настройка сохраняется только для этой страницы.<br>Изменения публикуются после выбранной паузы, а при непрерывном вводе — раз в '+(s.interval===300?'5 минут':'минуту')+'.</small>';
         const choose=n=>{
           if(!backupAllowed())return closeBackupMenu();
           if(n)s.interval=n;
