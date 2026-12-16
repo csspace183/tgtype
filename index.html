@@ -38529,7 +38529,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       window.addEventListener('pagehide',close);
     })();
     let blogRevision = 0;
-    const blogCacheKey = 'tgtype.blog.first.v1';
+    const blogCacheKey = 'tgtype.blog.first.v2';
     function clearBlogCache() {
       try { sessionStorage.removeItem(blogCacheKey); } catch {}
     }
@@ -38887,6 +38887,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         let blogTagsSortMode = 'popular';
         let blogTagsExpanded = false;
 
+        let tagSignature = '';
         function renderBlogTagsBar(sourcePosts) {
           const tagStats = Array.isArray(sourcePosts) ? new Map() : sourcePosts;
           if (Array.isArray(sourcePosts)) {
@@ -38903,6 +38904,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           });
           }
           currentTagStats = tagStats;
+          const signature = JSON.stringify([blogTagsExpanded,blogTagsSortMode,activeTagFilter,[...tagStats]]);
+          if (signature === tagSignature) return;
+          tagSignature = signature;
           if (tagStats.size === 0 && !activeTagFilter) {
             tagsFilterRow.style.display = 'none';
             tagsFilterRow.innerHTML = '';
@@ -38971,6 +38975,130 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           }
         }
       let currentTagStats = new Map();
+        const globeSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
+        const lockSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+
+        function updateAccessUI(wrap, isPrivate) {
+          const btn = wrap.querySelector('.access-pill');
+          const checks = wrap.querySelectorAll('.access-opt-check');
+          btn.classList.toggle('is-private', Boolean(isPrivate));
+          btn.innerHTML = isPrivate
+            ? `${lockSvg}<span>Ограниченный доступ</span><span class="chevron">▾</span>`
+            : `${globeSvg}<span>Открытый доступ</span><span class="chevron">▾</span>`;
+          if (checks[0]) checks[0].textContent = isPrivate ? '' : '✓';
+          if (checks[1]) checks[1].textContent = isPrivate ? '✓' : '';
+        }
+
+      // One layout for the inert session snapshot and the verified Firestore rows.
+      const blogRows = new Map();
+      function buildBlogRow(post) {
+        const {title:cleanTitle,ownerName,dateStr,isOwnerBanned,canPinPosts,isPinned}=post;
+        const ownerLow=ownerName.toLowerCase();
+        const ownerEmojiStr=extractSingleEmoji(post.emoji || '');
+            const ownerEmojiHtml = ownerEmojiStr
+              ? window.buildAuthorEmojiBadgeHtml(ownerEmojiStr, ownerLow.replace(/"/g, ''), String(post.ownerUid || '').replace(/"/g, '')).replace('class="nick-emoji-popover"', 'class="nick-emoji-popover" style="left:0; transform:none;"')
+              : '';
+
+            const authorHtml = isOwnerBanned
+              ? `<span class="banned-author-tag" title="Аккаунт забанен">${escapeHtml(ownerName)}</span>${ownerEmojiHtml}`
+              : `<b>${escapeHtml(ownerName)}</b>${ownerEmojiHtml}`;
+            const authorPart = adminMode ? ` • Автор: ${authorHtml}` : '';
+            const pinSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z" transform="rotate(45 12 12)"/></svg>';
+            const pinBtnHtml = canPinPosts
+              ? `<button type="button" class="post-pin-btn${isPinned ? ' is-pinned' : ''}" title="${isPinned ? 'Открепить публикацию' : 'Закрепить вверху списка'}">${pinSvg}</button>`
+              : '';
+            const eyeSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+            const viewsPart = adminMode ? ` • <button type="button" class="blog-views-link" title="Показать историю просмотров">${eyeSvg}<span>${Number(post.views) || 0}</span></button>` : '';
+            const li = document.createElement('li');
+            li.className = 'post-item';
+            li.innerHTML = `
+              <div class="post-info">
+                <div class="post-title-row">
+                  <a href="/${encodeURIComponent(post.id)}">${escapeHtml(cleanTitle)}</a>
+                  ${pinBtnHtml}
+                </div>
+
+                <div class="post-meta">/${escapeHtml(post.id)}${authorPart} • ${escapeHtml(dateStr)}${viewsPart}</div>
+              </div>
+
+              <div class="post-actions">
+                <div class="access-wrap">
+                  <button class="access-pill" type="button"></button>
+                  <div class="tg-motion-1 access-dropdown">
+                    <div class="access-dropdown-header">Параметры доступа</div>
+                    <button class="access-option" type="button" data-private="false">
+                      <span class="access-opt-icon">${globeSvg}</span>
+                      <span class="access-opt-text">
+                        <div class="access-opt-title">Открытый доступ</div>
+                        <div class="access-opt-desc">Посмотреть сможет любой по ссылке</div>
+                      </span>
+                      <span class="access-opt-check"></span>
+                    </button>
+                    <button class="access-option" type="button" data-private="true">
+                      <span class="access-opt-icon">${lockSvg}</span>
+                      <span class="access-opt-text">
+                        <div class="access-opt-title">Ограниченный доступ</div>
+                        <div class="access-opt-desc">Статья доступна только вам</div>
+                      </span>
+                      <span class="access-opt-check"></span>
+                    </button>
+                  </div>
+                </div>
+                ${adminMode ? `
+                <div class="access-wrap mod-wrap">
+                  <button class="mod-pill" type="button">Бан <span class="chevron">▾</span></button>
+                  <div class="access-dropdown mod-dropdown">
+                    <div class="access-dropdown-header">Действия модератора</div>
+                    <button class="access-option mod-ban-user" type="button">
+                      <span class="access-opt-text">
+                        <div class="access-opt-title">Забанить аккаунт</div>
+                        <div class="access-opt-desc">${escapeHtml(ownerName)}</div>
+                      </span>
+                    </button>
+                    <button class="access-option mod-ban-ip" type="button">
+                      <span class="access-opt-text">
+                        <div class="access-opt-title">Забанить IP</div>
+                        <div class="access-opt-desc"></div>
+                      </span>
+                    </button>
+                    <button class="access-option mod-ban-ua" type="button">
+                      <span class="access-opt-text">
+                        <div class="access-opt-title">Забанить User-Agent</div>
+                        <div class="access-opt-desc"></div>
+                      </span>
+                    </button>
+                                        <button class="access-option mod-del-all" type="button" style="border-top:1px solid var(--border-light);">
+                      <span class="access-opt-text">
+                        <div class="access-opt-title" style="color:#d9534f;">Удалить все публикации автора</div>
+                        <div class="access-opt-desc">Удалить все статьи этого пользователя</div>
+                      </span>
+                    </button>
+                    <button class="access-option mod-del-acc" type="button">
+                      <span class="access-opt-text">
+                        <div class="access-opt-title" style="color:#d9534f;">Удалить аккаунт</div>
+                        <div class="access-opt-desc">${escapeHtml(ownerName)}</div>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                ` : ''}
+                <button class="mini-btn copy-btn" type="button">Копировать ссылку</button>
+                <button class="mini-btn del del-btn" type="button">Удалить</button>
+              </div>
+            `;
+
+        updateAccessUI(li.querySelector('.access-wrap:not(.mod-wrap)'),post.isPrivate);
+        return li;
+      }
+      function blogRowKey(row) {
+        return JSON.stringify([row.title,row.ownerName,row.ownerUid,row.dateStr,row.emoji,row.isOwnerBanned,
+          row.canPinPosts,row.isPinned,row.isPrivate]);
+      }
+      function lockBlogRow(item,locked) {
+        item.querySelectorAll('button').forEach(button=>{button.disabled=locked;});
+        item.querySelectorAll('.post-actions,.author-emoji-info-wrap').forEach(block=>{block.inert=locked;});
+      }
       const cachedItems = [];
       const cachedList = document.createElement('ul');
       searchInput.value = initialAuthorFilter;
@@ -38980,7 +39108,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           const tags = Array.isArray(row.tags) ? row.tags : [];
           const matches = !q || (row.title + ' ' + row.meta).toLowerCase().includes(q) ||
             tags.some(t => String(t).includes(q));
-          item.style.display = matches && (!activeTagFilter || tags.includes(activeTagFilter)) ? '' : 'none';
+          const author = row.ownerName.toLowerCase();
+          const selected = adminOnlyMine ? getSelectedImpersonateAuthor().toLowerCase() : '';
+          const mine = selected && selected !== ADMIN_LOGIN
+            ? selected === author : row.ownerUid === viewer.uid || author === ADMIN_LOGIN;
+          const hidden = adminMode && hidePins && (row.isPinned || ownAccounts.has(author));
+          item.style.display = matches && !hidden && (!adminOnlyMine || mine) &&
+            (!activeTagFilter || tags.includes(activeTagFilter)) ? '' : 'none';
         }
         renderBlogTagsBar(currentTagStats);
       };
@@ -38992,13 +39126,10 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           currentTagStats = new Map(cache.stats);
           for (const row of cache.rows.slice(0,blogPageSize)) {
             if (typeof row.id !== 'string' || !row.id || /[\\/]/.test(row.id) || /^\.{1,2}$/.test(row.id)) continue;
-            const item = document.createElement('li');
-            item.className = 'post-item';
-            item.innerHTML = '<div class="post-info"><div class="post-title-row"><a></a></div><div class="post-meta"></div></div>';
-            const link = item.querySelector('a');
-            link.textContent = row.title;
-            link.href = '/' + encodeURIComponent(row.id);
-            item.querySelector('.post-meta').textContent = row.meta;
+            if (blogRows.has(row.id) || !['ownerName','ownerUid','title','dateStr','emoji','meta'].every(k=>typeof row[k]==='string')) continue;
+            const item = buildBlogRow(row);
+            lockBlogRow(item,true);
+            blogRows.set(row.id,{item,key:blogRowKey(row),views:row.views});
             cachedItems.push({item,row});
             cachedList.appendChild(item);
           }
@@ -39007,6 +39138,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       if (cachedList.childElementCount) {
         renderBlogTagsBar(currentTagStats);
         storyEl.after(searchInput,tagsFilterRow,cachedList);
+        cachedList.setAttribute('aria-busy','true');
         setStatus('Обновление публикаций…');
         hideLoader();
       } else setStatus('Загрузка публикаций...');
@@ -39016,7 +39148,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         searchInput.remove();
         cachedItems.length = 0;
       }
-      refreshPinOrder = removeCachedPage;
+      refreshPinOrder = () => applyFilter();
       try {
                 const BLOG_PAGE_STEP = blogPageSize;
         const posts = [];
@@ -39080,7 +39212,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
         let snap = null;
         try {
-          snap = await buildPagedMetaQuery(null, true).get();
+          snap = await buildPagedMetaQuery(null, true).get({source:'server'});
           if (!live()) return;
           recordFirestoreOps(snap.size || 1, 0);
           if (snap.docs.length === BLOG_PAGE_STEP) {
@@ -39091,7 +39223,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           if (!live()) return;
           if (['permission-denied','unauthenticated','unavailable','deadline-exceeded'].includes(orderErr.code)) throw orderErr;
           isServerOrdered = false;
-          snap = await buildPagedMetaQuery(null, false).get();
+          snap = await buildPagedMetaQuery(null, false).get({source:'server'});
           if (!live()) return;
           recordFirestoreOps(snap.size || 1, 0);
           hasMoreServerPosts = false;
@@ -39103,7 +39235,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           if (!adminMode) {
             fullQuery = fullQuery.where('ownerUid', '==', currentUser.uid);
           }
-          const fullSnap = await fullQuery.get();
+          const fullSnap = await fullQuery.get({source:'server'});
           recordFirestoreOps(fullSnap.size || 1, 0);
           if (!live()) return;
           if (fullSnap.empty) {
@@ -39150,7 +39282,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         posts.sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         const bannedUidSet = new Set(), bannedIpSet = new Set(), bannedUaSet = new Set();
         let bansReady = !adminMode;
-        const ul = document.createElement('ul');
+        const ul = cachedList;
         ul.className = 'posts-list';
         const mounted = () => live() && ul.isConnected;
         let repaintTimer = 0;
@@ -39174,25 +39306,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           }).catch(() => {});
         }
 
-        const globeSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
-        const lockSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
-
         function closeAllAccessMenus() {
           document.querySelectorAll('.access-dropdown.open').forEach(d => d.classList.remove('open'));
         }
         document.addEventListener('click', closeAllAccessMenus);
 
-        function updateAccessUI(wrap, isPrivate) {
-          const btn = wrap.querySelector('.access-pill');
-          const checks = wrap.querySelectorAll('.access-opt-check');
-          btn.classList.toggle('is-private', Boolean(isPrivate));
-          btn.innerHTML = isPrivate
-            ? `${lockSvg}<span>Ограниченный доступ</span><span class="chevron">▾</span>`
-            : `${globeSvg}<span>Открытый доступ</span><span class="chevron">▾</span>`;
-          if (checks[0]) checks[0].textContent = isPrivate ? '' : '✓';
-          if (checks[1]) checks[1].textContent = isPrivate ? '✓' : '';
-        }
-        updateBlogHeaderUI();
         const blogTodayStart = new Date();
         blogTodayStart.setHours(0, 0, 0, 0);
         const blogTodayStartTs = blogTodayStart.getTime();
@@ -39204,7 +39322,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           loadMoreBtn.disabled = true;
           loadMoreBtn.textContent = 'Загрузка...';
           try {
-            const nextSnap = await buildPagedMetaQuery(lastCursorDoc, !fetchAllRemaining).get();
+            const nextSnap = await buildPagedMetaQuery(lastCursorDoc, !fetchAllRemaining).get({source:'server'});
             recordFirestoreOps(nextSnap.size || 1, 0);
             if (!mounted()) return;
             const beforePage=posts.length;
@@ -39269,7 +39387,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
           const cacheRows = [];
           const saveFirst = !adminOnlyMine && scope() === firstScope && filterText === initialAuthorFilter;
-          ul.innerHTML = '';
+          const nextRows = new Map();
+          const order = [];
           let count = 0;
           const viewerUid = currentUser?.uid || '';
           const selectedAuthorLow = getSelectedImpersonateAuthor().toLowerCase();
@@ -39326,101 +39445,42 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             const fullUrl = `${window.location.origin}/${post.id}`;
                         const isOwnerBanned = adminMode && post.ownerUid && bannedUidSet.has(post.ownerUid);
                         const ownerLow = String(ownerName || '').trim().toLowerCase();
-            const ownerEmojiStr = getUserNickEmoji(ownerLow);
-            const ownerEmojiHtml = ownerEmojiStr
-              ? window.buildAuthorEmojiBadgeHtml(ownerEmojiStr, ownerLow, post.ownerUid || '').replace('class="nick-emoji-popover"', 'class="nick-emoji-popover" style="left:0; transform:none;"')
-              : '';
-
-            const authorHtml = isOwnerBanned
-              ? `<span class="banned-author-tag" title="Аккаунт забанен">${escapeHtml(ownerName)}</span>${ownerEmojiHtml}`
-              : `<b>${escapeHtml(ownerName)}</b>${ownerEmojiHtml}`;
-            const authorPart = adminMode ? ` • Автор: ${authorHtml}` : '';
             const canPinPosts = adminMode || isLoginPremiumNow(getLoginName(currentUser));
-            const isPinned = canPinPosts && Number(post.pinnedAt) > 0;
-            const pinSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z" transform="rotate(45 12 12)"/></svg>';
-            const pinBtnHtml = canPinPosts
-              ? `<button type="button" class="post-pin-btn${isPinned ? ' is-pinned' : ''}" title="${isPinned ? 'Открепить публикацию' : 'Закрепить вверху списка'}">${pinSvg}</button>`
-              : '';
-            const eyeSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
-            const viewsPart = adminMode ? ` • <button type="button" class="blog-views-link" title="Показать историю просмотров">${eyeSvg}<span>${Number(post.views) || 0}</span></button>` : '';
-            const li = document.createElement('li');
-            li.className = 'post-item';
-            li.innerHTML = `
-              <div class="post-info">
-                <div class="post-title-row">
-                  <a href="/${post.id}">${escapeHtml(cleanTitle)}</a>
-                  ${pinBtnHtml}
-                </div>
-
-                <div class="post-meta">/${post.id}${authorPart} • ${dateStr}${viewsPart}</div>
-              </div>
-
-              <div class="post-actions">
-                <div class="access-wrap">
-                  <button class="access-pill" type="button"></button>
-                  <div class="tg-motion-1 access-dropdown">
-                    <div class="access-dropdown-header">Параметры доступа</div>
-                    <button class="access-option" type="button" data-private="false">
-                      <span class="access-opt-icon">${globeSvg}</span>
-                      <span class="access-opt-text">
-                        <div class="access-opt-title">Открытый доступ</div>
-                        <div class="access-opt-desc">Посмотреть сможет любой по ссылке</div>
-                      </span>
-                      <span class="access-opt-check"></span>
-                    </button>
-                    <button class="access-option" type="button" data-private="true">
-                      <span class="access-opt-icon">${lockSvg}</span>
-                      <span class="access-opt-text">
-                        <div class="access-opt-title">Ограниченный доступ</div>
-                        <div class="access-opt-desc">Статья доступна только вам</div>
-                      </span>
-                      <span class="access-opt-check"></span>
-                    </button>
-                  </div>
-                </div>
-                ${adminMode ? `
-                <div class="access-wrap mod-wrap">
-                  <button class="mod-pill" type="button">Бан <span class="chevron">▾</span></button>
-                  <div class="access-dropdown mod-dropdown">
-                    <div class="access-dropdown-header">Действия модератора</div>
-                    <button class="access-option mod-ban-user" type="button">
-                      <span class="access-opt-text">
-                        <div class="access-opt-title">Забанить аккаунт</div>
-                        <div class="access-opt-desc">${escapeHtml(ownerName)}</div>
-                      </span>
-                    </button>
-                    <button class="access-option mod-ban-ip" type="button">
-                      <span class="access-opt-text">
-                        <div class="access-opt-title">Забанить IP</div>
-                        <div class="access-opt-desc">${post.ip ? renderIpWithFlagHtml(post.ip, post.countryCode) : 'IP не записан'}</div>
-                      </span>
-                    </button>
-                    <button class="access-option mod-ban-ua" type="button">
-                      <span class="access-opt-text">
-                        <div class="access-opt-title">Забанить User-Agent</div>
-                        <div class="access-opt-desc">${escapeHtml(post.userAgent ? formatShortUserAgent(post.userAgent) : 'Не записан')}</div>
-                      </span>
-                    </button>
-                                        <button class="access-option mod-del-all" type="button" style="border-top:1px solid var(--border-light);">
-                      <span class="access-opt-text">
-                        <div class="access-opt-title" style="color:#d9534f;">Удалить все публикации автора</div>
-                        <div class="access-opt-desc">Удалить все статьи этого пользователя</div>
-                      </span>
-                    </button>
-                    <button class="access-option mod-del-acc" type="button">
-                      <span class="access-opt-text">
-                        <div class="access-opt-title" style="color:#d9534f;">Удалить аккаунт</div>
-                        <div class="access-opt-desc">${escapeHtml(ownerName)}</div>
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                ` : ''}
-                <button class="mini-btn copy-btn" type="button">Копировать ссылку</button>
-                <button class="mini-btn del del-btn" type="button">Удалить</button>
-              </div>
-            `;
+            const previous = blogRows.get(post.id);
+            const row = {
+              id:post.id, tags:postTags, title:cleanTitle, dateStr,
+              ownerName:adminMode ? ownerName : '', ownerUid:adminMode ? String(post.ownerUid || '') : '',
+              emoji:adminMode ? getUserNickEmoji(ownerLow) || '' : '',
+              isOwnerBanned:!!isOwnerBanned, canPinPosts:!!canPinPosts,
+              isPinned:canPinPosts && Number(post.pinnedAt)>0,
+              views:adminMode ? Number(post.views)||0 : 0, isPrivate:!!post.isPrivate,
+              meta:'/'+post.id+(adminMode?' • Автор: '+ownerName:'')+' • '+dateStr
+            };
+            if (saveFirst && cacheRows.length < BLOG_PAGE_STEP) cacheRows.push(row);
+            const key = blogRowKey(row);
+            const reuse = previous && previous.key===key && (!previous.post || previous.post===post);
+            const li = reuse ? previous.item : buildBlogRow(row);
+            const entry = reuse ? previous : {item:li,key};
+            order.push(li);
+            nextRows.set(post.id,entry);
+            if (reuse && entry.views!==row.views) {
+              const views = li.querySelector('.blog-views-link span');
+              if (views) views.textContent=String(row.views);
+            }
+            entry.views=row.views;
+            if (entry.post) {
+              if (entry.bansReady !== bansReady) entry.refreshMod?.();
+              return;
+            }
+            entry.post=post;
+            if (reuse) {
+              li.style.removeProperty('display');
+              lockBlogRow(li,false);
+            }
+            if (adminMode) {
+              li.querySelector('.mod-ban-ip .access-opt-desc').innerHTML = post.ip ? renderIpWithFlagHtml(post.ip,post.countryCode) : 'IP не записан';
+              li.querySelector('.mod-ban-ua .access-opt-desc').textContent = post.userAgent ? formatShortUserAgent(post.userAgent) : 'Не записан';
+            }
             const blogViewsBtn = li.querySelector('.blog-views-link');
             if (blogViewsBtn) {
               blogViewsBtn.addEventListener('click', async () => {
@@ -39486,8 +39546,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
                 });
               }
 
-              banUserBtn.disabled = !bansReady;
-              const refreshModLabels = () => {
+              const refreshModLabels = entry.refreshMod = () => {
+                entry.bansReady = bansReady;
+                banUserBtn.disabled = !bansReady;
 
                 const uBanned = post.ownerUid && bannedUidSet.has(post.ownerUid);
                 const iKey = post.ip && post.ip !== 'не определён' ? ipToDocKey(post.ip) : '';
@@ -39665,7 +39726,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             const accessWrap = li.querySelector('.access-wrap:not(.mod-wrap)');
             const accessBtn = accessWrap.querySelector('.access-pill');
             const dropdown = accessWrap.querySelector('.access-dropdown');
-            updateAccessUI(accessWrap, Boolean(post.isPrivate));
+
 
             accessBtn.addEventListener('click', (e) => {
               e.stopPropagation();
@@ -39691,9 +39752,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
                                    post.isPrivate = nextState;
 
                   updateAccessUI(accessWrap, nextState);
-                  if (!adminMode || adminOnlyMine) {
-                    renderList(searchInput.value);
-                  }
+                  renderList(searchInput.value,true);
                   const actor = getLoginName(currentUser);
 
                   const accessMsg = nextState ? `Закрыт доступ к статье (/${post.id})` : `Открыт доступ к статье (/${post.id})`;
@@ -39756,6 +39815,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
                 const idx = posts.indexOf(post);
                 if (idx > -1) posts.splice(idx, 1);
                 if (posts.length === 0) {
+                  clearBlogCache();
                   searchInput.remove();
                   ul.remove();
                   setStatus('Здесь пока пусто — вы ещё ничего не опубликовали.');
@@ -39765,11 +39825,20 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               }, 240);
 
             });
-            if (saveFirst && cacheRows.length < BLOG_PAGE_STEP)
-              cacheRows.push({id:post.id,tags:postTags,title:cleanTitle.slice(0,300),meta:'/' + post.id + (adminMode ? ' • Автор: ' + ownerName : '') + ' • ' + dateStr});
-            ul.appendChild(li);
             window.bindAuthorEmojiPopover(li);
           });
+          // Keep the list, input and unchanged rows mounted, including after a filter change.
+          for (const [id,old] of blogRows) {
+            if (nextRows.get(id)?.item !== old.item) old.item.remove();
+          }
+          blogRows.clear();
+          for (const [id,entry] of nextRows) blogRows.set(id,entry);
+          let cursor=ul.firstElementChild;
+          for (const item of order) {
+            if (cursor!==item) ul.insertBefore(item,cursor);
+            cursor=item.nextElementSibling;
+          }
+          ul.removeAttribute('aria-busy');
           if (saveFirst && !isFetchingMorePosts) {
             try {
               sessionStorage.setItem(blogCacheKey, JSON.stringify({scope:firstScope,at:Date.now(),stats:[...currentTagStats],rows:cacheRows}));
@@ -39819,7 +39888,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         applyFilter = () => renderList(searchInput.value);
         refreshPinOrder = () => renderList(searchInput.value, true);
         cachedItems.length = 0;
-        if (cachedList.isConnected) cachedList.replaceWith(ul,loadMoreWrap);
+        if (cachedList.isConnected) cachedList.after(loadMoreWrap);
         else storyEl.after(searchInput, tagsFilterRow, ul, loadMoreWrap);
         renderList(searchInput.value);
         countPromise.then(total => {
@@ -39845,6 +39914,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           removeCachedPage();
           clearBlogCache();
         }
+        cachedList.removeAttribute('aria-busy');
         setStatus(cachedList.isConnected ? 'Не удалось обновить публикации. Показан сохранённый список.' : 'Ошибка загрузки списка: ' + e.message, 'error');
       } finally {
         if (live()) hideLoader();
