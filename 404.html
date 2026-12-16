@@ -37581,7 +37581,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       const box = document.createElement('div');
       box.id = 'quickBlog';
       box.hidden = true;
-      box.innerHTML = '<input type="search" placeholder="Название или #тег" aria-label="Название или #тег" autocomplete="off"><div></div>';
+      box.innerHTML = '<input type="search" placeholder="Название, ссылка, #тег" aria-label="Название, ссылка, #тег" autocomplete="off"><div></div>';
       document.body.append(box);
       const [input, list] = box.children;
       box.insertAdjacentHTML('beforeend','<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>');
@@ -37619,7 +37619,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         const tagsOnly = query.startsWith('#');
         const term = query.replace(/^#+/, '').trim();
         const matchTag = p => p.tags.find(tag => normalize(tag).includes(term));
-        matches = query ? rows.filter(p => (!tagsOnly && p.search.includes(query)) || matchTag(p)) : [];
+        let address = query;
+        if (/^https?:\/\//i.test(query) || query.startsWith('/')) {
+          try {
+            address = normalize(decodeURIComponent(new URL(query, location.origin).pathname)).replace(/\/+$/, '');
+          } catch {}
+        }
+        matches = query ? rows.filter(p => matchTag(p) || (!tagsOnly &&
+          (p.search.includes(query) || (address && normalize('/' + p.id).includes(address))))) : [];
         list.hidden = !query;
         list.replaceChildren();
         if (!query) return;
