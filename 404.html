@@ -160,6 +160,9 @@
         const clearCustomProps = () => {
         root.classList.remove('solid-tags', 'outline-tags');
         root.style.removeProperty('--tag-fill');
+        delete root.dataset.readerTag;
+        root.style.removeProperty('--reader-tag');
+        root.style.removeProperty('--reader-ink');
         root.style.removeProperty('--tag-ink');
         root.classList.remove('similar-theme-surfaces', 'no-decorative-borders', 'has-custom-theme', 'has-glass-surfaces', 'has-custom-accent', 'has-head-card', 'has-editor-card', 'no-quote-bar', 'quote-solid');
                       delete root.dataset.codeLayout;
@@ -307,6 +310,10 @@
       root.classList.toggle('solid-tags', !!found.tagFillEnabled);
       root.classList.toggle('outline-tags', !found.tagFillEnabled && !!validHex(found.tagFillColor, ''));
       root.style.setProperty('--tag-fill', tagFill);
+      const readerColor = validHex(found.readerTagColor, validHex(found.accentColor, '#9E86FF'));
+      root.dataset.readerTag = ['border','fill'].includes(found.readerTagStyle) ? found.readerTagStyle : 'text';
+      root.style.setProperty('--reader-tag', readerColor);
+      root.style.setProperty('--reader-ink', window.tagFillInk(readerColor));
       root.style.setProperty('--tag-ink', window.tagFillInk(tagFill));
       root.classList.toggle('no-link-underline', found.linkUnderline === false);
       root.classList.toggle('no-code-numbers', found.codeNumbers === false);
@@ -5500,9 +5507,21 @@
     .theme-palette-item:has(#newThemeCodeLayout option:checked:not([value="standard"])) > [data-standard-code-row] {display:none !important}
     .theme-style-row {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
     .theme-style-row select {width:140px;max-width:100%;padding:5px 8px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:7px;cursor:pointer}
-    html.outline-tags #articleTagsBar :is(.tg-tag-pill,.tg-tag-plain),
+    .tag-role-row {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--row-divider,var(--border-light));padding-top:10px;font-size:13px;font-weight:600}
+    .tag-role-row span {cursor:default}
+    html[data-reader-tag] #articleTagsBar .tg-tag-plain {color:var(--reader-tag);text-decoration:none}
+    html[data-reader-tag="border"] #articleTagsBar .tg-tag-plain,
+    html[data-reader-tag="fill"] #articleTagsBar .tg-tag-plain {
+      --tag-fill:var(--reader-tag);--tag-ink:var(--reader-ink);
+      display:inline-flex;align-items:center;border-radius:999px;padding:2px 9px;font-size:12px;
+      color:var(--tag-fill);border:1px solid color-mix(in srgb,var(--tag-fill) 55%,transparent);
+      background:color-mix(in srgb,var(--tag-fill) 12%,transparent);
+    }
+    html[data-reader-tag="fill"] #articleTagsBar .tg-tag-plain {background:var(--tag-fill);color:var(--tag-ink);border-color:transparent}
+    #authorTagDemo:not(.solid-sample), #readerTagDemo.tg-tag-pill:not(.solid-sample),
+    html.outline-tags #articleTagsBar .tg-tag-pill,
     html.outline-tags .blog-tags-filter-row .tg-tag-pill:not(.is-active),
-    #tagFillSample:not(.solid-sample) {
+    #tagFillSample.tg-tag-pill:not(.solid-sample) {
       display:inline-flex;align-items:center;border-radius:999px;padding:2px 9px;
       color:var(--tag-fill);border:1px solid color-mix(in srgb,var(--tag-fill) 55%,transparent);
       background:color-mix(in srgb,var(--tag-fill) 12%,transparent);
@@ -5510,8 +5529,9 @@
     html.outline-tags .blog-tags-filter-row .tg-tag-pill.is-active {
       color:var(--tag-ink);background:var(--tag-fill);border-color:var(--tag-fill);
     }
-    html.solid-tags #articleTagsBar :is(.tg-tag-pill,.tg-tag-plain),
+    html.solid-tags #articleTagsBar .tg-tag-pill,
     html.solid-tags .blog-tags-filter-row .tg-tag-pill,
+    #authorTagDemo.solid-sample, #readerTagDemo.solid-sample,
     #tagFillSample.solid-sample {
       display:inline-flex; align-items:center; border-radius:999px;
       padding:2px 9px; border:1px solid transparent;
@@ -11201,7 +11221,7 @@
         if (isViewMode) {
           if (canFilterInBlog) {
             const link = document.createElement('a');
-            link.className = 'tg-tag-pill';
+            link.className = currentUser.uid === currentArticleOwner ? 'tg-tag-pill' : 'tg-tag-plain';
             link.href = `/blog?tag=${encodeURIComponent(tag.slice(1))}`;
             link.textContent = tag;
             articleTagsBar.appendChild(link);
@@ -27365,8 +27385,23 @@ if (text) {
                     <span id="newThemeQuoteDimVal" style="font-size:11.5px; font-weight:700; min-width:32px; text-align:right; color:var(--text);">25%</span>
                   </div>
                 </div>
-                <div title="Оформление тегов" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--row-divider,var(--border-light));">
-                  <span style="font-size:12px;color:var(--muted)">Цвет тегов:</span>
+                <div class="tag-role-row">Для всех<span id="readerTagDemo" class="tg-tag-plain">#тег</span></div>
+                <div title="Оформление тегов" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                  <span style="font-size:12px;color:var(--muted)">Цвет тега</span>
+                  <div class="theme-palette-item-controls">
+                    <button type="button" class="theme-reset-dot-btn" data-reset-for="readertag" title="Сбросить цвет">↺</button>
+                    <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет тегов">
+                      <input type="color" id="newThemeReaderTagPicker" value="#9e86ff">
+                    </span>
+                    <input type="text" id="newThemeReaderTagHexInput" class="theme-hex-mini" value="#9E86FF" maxlength="7">
+                  </div>
+                </div>
+                <label class="theme-style-row">Стиль тега
+                  <select id="readerStyle"><option value="text">Текст</option><option value="border">Обводка</option><option value="fill">Заливка</option></select>
+                </label>
+                <div class="tag-role-row">Для автора<span id="authorTagDemo" class="tg-tag-pill">#тег</span></div>
+                <div title="Оформление тегов" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                  <span style="font-size:12px;color:var(--muted)">Цвет тега</span>
                   <div class="theme-palette-item-controls">
                     <button type="button" class="theme-reset-dot-btn" data-reset-for="tagfill" title="Сбросить цвет">↺</button>
                     <span class="theme-color-circle-wrap" style="width:26px; height:26px;" title="Выбрать цвет тегов">
@@ -27375,7 +27410,7 @@ if (text) {
                     <input type="text" id="newThemeTagFillHexInput" class="theme-hex-mini" value="#173E76" maxlength="7">
                   </div>
                 </div>
-                <label class="theme-style-row">Стиль тегов
+                <label class="theme-style-row">Стиль тега
                   <select id="newThemeTagStyle"><option value="border">Обводка</option><option value="fill">Заливка</option></select>
                 </label>
               </div>
@@ -29556,6 +29591,22 @@ if (text) {
         radiusOutput.textContent = radiusSlider.value + ' px';
       }
       const tagStyle = wrap.querySelector('#newThemeTagStyle');
+      const readerStyle = wrap.querySelector('#readerStyle');
+      const readerPicker = wrap.querySelector('#newThemeReaderTagPicker');
+      const readerHex = wrap.querySelector('#newThemeReaderTagHexInput');
+      function paintTagRoles() {
+        for (const [id, style, value] of [
+          ['readerTagDemo', readerStyle.value, readerPicker.value],
+          ['authorTagDemo', tagStyle.value, newThemeTagFillPicker.value]
+        ]) {
+          const el = wrap.querySelector('#' + id);
+          el.className = style === 'text' ? 'tg-tag-plain' : 'tg-tag-pill';
+          el.classList.toggle('solid-sample', style === 'fill');
+          el.style.setProperty('--accent', value);
+          el.style.setProperty('--tag-fill', value);
+          el.style.setProperty('--tag-ink', window.tagFillInk(value));
+        }
+      }
       let originalQuoteBg = '', originalQuoteStroke = '';
       const strokeFor = color => color === originalQuoteBg ? originalQuoteStroke : color;
       const newThemeAccentPicker = wrap.querySelector('#newThemeAccentPicker');
@@ -30415,6 +30466,7 @@ if (text) {
         linkColor: String(newThemeLinkHexInput?.value || '').trim().toUpperCase(),
         tagFillEnabled: tagStyle.value === 'fill',
         headCardEnabled: Boolean(newThemeHeadCardEnabledCheck?.checked),
+        readerTagStyle: readerStyle.value, readerTagColor: readerHex.value.trim().toUpperCase(),
         tagFillColor: String(newThemeTagFillHexInput?.value || '').trim().toUpperCase(),
         headCardColor: String(newThemeHeadCardHexInput?.value || '').trim().toUpperCase(),
         cardEnabled: Boolean(newThemeCardEnabledCheck?.checked),
@@ -30509,6 +30561,7 @@ if (text) {
           linkColor: readValidHex(newThemeLinkHexInput, '#6EB5FF'),
           tagFillEnabled: tagStyle.value === 'fill',
           headCardEnabled: Boolean(newThemeHeadCardEnabledCheck?.checked),
+          readerTagStyle: readerStyle.value, readerTagColor: readValidHex(readerHex, '#9E86FF'),
           tagFillColor: readValidHex(newThemeTagFillHexInput, '#173E76'),
           headCardColor: readValidHex(newThemeHeadCardHexInput, '#FFFFFF'),
           cardEnabled: Boolean(newThemeCardEnabledCheck?.checked),
@@ -30572,6 +30625,8 @@ if (text) {
           if (Boolean(t.quoteTextDimEnabled) !== Boolean(draft.quoteTextDimEnabled)) return false;
           if (draft.quoteTextDimEnabled && Number(t.quoteTextDimPct ?? 25) !== draft.quoteTextDimPct) return false;
           if (normHex(t.linkColor, '#6EB5FF') !== draft.linkColor) return false;
+          if ((t.readerTagStyle || 'text') !== draft.readerTagStyle ||
+              normHex(t.readerTagColor || tAcc, '#9E86FF') !== draft.readerTagColor) return false;
           if (Boolean(t.tagFillEnabled) !== Boolean(draft.tagFillEnabled)) return false;
           if (Boolean(t.headCardEnabled) !== Boolean(draft.headCardEnabled)) return false;
           if (normHex(t.tagFillColor || (t.tagFillEnabled ? t.quoteBgColor : tAcc), '#173E76') !== draft.tagFillColor) return false;
@@ -30614,6 +30669,7 @@ if (text) {
         quotebg: '#9E86FF',
         link: '#6EB5FF',
         tagfill: '#173E76',
+        readertag: '#9E86FF',
         headcard: '#FFFFFF',
         card: '#FFFFFF'
       };
@@ -30633,6 +30689,7 @@ if (text) {
         quotebg: [newThemeQuoteBgPicker, newThemeQuoteBgHexInput],
         link: [newThemeLinkPicker, newThemeLinkHexInput],
         tagfill: [newThemeTagFillPicker, newThemeTagFillHexInput],
+        readertag: [readerPicker, readerHex],
         headcard: [newThemeHeadCardPicker, newThemeHeadCardHexInput],
         card: [newThemeCardPicker, newThemeCardHexInput]
       };
@@ -30763,8 +30820,11 @@ if (text) {
         if (newThemeQuoteDimVal) newThemeQuoteDimVal.textContent = `${dimPctVal}%`;
         setPickerHexVal(newThemeLinkPicker, newThemeLinkHexInput, thm.linkColor, '#6EB5FF');
         tagStyle.value = thm.tagFillEnabled ? 'fill' : 'border';
+        readerStyle.value = ['border','fill'].includes(thm.readerTagStyle) ? thm.readerTagStyle : 'text';
+        setPickerHexVal(readerPicker, readerHex, thm.readerTagColor || resolvedAcc, '#9E86FF');
         if (newThemeHeadCardEnabledCheck) newThemeHeadCardEnabledCheck.checked = Boolean(thm.headCardEnabled);
         setPickerHexVal(newThemeTagFillPicker, newThemeTagFillHexInput, thm.tagFillColor || (thm.tagFillEnabled ? resolvedQuoteBg : resolvedAcc), '#173E76');
+        paintTagRoles();
         setPickerHexVal(newThemeHeadCardPicker, newThemeHeadCardHexInput, thm.headCardColor, '#FFFFFF');
         if (newThemeCardEnabledCheck) newThemeCardEnabledCheck.checked = Boolean(thm.cardEnabled);
         setPickerHexVal(newThemeCardPicker, newThemeCardHexInput, thm.cardColor, '#FFFFFF');
@@ -30786,6 +30846,7 @@ if (text) {
             quotebg: newThemeQuoteBgHexInput.value,
             link: newThemeLinkHexInput.value,
             tagfill: newThemeTagFillHexInput.value,
+            readertag: readerHex.value,
             headcard: newThemeHeadCardHexInput.value,
             card: newThemeCardHexInput.value
           };
@@ -30923,6 +30984,7 @@ if (text) {
         applyCustomThemeById('__temp_preview__', [draftObj]);
       };
             const updateLiveThemePreview = () => {
+        paintTagRoles();
         titleWeightChoice.sync();
         storyWeightChoice.sync();
         refreshSelection();
@@ -31246,10 +31308,12 @@ updatePreview(theme);
         const linkHex = readValidHex(newThemeLinkHexInput, '#6EB5FF');
         const isHeadOn = Boolean(newThemeHeadCardEnabledCheck?.checked);
         const tagSample = wrap.querySelector('#tagFillSample');
-        const fill = readValidHex(newThemeTagFillHexInput, '#173E76');
+        const fill = readValidHex(readerHex, accentHex);
+        tagSample.className = readerStyle.value === 'text' ? 'tg-tag-plain' : 'tg-tag-pill';
+        tagSample.style.setProperty('--accent', fill);
         tagSample.style.setProperty('--tag-fill', fill);
         tagSample.style.setProperty('--tag-ink', window.tagFillInk(fill));
-        tagSample.classList.toggle('solid-sample', tagStyle.value === 'fill');
+        tagSample.classList.toggle('solid-sample', readerStyle.value === 'fill');
         const headCardHex = readValidHex(newThemeHeadCardHexInput, surfHex);
         const isBodyOn = Boolean(newThemeCardEnabledCheck?.checked);
         const bodyCardHex = readValidHex(newThemeCardHexInput, surfHex);
@@ -31753,6 +31817,9 @@ updatePreview(theme);
       });
       bindColorPair(newThemeLinkPicker, newThemeLinkHexInput);
       bindColorPair(newThemeTagFillPicker, newThemeTagFillHexInput);
+      bindColorPair(readerPicker, readerHex);
+      readerStyle.addEventListener('change', () => updateLiveThemePreview());
+      paintTagRoles();
       bindColorPair(newThemeHeadCardPicker, newThemeHeadCardHexInput);
       bindColorPair(newThemeCardPicker, newThemeCardHexInput);
       tagStyle.addEventListener('change', () => updateLiveThemePreview());
@@ -32480,6 +32547,8 @@ updatePreview(theme);
         if (!linkColor) return;
         const tagFillEnabled = tagStyle.value === 'fill';
         const headCardEnabled = Boolean(newThemeHeadCardEnabledCheck?.checked);
+        const readerTagColor = readHexField(readerHex, 'Цвет тега для всех');
+        if (!readerTagColor) return;
         const tagFillColor = readHexField(newThemeTagFillHexInput, 'Цвет тегов');
         const headCardColor = readHexField(newThemeHeadCardHexInput, 'Верхняя подложка');
         if (!tagFillColor) return;
@@ -32539,6 +32608,7 @@ updatePreview(theme);
             quoteTextDimEnabled,
             quoteTextDimPct,
             linkColor,
+            readerTagColor, readerTagStyle: readerStyle.value,
             tagFillEnabled,
             headCardEnabled,
             tagFillColor,
