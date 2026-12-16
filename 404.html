@@ -9632,10 +9632,21 @@ SOFTWARE.
     });
 
     const nickUpdates = new Map();
+    function inlineNickBadge(login, fallback) {
+      const key = String(login || '').trim().toLowerCase();
+      const token = nickUpdates.get(key)?.token ?? fallback;
+      return `<span data-inline-nick="${escapeHtml(key)}" contenteditable="false">${renderNickEmojiHtml(token)}</span>`;
+    }
     function displayNickUpdate(login, token, uid) {
       const author = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
       const matches = author?.textContent.trim().toLowerCase() === login;
-      const cleanMeta = matches && initialSnapshot.meta === metaInfoEl.innerText.trim();
+      const inline = metaInfoEl.querySelector('[data-inline-nick]');
+      const inlineMatch = inline?.dataset?.inlineNick === login;
+      const cleanMeta = (matches || inlineMatch) && initialSnapshot.meta === metaInfoEl.innerText.trim();
+      document.querySelectorAll('[data-inline-nick]').forEach(slot => {
+        if (slot.dataset.inlineNick === login) slot.innerHTML = renderNickEmojiHtml(token);
+      });
+      if (inlineMatch && cleanMeta) initialSnapshot.meta = metaInfoEl.innerText.trim();
       document.querySelectorAll('.author-emoji-info-wrap[data-target-login]').forEach(wrap => {
         if (wrap.dataset.targetLogin !== login) return;
         if (!token) { wrap.remove(); return; }
@@ -11337,7 +11348,7 @@ SOFTWARE.
                     const row = document.createElement('div');
           row.className = 'imp-opt-row' + (isSel ? ' is-selected' : '');
           row.innerHTML = `
-            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${renderNickEmojiHtml(rowEm)}${tagHtml}${isSel ? ' ✓' : ''}</span>
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${inlineNickBadge(loginText, rowEm)}${tagHtml}${isSel ? ' ✓' : ''}</span>
             ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
           `;
           row.addEventListener('click', async e => {
@@ -11348,7 +11359,7 @@ SOFTWARE.
             const lowName = loginText.toLowerCase();
             let em = getUserNickEmoji(lowName);
             const tailPart = (currentSlug && currentArticleUpdatedAt) ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
-            metaInfoEl.innerHTML = `${escapeHtml(loginText)}${renderNickEmojiHtml(em)}${escapeHtml(tailPart)}`;
+            metaInfoEl.innerHTML = `${escapeHtml(loginText)}${inlineNickBadge(loginText, em)}${escapeHtml(tailPart)}`;
             updatePublishState();
             showToast(`Автор публикации: ${loginText}`);
           });
@@ -11360,7 +11371,7 @@ SOFTWARE.
             if (getSelectedImpersonateAuthor().toLowerCase() === loginText.toLowerCase()) {
               setSelectedImpersonateAuthor(ADMIN_LOGIN);
               const admEm = extractSingleEmoji(globalAdminEmoji || localStorage.getItem('tgtype_nick_emoji_login_' + ADMIN_LOGIN) || '');
-              metaInfoEl.innerHTML = `${escapeHtml(ADMIN_LOGIN)}${renderNickEmojiHtml(admEm)}`;
+              metaInfoEl.innerHTML = `${escapeHtml(ADMIN_LOGIN)}${inlineNickBadge(ADMIN_LOGIN, admEm)}`;
               updatePublishState();
             }
 
@@ -11377,7 +11388,7 @@ SOFTWARE.
           headerCard.title = 'Нажмите, чтобы вернуть подпись настоящего автора';
                     headerCard.innerHTML = `
             <div style="font-size:10.5px; color:var(--muted); line-height:1.2;">Автор публикации</div>
-            <div style="font-size:12.5px; font-weight:700; color:var(--text); margin-top:2px;">${escapeHtml(realOwner)}${renderNickEmojiHtml(ownerEm)}</div>
+            <div style="font-size:12.5px; font-weight:700; color:var(--text); margin-top:2px;">${escapeHtml(realOwner)}${inlineNickBadge(realOwner, ownerEm)}</div>
             ${editedDateStr ? `<div style="font-size:11px; color:var(--muted); margin-top:2px;">Изменено: ${escapeHtml(editedDateStr)}</div>` : ''}
           `;
           headerCard.addEventListener('mouseenter', () => { headerCard.style.background = 'var(--hover-bg)'; });
@@ -11385,7 +11396,7 @@ SOFTWARE.
           headerCard.addEventListener('click', () => {
             pickMenu.classList.remove('open');
             const tailPart = currentArticleUpdatedAt ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
-            metaInfoEl.innerHTML = `${escapeHtml(realOwner)}${renderNickEmojiHtml(ownerEm)}${escapeHtml(tailPart)}`;
+            metaInfoEl.innerHTML = `${escapeHtml(realOwner)}${inlineNickBadge(realOwner, ownerEm)}${escapeHtml(tailPart)}`;
             updatePublishState();
             showToast(`Подпись автора восстановлена: ${realOwner}`);
           });
@@ -11463,7 +11474,7 @@ SOFTWARE.
               pickMenu.classList.remove('open');
               const em = getUserNickEmoji(lowRes);
               const tailPart = (currentSlug && currentArticleUpdatedAt) ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
-              metaInfoEl.innerHTML = `${escapeHtml(resolvedName)}${renderNickEmojiHtml(em)}${escapeHtml(tailPart)}`;
+              metaInfoEl.innerHTML = `${escapeHtml(resolvedName)}${inlineNickBadge(resolvedName, em)}${escapeHtml(tailPart)}`;
               updatePublishState();
               showToast(`Автор публикации: ${resolvedName}`);
 
@@ -11509,15 +11520,15 @@ SOFTWARE.
           : getUserNickEmoji(prefLow);
         const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
         if (!isAdmin(currentUser) || !curClean || curClean === login || curClean === preferredAuthor || curClean === initialSnapshot.meta.replace(/[^\x20-\x7E]/g, '').trim()) {
-          metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${renderNickEmojiHtml(em)}`;
-          if (!em && isAdmin(currentUser) && prefLow !== ADMIN_LOGIN && isLoginPremiumNow(prefLow) && db) {
+          metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${inlineNickBadge(preferredAuthor, em)}`;
+          if (!em && !nickUpdates.has(prefLow) && isAdmin(currentUser) && prefLow !== ADMIN_LOGIN && isLoginPremiumNow(prefLow) && db) {
             db.collection('users').where('login', '==', prefLow).limit(1).get().then(snap => {
               if (!snap || snap.empty || isViewMode || currentSlug || pathSlug) return;
               const uD = snap.docs[0].data() || {};
               const dbEm = isLoginPremiumNow(prefLow, Number(uD.premiumUntil || 0)) ? extractSingleEmoji(uD.nickEmoji || '') : '';
-              if (dbEm && getSelectedImpersonateAuthor().toLowerCase() === prefLow) {
+              if (dbEm && !nickUpdates.has(prefLow) && getSelectedImpersonateAuthor().toLowerCase() === prefLow) {
                 localStorage.setItem('tgtype_nick_emoji_login_' + prefLow, dbEm);
-                metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${renderNickEmojiHtml(dbEm)}`;
+                metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${inlineNickBadge(preferredAuthor, dbEm)}`;
                 captureInitialSnapshot();
               }
             }).catch(() => {});
@@ -26790,7 +26801,7 @@ if (text) {
               <div class="sms-thread-info">
                                 <div class="sms-thread-top">
                   <span class="sms-thread-name-wrap">
-                    <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}${renderNickEmojiHtml(peerInfo.emoji || '')}</span>
+                    <span style="font-size:13px; ${nameStyle} overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(p.login)}${inlineNickBadge(p.login, peerInfo.emoji || '')}</span>
                     ${isOnline ? '<span class="sms-thread-online-dot" title="В сети"></span>' : ''}
                   </span>
                   <span style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
@@ -37587,7 +37598,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               const row = document.createElement('div');
               row.className = 'imp-opt-row' + (isSel ? ' is-selected' : '');
               row.innerHTML = `
-                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${renderNickEmojiHtml(rowEm)}${isSel ? ' ✓' : ''}</span>
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${escapeHtml(loginText)}${inlineNickBadge(loginText, rowEm)}${isSel ? ' ✓' : ''}</span>
                 ${removable ? '<button type="button" class="imp-del-btn" title="Удалить из списка" style="background:none; border:none; color:var(--muted); cursor:pointer; font-size:12px; padding:0 3px;">✕</button>' : ''}
               `;
               row.addEventListener('click', e => {
