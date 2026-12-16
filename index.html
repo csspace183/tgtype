@@ -8018,12 +8018,40 @@ SOFTWARE.
     .btn-danger.is-deleted::before {
       opacity: 1;
     }
-    #confirmModal {
-      transition: opacity 0.24s ease;
+    /* анимация 1 появление исчезание — добавить tg-motion-1 к меню с классом open */
+    .tg-motion-1 {
+      --tg-enter: 420ms;
+      transform-origin: top center;
     }
-    #confirmModal.is-closing {
+    .tg-motion-1.sms-emoji-popover { transform-origin: bottom right; }
+    .tg-motion-1.access-dropdown:not(#profileModDrop) { transform-origin: top right; }
+
+    /* анимация 2 появление исчезание — tg-motion-2 на фоне, окно внутри */
+    .tg-motion-2 { --tg-enter: 700ms; }
+    .tg-motion-2 > :is(.modal-box,.tg-audio-gate-box) { transform-origin: top center; }
+
+    /* Общие переходы. scale сохраняет смещение меню через translateX. */
+    .tg-motion-1, .tg-motion-2, .tg-motion-2 > :is(.modal-box,.tg-audio-gate-box) {
+      transition: opacity var(--tg-enter) cubic-bezier(.2,.8,.25,1),
+                  scale var(--tg-enter) cubic-bezier(.2,.8,.25,1);
+    }
+    .tg-motion-1:not(.open), .tg-motion-2.is-closing {
       opacity: 0;
       pointer-events: none;
+      transition: opacity 330ms ease-in 65ms, scale 330ms ease-in 65ms;
+    }
+    .tg-motion-1:not(.open) {
+      scale: .86;
+      transition: opacity 330ms ease-in 65ms, scale 330ms ease-in 65ms,
+                  display 395ms allow-discrete;
+    }
+    .tg-motion-2.is-closing > :is(.modal-box,.tg-audio-gate-box) {
+      scale: .86;
+      transition: scale 330ms ease-in 65ms;
+    }
+    @starting-style {
+      .tg-motion-1.open, .tg-motion-2 { opacity: 0; }
+      .tg-motion-1.open, .tg-motion-2 > :is(.modal-box,.tg-audio-gate-box) { scale: .86; }
     }
     .container.is-article-deleting {
       opacity: 0;
@@ -8138,7 +8166,6 @@ SOFTWARE.
       align-items: center;
       justify-content: center;
       padding: 20px;
-      animation: smoothFadeIn 0.2s ease forwards;
     }
     .tg-audio-gate-box {
       background: var(--popover-bg);
@@ -8621,7 +8648,7 @@ SOFTWARE.
     <input type="text" id="linkUrlInput" placeholder="Вставьте или введите ссылку...">
     <button type="button" id="closeLinkPopover" title="Закрыть">✕</button>
   </div>
-  <div id="viewsModal" class="modal-bg">
+  <div id="viewsModal" class="modal-bg tg-motion-2">
     <div class="modal-box views-modal-box">
       <h3 id="viewsModalTitle">Просмотры</h3>
       <ul id="viewsList" class="views-list"></ul>
@@ -8655,7 +8682,7 @@ SOFTWARE.
       </form>
     </div>
   </div>
-    <div id="reportModal" class="modal-bg">
+    <div id="reportModal" class="modal-bg tg-motion-2">
     <div class="modal-box" style="max-width:360px;">
             <h3 style="font-size:16.5px;">Пожаловаться / сообщить о проблеме</h3>
       <div id="reportModalTarget" style="font-size:12.5px; color:var(--muted); margin-bottom:6px; word-break:break-word;"></div>
@@ -8681,7 +8708,7 @@ SOFTWARE.
     </div>
   </div>
 
-  <div id="confirmModal" class="modal-bg">
+  <div id="confirmModal" class="modal-bg tg-motion-2">
 
     <div class="modal-box" style="max-width:340px;">
       <h3 id="confirmModalTitle">Подтвердите действие</h3>
@@ -9292,6 +9319,23 @@ SOFTWARE.
     let confirmCountdownTimer = null;
     let confirmOnExecute = null;
 
+    function closeMotionWindow(layer, afterClose) {
+      if (!layer || layer.classList.contains('is-closing')) return;
+      layer.inert = true;
+      layer.classList.add('is-closing');
+      const finish = () => {
+        if (!layer.classList.contains('is-closing')) return;
+        if (layer.id === 'tgAudioGateOverlay') layer.remove();
+        else layer.style.display = 'none';
+        layer.classList.remove('is-closing');
+        layer.inert = false;
+        afterClose?.();
+      };
+      const fade = layer.getAnimations?.().find(a => a.transitionProperty === 'opacity');
+      if (fade) fade.finished.then(finish, finish);
+      else finish();
+    }
+
     function clearConfirmTimer() {
       if (confirmCountdownTimer) {
         clearInterval(confirmCountdownTimer);
@@ -9337,10 +9381,7 @@ SOFTWARE.
       if (confirmModalOkBtn.classList.contains('is-deleted') && !ans) return;
       clearConfirmTimer();
       confirmOnExecute = null;
-      confirmModal.classList.add('is-closing');
-      setTimeout(() => {
-        confirmModal.style.display = 'none';
-        confirmModal.classList.remove('is-closing');
+      closeMotionWindow(confirmModal, () => {
         confirmModalOkBtn.classList.remove('is-deleted');
         confirmModalOkBtn.disabled = false;
         confirmModalCancelBtn.disabled = false;
@@ -9349,7 +9390,7 @@ SOFTWARE.
           pendingConfirmResolve = null;
           fn(ans);
         }
-      }, 220);
+      });
     }
 
     confirmModalOkBtn.addEventListener('click', async () => {
@@ -10475,10 +10516,11 @@ SOFTWARE.
 
     function closeReportModal() {
       if (!reportModal) return;
-      reportModal.style.display = 'none';
-      reportReasonInput.value = '';
-      reportModalErr.textContent = '';
-      clearReportScreenshot();
+      closeMotionWindow(reportModal, () => {
+        reportReasonInput.value = '';
+        reportModalErr.textContent = '';
+        clearReportScreenshot();
+      });
     }
 
     if (reportAttachPhotoBtn && reportPhotoFileInput) {
@@ -19355,7 +19397,7 @@ if (text) {
       }
       if (!e.newValue.startsWith('play:') || localStorage.getItem(articleSoundKey) !== e.newValue) return;
       soundRevision++;
-      document.getElementById('tgAudioGateOverlay')?.remove();
+      closeMotionWindow(document.getElementById('tgAudioGateOverlay'));
       cancelTrackStart();
       for (const track of articleTracks()) if (!track.paused) track.pause();
       releaseIdleSound();
@@ -19642,7 +19684,7 @@ if (text) {
             if (!isAudioAutoplayEnabled() || document.getElementById('tgAudioGateOverlay') || !singleAudio.isConnected) return;
             const gate = document.createElement('div');
             gate.id = 'tgAudioGateOverlay';
-            gate.className = 'tg-audio-gate-overlay';
+            gate.className = 'tg-audio-gate-overlay tg-motion-2';
             gate.innerHTML = `
               <div class="tg-audio-gate-box${mobileView ? ' is-mobile' : ''}">
                 <div class="tg-audio-gate-icon">🎵</div>
@@ -19658,7 +19700,7 @@ if (text) {
               }
               singleAudio.muted = false;
               singleAudio.play().catch(() => {});
-              gate.remove();
+              closeMotionWindow(gate);
             };
             gate.querySelector('.tg-audio-gate-btn').addEventListener('click', confirmStart);
             gate.addEventListener('click', e => {
@@ -22109,11 +22151,11 @@ if (text) {
     });
 
     document.getElementById('closeViewsModalBtn').addEventListener('click', () => {
-      viewsModal.style.display = 'none';
+      closeMotionWindow(viewsModal);
     });
 
     viewsModal.addEventListener('click', e => {
-      if (e.target === viewsModal) viewsModal.style.display = 'none';
+      if (e.target === viewsModal) closeMotionWindow(viewsModal);
     });
     async function trackArticleView(slug) {
       if (isThemeTestFrame) return;
@@ -23994,7 +24036,7 @@ if (text) {
           profileEmojiPartHtml = `
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
               <button type="button" id="profNickEmojiBtn" class="${profileEmojiVal ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger'}" title="${profileEmojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${profileEmojiVal ? renderNickEmojiHtml(profileEmojiVal) : '+'}</button>
-                            <div class="nick-emoji-popover" id="profNickEmojiPopover">
+                            <div class="tg-motion-1 nick-emoji-popover" id="profNickEmojiPopover">
                 <div class="nick-emoji-grid" id="profNickEmojiGrid"></div>
                 ${profCustomSectionHtml}
               </div>
@@ -24006,7 +24048,7 @@ if (text) {
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
               <button type="button" id="profNickEmojiBtn" class="profile-nick-emoji-btn" title="Эмодзи-статус Премиум">${renderNickEmojiHtml(profileEmojiVal)}</button>
 
-              <div class="nick-emoji-popover" id="profNickEmojiPopover" style="width:220px;">
+              <div class="tg-motion-1 nick-emoji-popover" id="profNickEmojiPopover" style="width:220px;">
                 <div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div>
               </div>
             </div>
@@ -24062,7 +24104,7 @@ if (text) {
                   <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:2px;">
                     <div class="access-wrap" id="profileModWrap" style="position:relative; display:inline-block;">
                       <button type="button" id="profileModBtn" class="mod-pill" style="padding:6px 14px; font-size:12px;">Бан <span class="chevron">▾</span></button>
-                      <div class="access-dropdown" id="profileModDrop" style="left:50%; right:auto; transform:translateX(-50%); width:250px;"></div>
+                      <div class="tg-motion-1 access-dropdown" id="profileModDrop" style="left:50%; right:auto; transform:translateX(-50%); width:250px;"></div>
                     </div>
                                                            <button type="button" id="userProfileActivityBtn" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-radius:999px;">Активность</button>
                     <a href="/sms?as=${encodeURIComponent(displayLogin.toLowerCase())}" class="panel-online-btn" style="padding:6px 14px; font-size:12px; border-radius:999px; text-decoration:none;">Сообщения пользователя</a>
@@ -25005,7 +25047,7 @@ if (text) {
                         <div class="nick-emoji-picker-wrap" id="nickEmojiPickerWrap">
               <button type="button" id="nickEmojiTriggerBtn" class="nick-emoji-trigger${currentNickEmoji ? ' has-emoji' : ''}" title="${currentNickEmoji ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${currentNickEmoji ? renderNickEmojiHtml(currentNickEmoji) : '+'}</button>
 
-                            <div class="nick-emoji-popover" id="nickEmojiPopover">
+                            <div class="tg-motion-1 nick-emoji-popover" id="nickEmojiPopover">
                 <div class="nick-emoji-grid" id="nickEmojiGrid"></div>
                 ${isSettingsAdmin ? `
                 <div class="nick-emoji-custom-row">
@@ -26117,7 +26159,7 @@ if (text) {
             <div id="smsMessagesBox" class="sms-messages-box"></div>
           </div>
           <div id="smsComposerWrap" class="sms-composer-wrap" style="display:none;">
-            <div id="smsEmojiPopover" class="sms-emoji-popover"></div>
+            <div id="smsEmojiPopover" class="tg-motion-1 sms-emoji-popover"></div>
             <div id="smsEditBanner" class="sms-edit-banner">
               <div style="min-width:0; flex:1;">
                 <div style="font-weight:700; color:#a78bfa; font-size:11.5px;">Редактирование сообщения</div>
@@ -39052,7 +39094,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
               <div class="post-actions">
                 <div class="access-wrap">
                   <button class="access-pill" type="button"></button>
-                  <div class="access-dropdown">
+                  <div class="tg-motion-1 access-dropdown">
                     <div class="access-dropdown-header">Параметры доступа</div>
                     <button class="access-option" type="button" data-private="false">
                       <span class="access-opt-icon">${globeSvg}</span>
@@ -39075,7 +39117,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
                 ${adminMode ? `
                 <div class="access-wrap mod-wrap">
                   <button class="mod-pill" type="button">Бан <span class="chevron">▾</span></button>
-                  <div class="access-dropdown mod-dropdown">
+                  <div class="tg-motion-1 access-dropdown mod-dropdown">
                     <div class="access-dropdown-header">Действия модератора</div>
                     <button class="access-option mod-ban-user" type="button">
                       <span class="access-opt-text">
