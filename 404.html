@@ -8030,10 +8030,10 @@ SOFTWARE.
 
     /* анимация 2 появление исчезание — tg-motion-2 на фоне, окно внутри */
     .tg-motion-2 { --tg-enter: 700ms; }
-    .tg-motion-2 > .modal-box { transform-origin: top center; }
+    .tg-motion-2 > :is(.modal-box,.sms-del-modal-box) { transform-origin: top center; }
 
     /* Общие переходы. scale сохраняет смещение меню через translateX. */
-    .tg-motion-1, .tg-motion-2, .tg-motion-2 > .modal-box {
+    .tg-motion-1, .tg-motion-2, .tg-motion-2 > :is(.modal-box,.sms-del-modal-box) {
       transition: opacity var(--tg-enter) cubic-bezier(.2,.8,.25,1),
                   scale var(--tg-enter) cubic-bezier(.2,.8,.25,1);
     }
@@ -8051,13 +8051,13 @@ SOFTWARE.
       transition: opacity 220ms ease-in, scale 220ms ease-in;
       transition: opacity 220ms ease-in, scale 220ms ease-in, display 220ms allow-discrete;
     }
-    .tg-motion-2.is-closing > .modal-box, .tg-audio-gate-overlay.is-closing > .tg-audio-gate-box {
+    .tg-motion-2.is-closing > :is(.modal-box,.sms-del-modal-box), .tg-audio-gate-overlay.is-closing > .tg-audio-gate-box {
       scale: .86;
       transition: scale 330ms ease-in 65ms;
     }
     @starting-style {
       .tg-motion-1.open, .tg-motion-2 { opacity: 0; }
-      .tg-motion-1.open, .tg-motion-2 > .modal-box { scale: .86; }
+      .tg-motion-1.open, .tg-motion-2 > :is(.modal-box,.sms-del-modal-box) { scale: .86; }
     }
     .container.is-article-deleting {
       opacity: 0;
@@ -26835,11 +26835,18 @@ if (text) {
 
       document.querySelector('.sms-msg-ctx-menu')?.remove();
       const smsCtxMenu = document.createElement('div');
-      smsCtxMenu.className = 'sms-msg-ctx-menu';
+      smsCtxMenu.className = 'sms-msg-ctx-menu tg-motion-1';
       document.body.appendChild(smsCtxMenu);
       const closeSmsCtxMenu = () => {
+        if (!smsCtxMenu.classList.contains('open')) return;
         smsCtxMenu.classList.remove('open');
-        smsCtxMenu.innerHTML = '';
+        smsCtxMenu.inert = true;
+        const clear = () => {
+          if (!smsCtxMenu.classList.contains('open')) smsCtxMenu.replaceChildren();
+        };
+        const fade = smsCtxMenu.getAnimations?.().find(a => a.transitionProperty === 'opacity');
+        if (fade) fade.finished.then(clear, clear);
+        else clear();
       };
       document.addEventListener('click', closeSmsCtxMenu);
       messagesBoxEl.addEventListener('scroll', closeSmsCtxMenu, { passive: true });
@@ -26871,7 +26878,7 @@ if (text) {
         const peerName = activePeerLogin || (msgObj.fromUid === myUid ? msgObj.toLogin : msgObj.fromLogin) || 'собеседника';
         const overlay = document.createElement('div');
         overlay.id = 'smsDeleteConfirmOverlay';
-        overlay.className = 'modal-bg';
+        overlay.className = 'modal-bg tg-motion-2';
         overlay.style.display = 'flex';
         overlay.innerHTML = `
           <div class="sms-del-modal-box">
@@ -26888,7 +26895,7 @@ if (text) {
         `;
         document.body.appendChild(overlay);
 
-        const closeDelModal = () => overlay.remove();
+        const closeDelModal = () => closeMotionWindow(overlay, () => overlay.remove());
         overlay.addEventListener('click', e => { if (e.target === overlay) closeDelModal(); });
         overlay.querySelector('#smsDelCancelBtn').addEventListener('click', closeDelModal);
         overlay.querySelector('#smsDelConfirmBtn').addEventListener('click', async () => {
@@ -26945,7 +26952,7 @@ if (text) {
 
         const overlay = document.createElement('div');
         overlay.id = 'smsDeleteConfirmOverlay';
-        overlay.className = 'modal-bg';
+        overlay.className = 'modal-bg tg-motion-2';
         overlay.style.display = 'flex';
         overlay.innerHTML = `
           <div class="sms-del-modal-box">
@@ -26962,7 +26969,7 @@ if (text) {
         `;
         document.body.appendChild(overlay);
 
-        const closeDelModal = () => overlay.remove();
+        const closeDelModal = () => closeMotionWindow(overlay, () => overlay.remove());
         overlay.addEventListener('click', e => { if (e.target === overlay) closeDelModal(); });
         overlay.querySelector('#smsDelCancelBtn').addEventListener('click', closeDelModal);
 
@@ -27014,6 +27021,7 @@ if (text) {
         smsCtxMenu.innerHTML = `
           <button type="button" class="sms-ctx-item ctx-del-thread">🗑️ Удалить</button>
         `;
+        smsCtxMenu.inert = false;
         smsCtxMenu.classList.add('open');
         const mw = smsCtxMenu.offsetWidth || 165;
         const mh = smsCtxMenu.offsetHeight || 48;
@@ -27037,6 +27045,7 @@ if (text) {
           ${msgObj.text ? '<button type="button" class="sms-ctx-item ctx-copy">📋 Копировать текст</button>' : ''}
           <button type="button" class="sms-ctx-item ctx-del">🗑️ Удалить</button>
         `;
+        smsCtxMenu.inert = false;
         smsCtxMenu.classList.add('open');
         const mw = smsCtxMenu.offsetWidth || 200;
         const mh = smsCtxMenu.offsetHeight || 145;
