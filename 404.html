@@ -8296,9 +8296,6 @@ SOFTWARE.
 #story .tg-cut[data-align=right]{margin-left:auto}
 #story .tg-cut>img[data-tg-crop]{position:absolute!important;left:var(--ix)!important;top:var(--iy)!important;width:var(--iw)!important;height:var(--ih)!important;max-width:none!important;max-height:none!important;margin:0!important;border-radius:0!important}
 #cropBox .stage{padding:22px}
-#cropBox .picture.preview i{display:none}
-#cropBox .picture.preview .area{border:0;box-shadow:0 0 0 5000px var(--crop-surface);cursor:default}
-#cropBox .picture.preview .frame{pointer-events:none}
 #cropBox .edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin-top:8px}
 #cropBox .edges label{display:grid;gap:4px;color:var(--muted);font-size:12px}
 #cropBox .edges span{display:flex;align-items:center}
@@ -8311,27 +8308,34 @@ SOFTWARE.
 <style>
 #cropMenu,#cropBox{transform-origin:50% 0;opacity:1;transform:scale(1);transition:opacity 420ms cubic-bezier(.2,.8,.25,1),transform 420ms cubic-bezier(.2,.8,.25,1),visibility 0s}
 #cropBox{transition-duration:700ms,700ms,0s}
-#cropMenu[hidden],#cropBox.crop-exit{opacity:0;transform:scale(.86);pointer-events:none;transition:opacity 330ms ease-in 65ms,transform 330ms ease-in 65ms,visibility 0s 395ms}
+#cropMenu[hidden]{opacity:0;transform:scale(.86);pointer-events:none;transition:opacity 330ms ease-in 65ms,transform 330ms ease-in 65ms,visibility 0s 395ms}
+#cropBox.crop-exit{opacity:0;transform:scale(.86);pointer-events:none;transition:opacity 550ms ease-in 65ms,transform 550ms ease-in 65ms,visibility 0s 615ms}
 #cropMenu[hidden]{display:block!important;visibility:hidden}
 #cropBox::backdrop{opacity:1;transition:opacity 700ms cubic-bezier(.2,.8,.25,1)}
-#cropBox.crop-exit::backdrop{opacity:0;transition:opacity 330ms ease-in 65ms}
+#cropBox.crop-exit::backdrop{opacity:0;transition:opacity 550ms ease-in 65ms}
 @starting-style{
  #cropBox[open]{opacity:0;transform:scale(.86)}
  #cropBox[open]::backdrop{opacity:0}
 }
 </style>
 <style>
-#cropBox .picture.dragging .area{box-shadow:inset 0 0 0 1px #7998dc,0 0 0 5000px var(--crop-surface)}
-#cropBox .picture.dragging i:before{border-color:#7998dc}
+#cropBox .picture.dragging:not(.preview) .area{box-shadow:inset 0 0 0 1px #7998dc,0 0 0 5000px var(--crop-surface)}
+#cropBox .picture.dragging:not(.preview) i:before{border-color:#7998dc}
 </style>
 <style>
 #cropBox button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
-#cropBox .tools{margin-top:10px}
+#cropBox .tools{margin-top:10px;justify-content:flex-end}
+#cropBox button[data-act=download]{padding:8px}
+@media(max-width:500px){
+ #cropBox .tools .spacer{display:none}
+ #cropBox .tools{gap:4px;justify-content:center}
+ #cropBox .tools button[data-act]{padding:7px 5px;font-size:12px;gap:3px}
+}
 #cropBox .tools button:not([data-act=preview]){padding:8px 10px}
 #cropBox .adjust{display:flex;align-items:center;justify-content:center;gap:22px}
-#cropBox button[data-act=auto]{border-color:var(--link);padding:11px 15px}
+#cropBox button[data-act=auto]{border-color:var(--link);padding:8px 12px}
 #cropBox [data-act=auto] svg{color:var(--link)}
-#cropBox .edges{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 16px;margin:0;padding-left:22px;border-left:1px solid var(--border);width:min(100%,416px)}
+#cropBox .edges{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 16px;margin:0;padding-left:0;width:min(100%,416px)}
 #cropBox .edges label{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--text)}
 #cropBox .edges span{width:114px;max-width:68%;border:1px solid var(--border);border-radius:8px;overflow:hidden}
 #cropBox .edges button{border:0;border-radius:0;padding:5px;min-width:27px}
@@ -8345,6 +8349,16 @@ SOFTWARE.
  #cropBox .edges span{max-width:100%}
  #cropBox output{font-size:11px}
  #cropBox button[data-act=download]{padding:7px}
+}
+</style>
+
+<style>
+#cropBox .bar.tools{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+#cropBox .crop-actions{justify-self:end;flex-wrap:nowrap;white-space:nowrap}
+@media(max-width:740px){
+ #cropBox .bar.tools{grid-template-columns:1fr;justify-items:center;gap:8px}
+ #cropBox .tools .spacer{display:none}
+ #cropBox .crop-actions{grid-row:1;justify-self:end}
 }
 </style>
 </head>
@@ -37725,13 +37739,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       box.id='cropBox';box.setAttribute('aria-label','Обрезка изображения');
       const icon=path=>`<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
       box.innerHTML=`<div class="bar"><strong>Обрезка</strong><span class="spacer"></span><output></output>
-        <button data-act="download" title="Скачать выбранную область в PNG">${icon('M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5')}Скачать</button></div>
-        <div class="bar tools"><button data-act="preview" aria-pressed="false">${icon('M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0')}<span>Без рамки</span></button>
-        <span class="spacer"></span>
+        <button data-act="download" aria-label="Скачать выбранную область в PNG" title="Скачать выбранную область в PNG">${icon('M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5')}</button></div>
+        <div class="bar tools"><span class="spacer"></span><button data-act="preview" aria-pressed="false">${icon('M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0')}<span>Скрыть рамку</span></button>
+        <div class="bar crop-actions"><button data-act="auto" title="Убрать однотонные поля">${icon('M3 18 15 6l3 3L6 21zM12 9l3 3M6 3v6M3 6h6M19 14v6m-3-3h6M19 2v3m-1.5-1.5h3')}Автообрезка</button>
         <button data-act="undo" aria-label="Отменить шаг" title="Отменить шаг">${icon('M9 4 3 10l6 6M3 10h12a5 5 0 0 1 0 10h-2')}</button>
-        <button data-act="reset" aria-label="Сбросить обрезку" title="Вернуть оригинал">${icon('M4 4v6h6M4 10a8 8 0 1 1 1 7')}</button></div>
+        <button data-act="reset" aria-label="Сбросить обрезку" title="Вернуть оригинал">${icon('M4 4v6h6M4 10a8 8 0 1 1 1 7')}</button></div></div>
         <div class="stage"><div class="picture" hidden><img alt="Предпросмотр"><div class="frame"><div class="area" data-edge="move"></div></div></div></div>
-        <div class="adjust"><button data-act="auto" title="Убрать однотонные поля">${icon('M3 18 15 6l3 3L6 21zM12 9l3 3M6 3v6M3 6h6M19 14v6m-3-3h6M19 2v3m-1.5-1.5h3')}Автообрезка</button>
+        <div class="adjust">
         <div class="edges"></div></div><div class="note" role="status"></div>
         <div class="bar"><span class="spacer"></span><button data-act="cancel">Отмена</button><button data-act="apply" class="primary">Применить</button></div>`;
       document.body.append(menu,box);
@@ -37764,7 +37778,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       function preview(on){
         pic.classList.toggle('preview',on);
         buttons.preview.setAttribute('aria-pressed',String(on));
-        get('[data-act=preview] span').textContent=on?'Показать рамку':'Без рамки';
+        get('[data-act=preview] span').textContent=on?'Показать рамку':'Скрыть рамку';
       }
       buttons.preview.onclick=()=>preview(!pic.classList.contains('preview'));
       function draw(){
@@ -37825,8 +37839,23 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           box.classList.remove('crop-exit');
           box.inert=false;
           closing=false;
-        },395);
+        },615);
       }
+      let outsidePointer=null;
+      function onBackdrop(e){
+        if(e.target!==box)return false;
+        const r=box.getBoundingClientRect();
+        return e.clientX<r.left || e.clientX>=r.right || e.clientY<r.top || e.clientY>=r.bottom;
+      }
+      box.onpointerdown=e=>{
+        outsidePointer=e.button===0 && !drag && onBackdrop(e) ? e.pointerId : null;
+      };
+      box.onpointercancel=()=>{outsidePointer=null};
+      box.onpointerup=e=>{
+        const cancel=outsidePointer===e.pointerId && !drag && onBackdrop(e);
+        outsidePointer=null;
+        if(cancel)closeCrop();
+      };
       box.oncancel=e=>{e.preventDefault();closeCrop()};
       box.onclose=()=>{serial++;drag=null;ready=false;img.removeAttribute('src');target=null};
       buttons.cancel.onclick=()=>closeCrop();
