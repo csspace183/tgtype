@@ -9625,6 +9625,56 @@ SOFTWARE.
       Array.from(pendingNickEmojiSaves.keys()).forEach(k => flushNickEmojiSync(k));
     });
 
+    const nickUpdates = new Map();
+    function displayNickUpdate(login, token, uid) {
+      const author = metaInfoEl.querySelector('.author-profile-link, .author-role-name');
+      const matches = author?.textContent.trim().toLowerCase() === login;
+      const cleanMeta = matches && initialSnapshot.meta === metaInfoEl.innerText.trim();
+      document.querySelectorAll('.author-emoji-info-wrap[data-target-login]').forEach(wrap => {
+        if (wrap.dataset.targetLogin !== login) return;
+        if (!token) { wrap.remove(); return; }
+        wrap.dataset.emojiToken = token;
+        const btn = wrap.querySelector('.author-emoji-info-btn');
+        if (btn) btn.innerHTML = renderNickEmojiHtml(token);
+        wrap.querySelectorAll('.adm-em-grid .nick-emoji-opt').forEach(opt => {
+          opt.classList.toggle('is-selected',opt.dataset.emoji === token);
+        });
+      });
+      if (matches) {
+        currentAuthorNickEmoji = token;
+        if (token && !metaInfoEl.querySelector('.author-emoji-info-wrap')) {
+          author.insertAdjacentHTML('afterend',buildAuthorEmojiBadgeHtml(token,login,uid || currentArticleOwner));
+          bindAuthorEmojiPopover(metaInfoEl);
+        }
+        if (cleanMeta) initialSnapshot.meta = metaInfoEl.innerText.trim();
+      }
+      for (const id of ['profNickEmojiBtn','nickEmojiTriggerBtn']) {
+        const button = document.getElementById(id);
+        if (button?.dataset.nickLogin === login) button.syncNickPicker?.(token);
+      }
+    }
+    function receiveNickUpdate(data) {
+      if (!data.login || typeof data.login !== 'string' || typeof data.token !== 'string' ||
+          !Number.isFinite(data.at) || typeof data.sender !== 'string') return;
+      const {login,token,uid} = data;
+      if (extractSingleEmoji(token) !== token) return;
+      const prev = nickUpdates.get(login);
+      if (prev && (prev.at > data.at || (prev.at === data.at && prev.sender >= data.sender))) return;
+      nickUpdates.set(login,data);
+      const pending = pendingNickEmojiSaves.get(login);
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingNickEmojiSaves.delete(login);
+      }
+      if (login === ADMIN_LOGIN) globalAdminEmoji = token;
+      else if (Object.hasOwn(globalPremiumUsers,login)) {
+        const entry = globalPremiumUsers[login];
+        globalPremiumUsers[login] = typeof entry === 'object' && entry
+          ? {...entry,emoji:token} : {until:entry,emoji:token,uid};
+      }
+      displayNickUpdate(login,token,uid);
+    }
+
     function scheduleUserNickEmojiEverywhere(targetLogin, targetUid, rawEmoji, logText = '') {
       const lowLogin = String(targetLogin || '').trim().toLowerCase();
       const cleanEm = extractSingleEmoji(rawEmoji);
@@ -9644,6 +9694,11 @@ SOFTWARE.
       if (cleanEm) localStorage.setItem('tgtype_nick_emoji_login_' + lowLogin, cleanEm);
       else localStorage.removeItem('tgtype_nick_emoji_login_' + lowLogin);
 
+      const change = {kind:'nickEmoji',login:lowLogin,uid:targetUid || '',token:cleanEm,
+        at:Math.max(Date.now(),(nickUpdates.get(lowLogin)?.at || 0)+1),sender:liveSender};
+      nickUpdates.set(lowLogin,change);
+      sendArticleUpdate(change);
+      displayNickUpdate(lowLogin,cleanEm,targetUid);
       const prev = pendingNickEmojiSaves.get(lowLogin);
       if (prev && prev.timer) clearTimeout(prev.timer);
       const timer = setTimeout(() => flushNickEmojiSync(lowLogin), 400);
@@ -9739,15 +9794,6 @@ SOFTWARE.
                 : (cleanEm ? `${actorName}: Установил эмодзи (${emLogTxt}) пользователю ${targetLogin}` : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`);
 
               scheduleUserNickEmojiEverywhere(targetLogin, targetUid || currentUser?.uid || '', cleanEm, logMsg);
-            document.querySelectorAll(`.author-emoji-info-wrap[data-target-login="${targetLogin}"]`).forEach(w => {
-                w.dataset.emojiToken = cleanEm || '';
-                if (cleanEm) {
-                  const b = w.querySelector('.author-emoji-info-btn');
-                  if (b) b.innerHTML = renderNickEmojiHtml(cleanEm);
-                } else {
-                  w.remove();
-                }
-              });
               pop.classList.remove('open');
               showToast(cleanEm ? 'Эмодзи-статус установлен' : 'Эмодзи убран');
             };
@@ -9765,6 +9811,7 @@ SOFTWARE.
               const ob = document.createElement('button');
               ob.type = 'button';
               ob.className = 'nick-emoji-opt' + (curEm === em ? ' is-selected' : '');
+              ob.dataset.emoji = em;
               ob.innerHTML = renderNickEmojiHtml(em);
               ob.addEventListener('click', () => applyEmojiForTarget(em));
               appendNickEmojiOption(gridEl, ob, em);
@@ -10654,7 +10701,8 @@ SOFTWARE.
       const canClick = Boolean((ownerUid || currentArticleOwner) && (clickableAuthorsEnabled || (currentUser && isAdmin(currentUser))));
       const cachedByLogin = extractSingleEmoji(localStorage.getItem('tgtype_nick_emoji_login_' + low) || '');
       const initColor = currentAuthorRoleColor || '';
-      const initEmoji = currentAuthorNickEmoji || cachedByLogin || '';
+      const latestNick = nickUpdates.get(low);
+      const initEmoji = latestNick?.token ?? (currentAuthorNickEmoji || cachedByLogin || '');
       const styleAttr = initColor ? ` style="color:${initColor};"` : '';
       const targetAuthorUid = ownerUid || currentArticleOwner || '';
             const tailHtml = tailText
@@ -10683,30 +10731,20 @@ SOFTWARE.
         const rawEm = extractSingleEmoji(uDoc?.nickEmoji || '');
         const isDocHidden = Boolean(uDoc?.nickEmojiHidden);
         const finalColor = '';
-        const finalEmoji = getUserNickEmoji(low, rawEm, isDocHidden);
+        if (nickUpdates.get(low) !== latestNick ||
+            metaInfoEl.querySelector('.author-profile-link, .author-role-name')?.textContent.trim().toLowerCase() !== low) return;
+        const finalEmoji = (isAdm || isLoginPremiumNow(low))
+          ? (latestNick?.token ?? getUserNickEmoji(low, rawEm, isDocHidden)) : '';
         currentAuthorRoleColor = finalColor;
         currentAuthorNickEmoji = finalEmoji;
         if (finalEmoji) {
           localStorage.setItem('tgtype_nick_emoji_login_' + low, finalEmoji);
-          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
+          if (!latestNick && db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
             db.collection('articles').doc(currentSlug).update({ ownerEmoji: finalEmoji }).catch(() => {});
           }
         } else {
           localStorage.removeItem('tgtype_nick_emoji_login_' + low);
-          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
-            db.collection('articles').doc(currentSlug).update({ ownerEmoji: '' }).catch(() => {});
-          }
-        }
-        currentAuthorRoleColor = finalColor;
-        currentAuthorNickEmoji = finalEmoji;
-        if (finalEmoji) {
-          localStorage.setItem('tgtype_nick_emoji_login_' + low, finalEmoji);
-          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
-            db.collection('articles').doc(currentSlug).update({ ownerEmoji: finalEmoji }).catch(() => {});
-          }
-        } else {
-          localStorage.removeItem('tgtype_nick_emoji_login_' + low);
-          if (db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
+          if (!latestNick && db && currentSlug && currentUser && (currentUser.uid === resolvedTargetUid || isAdmin(currentUser))) {
             db.collection('articles').doc(currentSlug).update({ ownerEmoji: '' }).catch(() => {});
           }
         }
@@ -10927,6 +10965,7 @@ SOFTWARE.
     }
 
     function handleIncomingLiveEdit(data) {
+      if (data?.kind === 'nickEmoji') { receiveNickUpdate(data); return; }
       if (!data || !currentSlug || (data.requestPreview || data.slug) !== currentSlug || lockedPrivateArticle) return;
       if (!canEditArticleNow() || (data.uid && data.uid !== currentUser.uid)) return;
       if (data.notice) {
@@ -23662,7 +23701,25 @@ if (text) {
             const profClearBtn = wrap.querySelector('#profClearNickEmojiBtn');
             const PROF_PRESETS = getSiteNickEmojis();
             let curProfEmoji = profileEmojiVal;
-                                    const saveProfEmoji = (rawVal) => {
+            profEmojiBtn.dataset.nickLogin = displayLoginLow;
+            profEmojiBtn.syncNickPicker = cleanEm => {
+              curProfEmoji = cleanEm;
+
+              if (isSelf && authProfileBtn) authProfileBtn.textContent = displayLoginLow;
+              profEmojiBtn.className = cleanEm ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger';
+              profEmojiBtn.innerHTML = cleanEm ? renderNickEmojiHtml(cleanEm) : '+';
+              profEmojiBtn.title = cleanEm ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника';
+              if (profClearBtn) profClearBtn.style.display = cleanEm ? 'inline-block' : 'none';
+              if (profInput) profInput.value = CUSTOM_COLORED_EMOJIS[cleanEm] ? '' : cleanEm;
+              profGrid?.querySelectorAll('.nick-emoji-opt').forEach(b => {
+                if (b.dataset.clearOpt === '1') {
+                  b.classList.toggle('is-selected', !cleanEm);
+                } else {
+                  b.classList.toggle('is-selected', Boolean(cleanEm) && b.dataset.emoji === cleanEm);
+                }
+              });
+            };
+            const saveProfEmoji = (rawVal) => {
               const cleanEm = extractSingleEmoji(rawVal);
               if (!hasAdminCustomEmojiAccess && cleanEm && !PROF_PRESETS.includes(cleanEm)) {
                 showToast('Выберите эмодзи из списка сайта', true);
@@ -23680,23 +23737,7 @@ if (text) {
                 : (cleanEm ? `${actorName}: Установил эмодзи (${cleanEm}) пользователю ${displayLoginLow}` : `${actorName}: Убрал эмодзи у пользователя ${displayLoginLow}`);
 
               scheduleUserNickEmojiEverywhere(displayLoginLow, targetProfileUid, cleanEm, logMsg);
-              curProfEmoji = cleanEm;
-
-              if (isSelf && authProfileBtn) authProfileBtn.textContent = displayLoginLow;
               profEmojiPopover.classList.remove('open');
-
-                            profEmojiBtn.className = cleanEm ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger';
-              profEmojiBtn.innerHTML = cleanEm ? renderNickEmojiHtml(cleanEm) : '+';
-              profEmojiBtn.title = cleanEm ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника';
-              if (profClearBtn) profClearBtn.style.display = cleanEm ? 'inline-block' : 'none';
-              if (profInput) profInput.value = CUSTOM_COLORED_EMOJIS[cleanEm] ? '' : cleanEm;
-              profGrid?.querySelectorAll('.nick-emoji-opt').forEach(b => {
-                if (b.dataset.clearOpt === '1') {
-                  b.classList.toggle('is-selected', !cleanEm);
-                } else {
-                  b.classList.toggle('is-selected', Boolean(cleanEm) && b.dataset.emoji === cleanEm);
-                }
-              });
               showToast(cleanEm ? 'Эмодзи-статус установлен' : 'Эмодзи убран');
             };
 
@@ -24763,7 +24804,11 @@ if (text) {
           }
         });
       };
-           const applyNickEmojiSave = (rawVal) => {
+      if (nickTriggerBtn && canUseNickEmoji) {
+        nickTriggerBtn.dataset.nickLogin = login.toLowerCase();
+        nickTriggerBtn.syncNickPicker = syncNickEmojiPickerUI;
+      }
+      const applyNickEmojiSave = (rawVal) => {
         if (!canUseNickEmoji) return;
         const cleanEmoji = extractSingleEmoji(rawVal);
         if (!isSettingsAdmin && cleanEmoji && !PRESET_NICK_EMOJIS.includes(cleanEmoji)) {
@@ -24780,7 +24825,6 @@ if (text) {
           ? `${login}: Установил эмодзи-статус после ника (${cleanEmoji})`
           : `${login}: Сбросил эмодзи-статус после ника`;
                scheduleUserNickEmojiEverywhere(login, currentUser.uid, cleanEmoji, logMsg);
-        syncNickEmojiPickerUI(cleanEmoji);
         nickPopover?.classList.remove('open');
         showToast(cleanEmoji ? 'Эмодзи-статус установлен' : 'Эмодзи убран');
       };
@@ -40313,7 +40357,7 @@ const titleText = titleEl.innerText.trim();
                const activeOwnerLoginLow = String(payload.ownerLogin || currentArticleOwnerLogin || '').trim().toLowerCase();
         const canOwnerHaveEmoji = activeOwnerLoginLow === ADMIN_LOGIN || isLoginPremiumNow(activeOwnerLoginLow);
         const cachedOwnerEmoji = canOwnerHaveEmoji
-          ? (detectColoredEmojiTokenFromEl(metaInfoEl) || getUserNickEmoji(activeOwnerLoginLow))
+          ? (nickUpdates.get(activeOwnerLoginLow)?.token ?? (detectColoredEmojiTokenFromEl(metaInfoEl) || getUserNickEmoji(activeOwnerLoginLow)))
           : '';
         payload.ownerEmoji = cachedOwnerEmoji;
         currentAuthorNickEmoji = cachedOwnerEmoji;
