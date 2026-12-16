@@ -20173,50 +20173,22 @@ if (text) {
           logImgAction(img, 'Проверка кэша прямых ссылок', 'Пусто (нет записи)', 'info', 0);
         }
 
-        const prevDiag = memDiag || (isKnownDirectCached ? { ok: true, mirrorUrl: '', mirrorHost: '' } : null);
-        if (prevDiag && prevDiag.ok) {
-          if (prevDiag.mirrorUrl) {
-            img.dataset.tgFallbackDone = '1';
-            img.dataset.tgFallbackMirror = prevDiag.mirrorHost || 'прокси';
-            img.dataset.tgFallbackReason = 'Загружено из кэша резервного канала';
-            img.setAttribute('src', prevDiag.mirrorUrl);
-          }
-          const activeChannel = prevDiag.mirrorUrl
-            ? (prevDiag.mirrorHost || 'прокси')
-            : `${primaryNameInit} (прямой)`;
-          logImgAction(img, `Загрузка (${activeChannel})`, 'Взято из кэша браузера без сетевых запросов', 'ok', 0);
-          img.dataset.tgLoadMs = '0';
+        // История успешных URL не подтверждает наличие самого файла в браузере.
+        const external = EXTERNAL_MEDIA_HOST_RE.test(src);
+        const knownDirect = memDiag?.ok ? !memDiag.mirrorUrl : isKnownDirectCached;
+        const cachedMirror = external && !knownDirect
+          ? (memDiag?.mirrorUrl || getSavedMirrorForUrl(src)) : '';
+        const ready = img.complete && img.naturalWidth > 0;
+        if (ready && !window.detectImgbbStubSync(img, src)) {
+          logImgAction(img, 'Проверка готовности DOM (img.complete)', 'Изображение уже загружено', 'ok', 0);
+          window.__tgImgDiagCache.set(src, {ok:true, mirrorUrl:'', mirrorHost:''});
           return;
         }
-
-        const cachedMirror = EXTERNAL_MEDIA_HOST_RE.test(src) ? getSavedMirrorForUrl(src) : '';
-        if (cachedMirror) {
-          let mHostSaved = 'прокси';
-          try { mHostSaved = new URL(cachedMirror).hostname; } catch (e) {}
-          logImgAction(img, 'Проверка кэша зеркал', `Найдено зеркало (${mHostSaved})`, 'ok', 0);
-          logImgAction(img, 'Подмена URL на зеркало', `Прямой ${primaryNameInit} пропущен, берём через ${mHostSaved}`, 'info', 0);
-          img.dataset.tgFallbackDone = '1';
-          img.dataset.tgFallbackMirror = mHostSaved;
-          img.dataset.tgFallbackReason = 'Загружено из кэша резервного канала';
-          img.setAttribute('src', cachedMirror);
-          src = cachedMirror;
-        } else if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
-          logImgAction(img, 'Проверка кэша зеркал', 'Пусто (сохранённых зеркал нет)', 'info', 0);
-        }
-
-        if (img.complete && img.naturalWidth > 0) {
-          logImgAction(img, 'Проверка готовности DOM (img.complete)', 'Картинка уже декодирована браузером', 'ok', 0);
-          logImgAction(img, 'Запись в кэш сессии', 'Сохранено в RAM и localStorage', 'info', 0);
-          window.__tgImgDiagCache.set(img.dataset.tgOrigSrc || src, {
-            ok: true,
-            mirrorUrl: cachedMirror || '',
-            mirrorHost: img.dataset.tgFallbackMirror || ''
-          });
-          return;
-        }
-                logImgAction(img, 'Проверка готовности DOM (img.complete)', 'Ещё не загружена, ставим заглушку и ждём сеть', 'info', 0);
-        if (EXTERNAL_MEDIA_HOST_RE.test(src) && !cachedMirror) {
-          logImgAction(img, 'Запрос к основному серверу', `Загрузка оригинала с ${primaryNameInit}`, 'info', 0);
+        delete img.dataset.tgLoadMs;
+        logImgAction(img, 'Проверка готовности DOM (img.complete)',
+          ready ? 'Проверяем ответ ImgBB' : 'Ожидание загрузки изображения', 'info', 0);
+        if (external) {
+          logImgAction(img, 'Основной канал', 'Ожидание оригинала с ' + primaryNameInit, 'info', 0);
         }
         const oldSrcWrap = img.closest('.tg-admin-img-src-wrap');
         if (oldSrcWrap) {
@@ -20307,6 +20279,7 @@ if (text) {
         };
                const revealLoadedImage = async () => {
           if (!isViewMode && !isSmsRoute) return;
+          if (img.dataset.tgFallbackDone === '1' || !img.complete || !img.naturalWidth) return;
           const origUrlNow = img.dataset.tgOrigSrc || src;
 
           let stubReason = detectImgbbStubReason(img, origUrlNow);
@@ -20406,18 +20379,19 @@ if (text) {
                 if (EXTERNAL_MEDIA_HOST_RE.test(src)) {
           const isImgbbHost = /^https?:\/\/[^/]*ibb\.co\//i.test(src);
           const isImgbbSlowInSession = isImgbbHost && sessionStorage.getItem('tgtype_imgbb_blocked_sess') === '1';
-         const initialWaitMs = isImgbbSlowInSession ? 50 : 2000;
+          const initialWaitMs = (cachedMirror || isImgbbSlowInSession) ? 50 : 2000;
           img._tgSlowTimer = setTimeout(() => {
             if (!img.complete || img.naturalWidth === 0) {
               handleBlockedRegionalMedia(
                 img,
-                isImgbbSlowInSession
+                cachedMirror ? 'Проверка сохранённого зеркала' : isImgbbSlowInSession
                   ? 'Быстрый запуск зеркала (ImgBB недоступен в сессии)'
                   : 'Ожидание основного сервера (> 2 сек.)'
               );
             }
           }, initialWaitMs);
         }
+        if (ready) revealLoadedImage();
       });
             if (rootEl === storyEl && typeof renderAdminImageSourceBadges === 'function') {
         renderAdminImageSourceBadges(rootEl);
@@ -20511,7 +20485,7 @@ if (text) {
         ? 'не загружено'
         : (loadMs > 0
           ? (loadMs >= 1000 ? `${(loadMs / 1000).toFixed(2)} сек.` : `${loadMs} мс`)
-          : 'из кэша браузера');
+          : isImg ? (mediaEl.complete && mediaEl.naturalWidth ? 'уже загружено' : 'ожидание загрузки') : 'из кэша браузера');
 
       let extraMetaRowHtml = '';
       if (isImg) {
@@ -20560,11 +20534,11 @@ if (text) {
         : '';
 
             if (!stepsArr.length && !isFb) {
-        let isFromBrowserCache = loadMs <= 0;
+        let isFromBrowserCache = !isImg && loadMs <= 0;
         if (!isFromBrowserCache && /^https?:\/\//i.test(origSrc) && typeof performance !== 'undefined' && performance.getEntriesByName) {
           const perfEntries = performance.getEntriesByName(origSrc);
           const lastPerf = perfEntries && perfEntries.length ? perfEntries[perfEntries.length - 1] : null;
-          if (lastPerf && lastPerf.transferSize === 0 && lastPerf.duration > 0) {
+          if (lastPerf && lastPerf.transferSize === 0 && (!isImg || lastPerf.encodedBodySize > 0) && lastPerf.duration > 0) {
             isFromBrowserCache = true;
           }
         }
@@ -21022,6 +20996,9 @@ if (text) {
 
           const sep = origSrc.includes('?') ? '&' : '?';
           const candidateUrls = [...mirrors];
+          const preferred = window.__tgImgDiagCache.get(origSrc)?.mirrorUrl || getSavedMirrorForUrl(origSrc);
+          const preferredIndex = candidateUrls.indexOf(preferred);
+          if (preferredIndex > 0) candidateUrls.unshift(...candidateUrls.splice(preferredIndex, 1));
           const hardDeadlineTid = setTimeout(finishWithFailure, 10000);
 
           window.__tgActiveMirrorSlots = window.__tgActiveMirrorSlots || 0;
@@ -21037,7 +21014,7 @@ if (text) {
 
             const launchMirrorProbe = () => {
               if (settled) return;
-              if (mediaEl.complete && mediaEl.naturalWidth > 0 && !(mediaEl.naturalWidth === 180 && mediaEl.naturalHeight === 180)) {
+              if (mediaEl.complete && mediaEl.naturalWidth > 0 && mediaEl.dataset.tgImgbbHostDown !== '1' && !(mediaEl.naturalWidth === 180 && mediaEl.naturalHeight === 180)) {
                 mediaEl._tgStopRace?.(`${primaryStorageName} (прямой)`);
                 return;
               }
@@ -21076,11 +21053,12 @@ if (text) {
                 if (typeof performance !== 'undefined' && performance.getEntriesByName) {
                   const pList = performance.getEntriesByName(mirrorUrl);
                   const lastEntry = pList && pList.length ? pList[pList.length - 1] : null;
-                  if (lastEntry && lastEntry.transferSize === 0 && lastEntry.duration > 0) {
+                  if (lastEntry && lastEntry.transferSize === 0 && lastEntry.encodedBodySize > 0 && lastEntry.duration > 0) {
                     isMirrorFromCache = true;
                   }
                 }
                 stepObj.ok = true;
+                mediaEl.dataset.tgLoadMs = String(Math.max(1, Math.round(performance.now() - mediaEl._tgLoadStartAt)));
                 stepObj.status = isMirrorFromCache ? 'Из кэша браузера' : 'Загружено';
                 stepObj.ms = stepMs;
                 primaryStep.status = `Остановлен (загружено через ${channelLabel})`;
