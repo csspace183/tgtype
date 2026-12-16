@@ -39336,6 +39336,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       attributes:true, attributeFilter:['disabled','style','class','hidden']
     });
     const backupIntervals = [3,15,60,300];
+    function backupPauseLabel(seconds){
+      return ({3:'3 секунды',15:'15 секунд',60:'1 минуту',300:'5 минут'})[seconds];
+    }
     function backupDelay(value){
       if(value===1)return 3;
       if(value===30)return 15;
@@ -39345,14 +39348,10 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     function cancelBackupTimer(){
       clearTimeout(backupTimer);
       backupTimer=0;
-      if(backupSession)backupSession.firstEdit=null;
     }
     function scheduleArticleBackup(){
       const s=backupSession;
       if(!s?.seconds || s.conflict || isViewMode || isApplyingRemoteLiveEdit || s.slug!==currentSlug)return;
-      const now=Date.now();
-      if(s.firstEdit==null)s.firstEdit=now;
-      const due=Math.min(now+s.seconds*1000,s.firstEdit+Math.max(60000,s.seconds*1000));
       clearTimeout(backupTimer);
       const epoch=s.epoch;
       const attempt=async()=>{
@@ -39363,14 +39362,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           backupTimer=setTimeout(attempt,1000);
           return;
         }
-        s.firstEdit=null;
         await writeBackup();
         if(backupSession!==s || epoch!==s.epoch || !s.seconds || s.conflict || backupTimer)return;
         if(s.error && hasUnsavedChanges() && !s.manualRequired){
           backupTimer=setTimeout(attempt,30000);
         }
       };
-      backupTimer=setTimeout(attempt,Math.max(0,due-now));
+      backupTimer=setTimeout(attempt,s.seconds*1000);
     }
 
     function backupAllowed(){
@@ -39555,7 +39553,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         configureBackup(0);
         backupMenu.innerHTML='<b>Автосохранение</b><small>Доступно с Premium и администраторам.</small><a href="/premium">Подробнее о Premium</a>';
       }else{
-        backupMenu.innerHTML='<header>Автосохранение<button type="button" id="backupSwitch" role="switch" aria-label="Автосохранение" aria-checked="'+enabled+'"></button></header><small>Интервал</small><div id="backupTimes"></div><small>Настройка сохраняется только для этой страницы.<br>Изменения публикуются после выбранной паузы, а при непрерывном вводе — раз в '+(s.interval===300?'5 минут':'минуту')+'.</small>';
+        backupMenu.innerHTML='<header>Автосохранение<button type="button" id="backupSwitch" role="switch" aria-label="Автосохранение" aria-checked="'+enabled+'"></button></header><small>Интервал</small><div id="backupTimes"></div><small>Изменения публикуются через '+backupPauseLabel(s.interval)+' после последней правки.</small><small>Настройка сохраняется только для этой страницы.</small>';
         const choose=n=>{
           if(!backupAllowed())return closeBackupMenu();
           if(n)s.interval=n;
