@@ -29750,15 +29750,19 @@ if (text) {
         if (!obj || !['image','color'].includes(obj.type) || !obj.color || !obj.textColor)
           throw Error('Не хватает типа или основных цветов темы.');
         const theme = {...(obj.base === 'light' ? STATIC_DEFAULT_LIGHT_THEME : STATIC_DEFAULT_DARK_THEME)};
+        // Optional editor fields are absent from older built-in themes.
+        const optionalFields = {quoteFillEnabled:false, tagFillEnabled:false, tagFillColor:'',
+          readerTagStyle:'text', readerTagColor:''};
         const limits = {titleSize:[20,56],storySize:[13,26],surfaceOpacity:[10,100],codeFadeOpacity:[0,100],selectionOpacity:[0,100],quoteRadius:[-1,40],quoteTextDimPct:[0,65]};
         for (const [k,v] of Object.entries(obj)) {
           if (['id','base','premiumOnly','imageUrl'].includes(k)) continue;
-          if (!Object.hasOwn(theme,k) && !Object.hasOwn(STATIC_DEFAULT_DARK_THEME,k)) continue;
+          if (!Object.hasOwn(theme,k) && !Object.hasOwn(STATIC_DEFAULT_DARK_THEME,k) && !Object.hasOwn(optionalFields,k)) continue;
+          if (k === 'readerTagStyle' && !['text','border','fill'].includes(v)) throw Error('Проверь стиль тега для всех.');
           if (['titleWeight','storyWeight'].includes(k) && themeWeight(v) !== v) throw Error('Проверь поле ' + k);
           if (k === 'codeLayout' && codeLayout(v) !== v) throw Error('Проверь стиль блока кода.');
           if (k === 'quoteRadius' && !Number.isInteger(v)) throw Error('Проверь радиус цитаты.');
           const range = limits[k];
-          if (typeof v !== typeof (theme[k] ?? STATIC_DEFAULT_DARK_THEME[k]) ||
+          if (typeof v !== typeof (theme[k] ?? STATIC_DEFAULT_DARK_THEME[k] ?? optionalFields[k]) ||
               (/color$/i.test(k) && !(k === 'selectionColor' && v === '') && !/^#[\da-f]{6}$/i.test(v)) ||
               (range && !(v >= range[0] && v <= range[1])) ||
               (/Font$/.test(k) && !/^[\p{L}\p{M}\d .,'"_\-]{1,150}$/u.test(v)))
@@ -29772,7 +29776,12 @@ if (text) {
         }
         theme.id = '__temp_preview__';
         theme.premiumOnly = false;
-        theme.name = (['Светлая','Тёмная'].includes(theme.name) ? theme.name + ' (импорт)' : theme.name.trim()).slice(0,32);
+        const savedName = source.match(/^\s*\/\/ themeName: (".*")\s*$/m);
+        if (savedName) {
+          try { theme.name = JSON.parse(savedName[1]); }
+          catch { throw Error('Проверь название темы.'); }
+        }
+        theme.name = (['Светлая','Тёмная'].includes(theme.name) ? theme.name + ' (импорт)' : theme.name.trim()).slice(0,48);
         if (!theme.name || /[<>]/.test(theme.name)) throw Error('Проверь название темы.');
         return theme;
       };
@@ -29845,7 +29854,7 @@ if (text) {
           }
         });
         const diffKeys = Object.keys(diffObj);
-        if (!diffKeys.length) {
+        if (!diffKeys.length && draft.name === baseObj.name) {
           if (themeAccessPopover) themeAccessPopover.style.display = 'none';
           showToast(`Отличий от основной (${labelRu}) нет`);
           return;
@@ -29866,6 +29875,7 @@ if (text) {
           .map((line, i) => (i === 0 ? line : `    ${line}`))
           .join('\n');
         const snippet = [
+          `    // themeName: ${JSON.stringify(draft.name)}`,
           `    // Изменения (${labelRu}):`,
           ...diffLines,
           '',
