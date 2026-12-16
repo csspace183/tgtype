@@ -10664,14 +10664,28 @@
     const tabSyncChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('tgtype_live_sync') : null;
     let backupSession = null, backupTimer = 0;
     let isApplyingRemoteLiveEdit = false;
-        let lastBroadcastOutsideSig = null;
+    let lastBroadcastOutsideSig = null;
+    let livePreviewBase = 0, liveRevision = 0, lastLiveStamp = 0;
+    function sendArticleUpdate(payload) {
+      if (tabSyncChannel) {
+        try { tabSyncChannel.postMessage(payload); return; } catch (e) {}
+      }
+      try {
+        localStorage.setItem('tgtype_live_sync_evt', JSON.stringify(payload));
+        localStorage.removeItem('tgtype_live_sync_evt');
+      } catch (e) {}
+    }
+    function requestArticlePreview() {
+      if (currentSlug && isViewMode && !lockedPrivateArticle && canEditArticleNow())
+        sendArticleUpdate({requestPreview:currentSlug, uid:currentUser.uid});
+    }
     function getOutsideCodeSignature() {
       const clone = storyEl.cloneNode(true);
       clone.querySelectorAll('.tg-code-block').forEach(b => b.remove());
       return `${titleEl.innerText.trim()}::${clone.innerText.replace(/\s+/g, ' ').trim()}::${clone.querySelectorAll('img, iframe').length}`;
     }
 
-    function broadcastLiveEdit() {
+    function broadcastLiveEdit(restored = false) {
       if (isApplyingRemoteLiveEdit || !currentSlug || isViewMode) return;
       const curOutsideSig = getOutsideCodeSignature();
       if (lastBroadcastOutsideSig === null) {
@@ -10704,20 +10718,28 @@
         story: storyEl.innerHTML,
         inCode: !isOutsideEdit,
         caretRatio: caretRatio,
+        base: currentArticleUpdatedAt,
+        uid: currentUser?.uid,
+        restored,
         ts: Date.now()
       };
-      if (tabSyncChannel) {
-        try { tabSyncChannel.postMessage(payload); } catch (e) {}
-      }
-      try {
-        localStorage.setItem('tgtype_live_sync_evt', JSON.stringify(payload));
-        localStorage.removeItem('tgtype_live_sync_evt');
-      } catch (e) {}
+      sendArticleUpdate(payload);
     }
 
     function handleIncomingLiveEdit(data) {
-      if(!isViewMode)return;
-      if (!data || !currentSlug || data.slug !== currentSlug) return;
+      if (!data || !currentSlug || (data.requestPreview || data.slug) !== currentSlug || lockedPrivateArticle) return;
+      if (!canEditArticleNow() || (data.uid && data.uid !== currentUser.uid)) return;
+      if (data.requestPreview) {
+        if (!isViewMode && backupSession?.slug === currentSlug && hasUnsavedChanges())
+          broadcastLiveEdit();
+        return;
+      }
+      if (!isViewMode || typeof data.story !== 'string' || typeof data.title !== 'string') return;
+      const base = Number(data.base ?? data.ts) || 0;
+      if (base < Math.max(currentArticleUpdatedAt, livePreviewBase) || data.ts < lastLiveStamp) return;
+      lastLiveStamp = data.ts;
+      livePreviewBase = data.forceFullSync || data.restored ? 0 : base;
+      liveRevision++;
       if (titleEl.innerHTML === data.title && storyEl.innerHTML === data.story) return;
       const savedScrollY = window.scrollY;
       const codeStatesById = new Map();
@@ -10731,6 +10753,7 @@
         codeStatesByIdx.set(idx, st);
       });
       isApplyingRemoteLiveEdit = true;
+      try {
       titleEl.innerHTML = data.title || '';
       storyEl.innerHTML = data.story || '';
       refreshAllCodeBlocks(isViewMode);
@@ -10751,7 +10774,7 @@
       syncCodeEditableState();
       updateTitleSideLabel();
       updatePublishState();
-      isApplyingRemoteLiveEdit = false;
+      } finally { isApplyingRemoteLiveEdit = false; }
       if (!data.inCode && typeof data.caretRatio === 'number') {
         const sTop = window.scrollY + storyEl.getBoundingClientRect().top;
         const targetY = Math.max(0, sTop + storyEl.offsetHeight * data.caretRatio - window.innerHeight * 0.35);
@@ -10796,7 +10819,12 @@
         (hasNewPostContent() || window.__activeImgbbUploads > 0 || window.__activeCloudUploads > 0);
     }
     function saveDraftToLocal() {
-      if(currentSlug && !isViewMode) scheduleArticleBackup();
+      if (currentSlug && !isViewMode) {
+        scheduleArticleBackup();
+        // Limit the rate without postponing delivery during continuous typing.
+        if (draftSaveTimer === null) draftSaveTimer = setTimeout(writeEditorChanges, 60);
+        return;
+      }
       clearTimeout(draftSaveTimer);
       if (!pathSlug && !currentSlug && !isViewMode) {
         const state = document.getElementById('newDraftState')?.dataset.state;
@@ -10811,11 +10839,11 @@
       clearTimeout(draftSaveTimer);
       draftSaveTimer = null;
       if (isViewMode) return;
-      const title = titleEl.innerHTML, story = storyEl.innerHTML;
       if (currentSlug) {
-        if (title.length + story.length <= 450000) broadcastLiveEdit();
+        broadcastLiveEdit();
         return;
       }
+      const title = titleEl.innerHTML, story = storyEl.innerHTML;
       if (pathSlug) return;
       try {
         const raw = hasNewPostContent()
@@ -10853,6 +10881,15 @@
         loadedDraft = null;
       } catch (e) {}
     }
+    function flushArticlePreview() {
+      if (draftSaveTimer !== null && currentSlug && !isViewMode) writeEditorChanges();
+    }
+    window.addEventListener('blur', flushArticlePreview);
+    window.addEventListener('pagehide', flushArticlePreview);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flushArticlePreview();
+      else requestArticlePreview();
+    });
     newPostLink.addEventListener('click', flushNewPost);
     window.addEventListener('pagehide', flushNewPost);
     document.addEventListener('visibilitychange', () => {
@@ -38462,6 +38499,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
     }
     function finishEditingTransition(restoreInitial = false) {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
       stopEditBackup(false);
       const keepY = window.scrollY;
       const storyTopBefore = storyEl.getBoundingClientRect().top;
@@ -38482,6 +38521,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
       }
 
+      if (restoreInitial) broadcastLiveEdit(true);
       refreshAllCodeBlocks(true);
 
       const rowRect = toolbarRow.getBoundingClientRect();
@@ -39484,6 +39524,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         currentArticleOwner=committedAuthor.ownerUid||currentArticleOwner;
         currentArticleOwnerLogin=committedAuthor.ownerLogin||'';
         currentArticleUpdatedAt=now;
+        broadcastLiveEdit();
         initialSnapshot=snapshot;
         diffBase=null;
         normalizedBase='';
@@ -39619,6 +39660,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       storyRedoStack.length = 0;
       typingGroup = null;
       captureInitialSnapshot();
+      livePreviewBase = 0;
       startEditBackup();
       if (inMiddle) {
         const storyTopAfter = storyEl.getBoundingClientRect().top;
@@ -40208,15 +40250,11 @@ const titleText = titleEl.innerText.trim();
           inCode: false,
           caretRatio: null,
           forceFullSync: true,
-          ts: now
+          uid: currentUser?.uid,
+          base: now,
+          ts: Date.now()
         };
-        if (tabSyncChannel) {
-          try { tabSyncChannel.postMessage(savedSyncPayload); } catch (e) {}
-        }
-        try {
-          localStorage.setItem('tgtype_live_sync_evt', JSON.stringify(savedSyncPayload));
-          localStorage.removeItem('tgtype_live_sync_evt');
-        } catch (e) {}
+        sendArticleUpdate(savedSyncPayload);
         if (savedBtnTimer) clearTimeout(savedBtnTimer);
         savedBtnTimer = setTimeout(() => {
           finishEditingTransition(false);
@@ -40247,7 +40285,7 @@ const titleText = titleEl.innerText.trim();
     let lastSilentArticleSyncAt = Date.now();
     async function syncLatestArticleSilently() {
       if(!isViewMode)return;
-      const syncSlug=currentSlug;
+      const syncSlug=currentSlug, revision=liveRevision;
       if (!db || !currentSlug || pathSlug === 'blog' || pathSlug === 'panel' || pathSlug === 'settings' || pathSlug === 'premium' || isSmsRoute || isUserProfileRoute || lockedPrivateArticle) return;
       if (document.hidden || window.__tgQuotaExceeded) return;
       if (actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved')) return;
@@ -40269,7 +40307,9 @@ const titleText = titleEl.innerText.trim();
         const freshTs = Number(fresh.updatedAt) || 0;
         if (freshTs <= currentArticleUpdatedAt) return;
         const freshStoryHtml = await hydrateChunkedStory(currentSlug, fresh);
-        if(!isViewMode || syncSlug!==currentSlug || freshTs<=currentArticleUpdatedAt)return;
+        if (!isViewMode || syncSlug !== currentSlug || revision !== liveRevision ||
+            freshTs <= Math.max(currentArticleUpdatedAt, livePreviewBase)) return;
+        livePreviewBase = 0;
         isApplyingRemoteLiveEdit = true;
         titleEl.innerHTML = sanitizePastedHtml(fresh.title || '');
         storyEl.innerHTML = sanitizePastedHtml(freshStoryHtml);
