@@ -130,7 +130,13 @@
       });
       return .2126*r+.7152*g+.0722*b > .179 ? '#000000' : '#FFFFFF';
     };
+    const isThemeTestFrame = window.frameElement?.dataset?.themeTest === '1';
     function applyCustomThemeById(themeId, customList = null, root = document.documentElement) {
+      if (isThemeTestFrame && window.frameElement?.themeDraft && root === document.documentElement) {
+        const draft = window.frameElement.themeDraft;
+        themeId = draft.id;
+        customList = [draft];
+      }
       const cleanId = String(themeId || '').trim();
       let list = Array.isArray(customList) ? customList : null;
       if (!list) {
@@ -654,7 +660,9 @@
         });
       }
       window.addEventListener('storage', e => {
+        if (isThemeTestFrame) return;
         if (e.storageArea === localStorage && (e.key === null || themeKeys.has(e.key))) queueThemeSync();
+
       });
       window.addEventListener('pageshow', e => { if (e.persisted) queueThemeSync(); });
       if (localStorage.getItem('tgtype_temp_preview_theme_v1') || localStorage.getItem('tgtype_custom_theme_id')) {
@@ -6873,7 +6881,32 @@
     #themesHeader.is-collapsed { margin-bottom: -16px; padding-bottom: 16px; }
     #themesBody { display: none; }
     #themesHeader:not(.is-collapsed) + #themesBody { display: flex; }
+    #themeLivePreviewWrap {
+      position:fixed; z-index:2147483640; display:flex; flex-direction:column;
+      box-sizing:border-box; overflow:hidden; isolation:isolate;
+      border:1px solid var(--border,#414654); border-radius:14px;
+      background:var(--surface,#191d24); color:var(--text); box-shadow:0 12px 48px #0005,0 2px 6px #0002;
+      font:14px/1.35 system-ui,sans-serif;
+    }
+    #themeLivePreviewWrap .test-toolbar {
+      display:flex; flex:none; gap:9px; align-items:center; padding:6px 8px 6px 15px;
+      cursor:grab; user-select:none; touch-action:none; border-bottom:1px solid var(--border);
+    }
+    #themeLivePreviewWrap .test-toolbar:active {cursor:grabbing}
+    #themeLivePreviewWrap .test-toolbar span {font:13px monospace;color:var(--muted);margin-right:auto}
+    #themeLivePreviewWrap .test-toolbar button {
+      background:none; border:none; color:inherit; border-radius:8px; padding:0;
+      width:30px; height:30px; font:21px/1 system-ui; cursor:pointer;
+    }
+    #themeLivePreviewWrap .test-toolbar button:hover {background:color-mix(in srgb,currentColor 10%,transparent)}
+    #themeLivePreviewWrap .test-content {position:relative; flex:1; min-height:0}
+    #themeLivePreviewWrap iframe {display:block; width:100%;height:100%;border:0}
+    #themeLivePreviewWrap [role=status]:not([hidden]) {position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:var(--bg);text-align:center}
+    #themeLivePreviewWrap.moving iframe {pointer-events:none}
+    #themeLivePreviewWrap .test-grip {position:absolute;bottom:0;right:0;width:24px;height:24px;cursor:nwse-resize;touch-action:none;background:var(--surface);border-top-left-radius:12px}
+    #themeLivePreviewWrap .test-grip::after {content:"";position:absolute;inset:4px 5px 5px 4px;background:linear-gradient(135deg,transparent 45%,currentColor 46% 52%,transparent 53% 66%,currentColor 67% 73%,transparent 74%);opacity:.65}
     #themesHeader.is-collapsed #toggleThemePreviewBtn { display: none; }
+
     #themesHeader:hover .panel-section-title { color: var(--text); }
     #themesHeader .theme-actions {
       display: flex;
@@ -21306,7 +21339,9 @@ if (text) {
       if (e.target === viewsModal) viewsModal.style.display = 'none';
     });
     async function trackArticleView(slug) {
+      if (isThemeTestFrame) return;
       if (!db || !slug || !isViewMode || lockedPrivateArticle) return;
+
 
       const key = 'tgtype_v_' + slug;
       const guestTs = Number(localStorage.getItem(key + '_guest_at') || 0);
@@ -21625,7 +21660,10 @@ if (text) {
           visitorId = 'v_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
           localStorage.setItem('tgtype_vid', visitorId);
         }
+        let pingPresence = async () => {};
+        if (!isThemeTestFrame) {
         const getActiveVisitStartTs = () => {
+
           const nowTs = Date.now();
           const savedDay = localStorage.getItem('tgtype_visit_day');
           let startedAt = Number(localStorage.getItem('tgtype_visit_start') || 0);
@@ -21780,7 +21818,7 @@ if (text) {
           } catch (e) {}
           return hist.slice(-50);
         }
-        const pingPresence = async (forcePing = false) => {
+        pingPresence = async (forcePing = false) => {
           if (!db) return;
           if (!forcePing && !isCurrentTabLeader()) return;
           if (isCurrentTabLeader()) {
@@ -21979,6 +22017,7 @@ if (text) {
 
         window.addEventListener('pagehide', saveLastExitTab);
         window.addEventListener('beforeunload', saveLastExitTab);
+        }
 
         // Live-проверка бана: если админ забанил по логину, IP или User-Agent — сразу выкидываем с сайта
         const bannedOverlay = document.getElementById('bannedOverlay');
@@ -27095,92 +27134,12 @@ if (text) {
           <div class="panel-section-head is-collapsed" id="themesHeader">
             <h4 class="panel-section-title" id="customThemesSectionTitle">Темы оформления сайта (0)</h4>
             <div class="theme-actions">
-              <button type="button" id="toggleThemePreviewBtn" role="switch" aria-checked="true" aria-controls="themeLivePreviewWrap">Предпросмотр<span aria-hidden="true"></span></button>
+              <button type="button" id="toggleThemePreviewBtn" role="switch" aria-checked="false" aria-controls="themeLivePreviewWrap">Предпросмотр<span aria-hidden="true"></span></button>
               <button type="button" id="toggleThemesBtn" class="panel-online-btn" aria-expanded="false" aria-controls="themesBody">Развернуть ▾</button>
             </div>
           </div>
           <div id="themesBody" style="flex-direction:column; gap:10px; background:var(--bg); border-radius:10px; padding:12px;">
-                       <div id="themeLivePreviewWrap" style="display:block;">
-              <div id="themeLivePreviewStage" class="theme-live-preview-stage" style="position:relative; padding:18px 28px 20px 22px;">
-                <div id="themePrevMiniScrollbar" style="position:absolute; top:12px; bottom:12px; right:8px; width:5px; border-radius:999px; background:rgba(128,128,128,0.16); overflow:hidden;">
-                  <div id="themePrevMiniScrollThumb" style="width:100%; height:44%; border-radius:999px; background:#9e86ff;"></div>
-                </div>
-                <div style="max-width:560px; margin:0 auto;">
-                                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; font-size:11.5px;">
-                    <div style="display:inline-flex; align-items:center; gap:10px;">
-                      <span style="color:#7e7e7e;">+ Новая запись</span>
-                      <span style="color:#7e7e7e;">Блог</span>
-                      <span id="themePrevVerBadge" style="position:relative; color:var(--link); font-weight:600;">beta v0.1.0<span style="position:absolute; top:-2px; right:-6px; width:4px; height:4px; border-radius:50%; background:#ef4444;"></span></span>
-                    </div>
-                    <span id="themePrevThemeBtn" style="width:28px; height:28px; border-radius:50%; border:1px solid #363636; background:#252525; display:inline-flex; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(0,0,0,0.28);">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" fill="#7c9cff" stroke="#7c9cff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-                        <path d="M17.5 3.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4z" fill="#fbbf24"/>
-                        <circle cx="20.5" cy="8.5" r="0.9" fill="#fbbf24"/>
-                      </svg>
-                    </span>
-                  </div>
-                  <div id="themePrevHeadCard" style="position:relative; transition:all 0.15s ease;">
-                    <div id="themePrevMiniPopover" style="position:absolute; top:6px; right:8px; z-index:4; padding:6px 10px; border-radius:9px; border:1px solid #262626; background:#181a1f; box-shadow:0 8px 20px rgba(0,0,0,0.35); font-size:11px; line-height:1.4; min-width:125px;">
-                      <div style="font-weight:700; opacity:0.65; font-size:10px; margin-bottom:2px;">Всплывающее меню</div>
-                      <div>Открытый доступ ✓</div>
-                    </div>
-                    <div id="themePrevMiniTitle" style="font-size:24px; font-weight:700; line-height:1.2; margin-bottom:6px; padding-right:138px;">Заголовок</div>
-                    <div style="display:flex; align-items:center; gap:5px; font-size:11.5px; flex-wrap:wrap;"><span style="display:inline-flex;align-items:center;gap:5px;opacity:0.7;">
-                      <span id="themePrevAuthorName" style="font-weight:600;">lordman</span>
-                      <span id="themePrevMiniStar" style="color:transparent; text-shadow:0 0 0 #9e86ff; font-size:12px; line-height:1;">★</span>
-                      <span>• 12.12.2026, 17:44</span>
-                    </span><span id="tagFillSample" class="tg-tag-pill" style="cursor:default">#тег</span>
-                    </div>
-                  </div>
 
-                  <div id="themePrevBodyCard" style="margin-top:12px; transition:all 0.15s ease;">
-                    <div id="themePrevMiniStory" style="font-size:13.5px; line-height:1.55; margin-bottom:11px;">
-                      Так будут выглядеть карточки, <span id="themePrevMiniLink" data-theme-color="link" style="color:var(--link); text-decoration:underline; font-weight:600;">ссылки</span>, <strong id="themePrevMiniBold">жирный текст</strong> и <span id="selectionSample">основной текст</span> публикации в реальном времени.
-                    </div>
-                    <div id="themePrevMiniQuote" style="padding:8px 12px; border-left:3px solid #9e86ff; border-radius:4px 8px 8px 4px; background:rgba(158,134,255,0.14); font-size:12.5px; line-height:1.4; margin-bottom:12px;">
-                      Пример блока цитаты с акцентной полоской и подложкой
-                    </div>
-                                                            <div id="themePrevMiniCode" class="tg-code-block" style="margin:0; border-radius:12px; overflow:hidden; pointer-events:none;">
-                      <div id="themePrevMiniCodeHead" class="tg-code-head" style="display:flex; align-items:center; justify-content:flex-start; gap:8px; padding:8px 12px;">
-                        <span class="tg-code-lang" style="pointer-events:none; margin-right:2px;">Text</span>
-                        <span class="tg-code-copy" style="display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; margin:0; position:static;">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                        </span>
-                        <span class="tg-code-copy" style="display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; margin:0; position:static;">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                        </span>
-                      </div>
-                                            <div id="themePrevMiniCodeBody" class="tg-code-body" style="position:relative;">
-                        <div id="themePrevMiniCodeLines" class="tg-code-lines">1
-2
-3
-4</div>
-                        <pre id="themePrevMiniCodePre" style="margin:0; padding:10px 14px 0; font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size:13.5px; min-width:0; overflow:hidden; white-space:pre; line-height:1.55; flex:1;"><span style="color:#c792ea;">const</span> theme = <span style="color:#a5d6ff;">"live-preview"</span>;
-applyTheme(theme);
-updatePreview(theme);
-<span style="color:#c792ea;">return</span> theme;</pre>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="theme-preview-footer">
-                    <div style="display:flex; flex-direction:column; gap:4px; color:#7e7e7e;">
-                      <span id="themePrevAuthLine">Выйти (<span style="color:#58a6ff; font-weight:700;">lordman</span>)</span>
-                      <span>Все возможности tgtype</span>
-                      <span>Безопасность</span>
-                      <span>Правила</span>
-                    </div>
-                    <a id="themePrevOpen" href="/test" target="_blank" rel="noopener" title="Открыть tgtype.click/test в новой вкладке">Открыть</a>
-                    <span id="themePrevFlagBtn" style="width:28px; height:28px; border-radius:50%; border:1px solid #363636; background:#252525; color:#7e7e7e; display:inline-flex; align-items:center; justify-content:center;">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/>
-                        <line x1="4" y1="22" x2="4" y2="15"/>
-                      </svg>
-                    </span>
-                                   </div>
-                                </div>
-              </div>
-            </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start;">
               <textarea id="newThemeNameInput" rows="1" placeholder="Название темы (Shift+Enter — новая строка)" maxlength="48" style="flex:1; min-width:170px; height:30px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-family:inherit; font-size:12.5px; line-height:1.35; resize:none; overflow-x:hidden; overflow-y:auto; outline:none; box-sizing:border-box;"></textarea>
               <select id="newThemeTypeSelect" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; outline:none;">
@@ -29913,37 +29872,7 @@ updatePreview(theme);
       const themeSaveHome = addCustomThemeBtn.parentElement;
       const panelCustomThemesList = wrap.querySelector('#panelCustomThemesList');
       const toggleThemePreviewBtn = wrap.querySelector('#toggleThemePreviewBtn');
-      const themeLivePreviewWrap = wrap.querySelector('#themeLivePreviewWrap');
-      const themeLivePreviewStage = wrap.querySelector('#themeLivePreviewStage');
-      const themePrevBadgeLabel = wrap.querySelector('#themePrevBadgeLabel');
-      const themePrevHeadCard = wrap.querySelector('#themePrevHeadCard');
-      const themePrevBodyCard = wrap.querySelector('#themePrevBodyCard');
-      const themePrevMiniPopover = wrap.querySelector('#themePrevMiniPopover');
-      const themePrevMiniTitle = wrap.querySelector('#themePrevMiniTitle');
-      const themePrevMiniStory = wrap.querySelector('#themePrevMiniStory');
-      const themePrevMiniPill = wrap.querySelector('#themePrevMiniPill');
-      const themePrevMiniLink = wrap.querySelector('#themePrevMiniLink');
-      const themePrevMiniStar = wrap.querySelector('#themePrevMiniStar');
-      const themePrevMiniTag = wrap.querySelector('#themePrevMiniTag');
-      const themePrevMiniQuote = wrap.querySelector('#themePrevMiniQuote');
-      if (themePrevMiniQuote) quoteSizes?.observe(themePrevMiniQuote);
-      const themePrevMiniScrollThumb = wrap.querySelector('#themePrevMiniScrollThumb');
-      const themePrevMiniCode = wrap.querySelector('#themePrevMiniCode');
-      const sampleFoot = document.createElement('div');
-      sampleFoot.className = 'tg-code-foot layout-sample';
-      const sampleCopy = document.createElement('button');
-      sampleCopy.type = 'button';
-      sampleCopy.className = 'tg-code-copy';
-      sampleCopy.title = 'Скопировать';
-      sampleCopy.innerHTML = COPY_ICON_SVG;
-      sampleCopy.addEventListener('click', () => copyCodeWithFeedback(sampleCopy, themePrevMiniCode.querySelector('pre').textContent));
-      const sampleCount = document.createElement('span');
-      sampleCount.className = 'tg-code-line-count';
-      const sampleText = themePrevMiniCode.querySelector('pre').textContent;
-      sampleCount.textContent = formatCodeLinesWord(codeLineCount(sampleText)) + ' · ' + formatCodeCharsWord(sampleText.length);
-      sampleFoot.append(sampleCount, sampleCopy);
-      themePrevMiniCode.append(sampleFoot);
-      const themePrevMiniCodeHead = wrap.querySelector('#themePrevMiniCodeHead');
+
       let pendingThemeImageUrl = '';
       let editingThemeId = '';
       let editingThemeOriginalSnapshot = '';
@@ -29959,7 +29888,7 @@ updatePreview(theme);
       const serializeThemePreview = draft => JSON.stringify(
         editingThemeId === '__temp_preview__' && copyStart ? {...draft, copyStart} : draft
       );
-      let isThemePreviewOpen = true;
+
       let isTempThemeApplied = Boolean(localStorage.getItem('tgtype_temp_preview_theme_v1'));
       let workingCustomThemes = null;
       let hasUnsavedThemeDeletions = false;
@@ -31050,246 +30979,127 @@ updatePreview(theme);
 
         drawThemePreview();
       };
+      let previewWindow = null, previewFrame = null, previewPaint = 0;
+      const previewKey = 'tgtype.panel.testWindow.v1';
       function drawThemePreview() {
-        if (!isThemePreviewOpen || !themeLivePreviewStage) return;
-
-        const readValidHex = (inp, fb) => (/^#[0-9a-f]{6}$/i.test(String(inp?.value || '').trim()) ? inp.value.trim().toUpperCase() : fb);
-        const hexRgba = (hex, a) => {
-          const c = hex.replace('#', '');
-          return `rgba(${parseInt(c.slice(0, 2), 16)}, ${parseInt(c.slice(2, 4), 16)}, ${parseInt(c.slice(4, 6), 16)}, ${a})`;
-        };
-        const shiftColor = (hex, d) => {
-          const c = hex.replace('#', '');
-          const cl = v => Math.max(0, Math.min(255, v));
-          return '#' + [0, 2, 4].map(i => cl(parseInt(c.slice(i, i + 2), 16) + d).toString(16).padStart(2, '0')).join('');
-        };
-
-        const isImg = newThemeTypeSelect?.value === 'image';
-        const bgHex = readValidHex(newThemeColorHexInput, '#000000');
-        const surfHex = readValidHex(newThemeSurfaceHexInput, '#121212');
-        const savedBorderHex = readValidHex(newThemeBorderHexInput, '#262626');
-        const bordHex = newThemeBorderEnabledCheck.checked ? savedBorderHex : 'transparent';
-        const txtHex = readValidHex(newThemeTextHexInput, '#E4E4E4');
-        const codeHex = readValidHex(newThemeCodeHexInput, '#0D0F12');
-        const accentHex = readValidHex(newThemeAccentHexInput, '#9E86FF');
-        const linkHex = readValidHex(newThemeLinkHexInput, '#6EB5FF');
-        const isHeadOn = Boolean(newThemeHeadCardEnabledCheck?.checked);
-        const tagSample = wrap.querySelector('#tagFillSample');
-        const fill = readValidHex(newThemeTagFillHexInput, '#173E76');
-        tagSample.style.setProperty('--tag-fill', fill);
-        tagSample.style.setProperty('--tag-ink', window.tagFillInk(fill));
-        tagSample.classList.toggle('solid-sample', tagStyle.value === 'fill');
-        const headCardHex = readValidHex(newThemeHeadCardHexInput, surfHex);
-        const isBodyOn = Boolean(newThemeCardEnabledCheck?.checked);
-        const bodyCardHex = readValidHex(newThemeCardHexInput, surfHex);
-        const opPct = isImg ? Math.min(100, Math.max(10, Number(newThemeSurfaceOpacityRange?.value || 75))) : 100;
-        themeLivePreviewStage.style.color = txtHex;
-        if (isImg && pendingThemeImageUrl) {
-          themeLivePreviewStage.style.backgroundColor = '#121212';
-          themeLivePreviewStage.style.backgroundImage = `linear-gradient(rgba(10,10,12,0.45), rgba(10,10,12,0.45)), url("${pendingThemeImageUrl.replace(/"/g, '\\"')}")`;
-        } else {
-          themeLivePreviewStage.style.backgroundImage = 'none';
-          themeLivePreviewStage.style.backgroundColor = isImg ? '#181a1f' : bgHex;
-        }
-        const activeEditorLogin = (currentUser ? getLoginName(currentUser) : '') || 'lordman';
-        const prevAuthorEl = wrap.querySelector('#themePrevAuthorName');
-        if (prevAuthorEl) prevAuthorEl.textContent = activeEditorLogin;
-        const prevAuthLineEl = wrap.querySelector('#themePrevAuthLine');
-        if (prevAuthLineEl) {
-          prevAuthLineEl.innerHTML = `Выйти (<span style="color:#58a6ff; font-weight:700;">${escapeHtml(activeEditorLogin)}</span>)`;
-        }
-        const prevVerBadge = wrap.querySelector('#themePrevVerBadge');
-        if (prevVerBadge) prevVerBadge.style.color = linkHex;
-        const prevThemeBtn = wrap.querySelector('#themePrevThemeBtn');
-        if (prevThemeBtn) {
-          prevThemeBtn.style.background = surfHex;
-          prevThemeBtn.style.borderColor = bordHex;
-        }
-        const prevFlagBtn = wrap.querySelector('#themePrevFlagBtn');
-        if (prevFlagBtn) {
-          prevFlagBtn.style.background = surfHex;
-          prevFlagBtn.style.borderColor = bordHex;
-        }
-        if (themePrevHeadCard) {
-          if (isHeadOn) {
-            themePrevHeadCard.style.border = `1px solid ${bordHex}`;
-            themePrevHeadCard.style.borderRadius = '12px';
-            themePrevHeadCard.style.padding = '11px 13px';
-            if (isImg && opPct < 100) {
-              themePrevHeadCard.style.background = hexRgba(headCardHex, Number((opPct / 100).toFixed(2)));
-              themePrevHeadCard.style.backdropFilter = 'blur(12px)';
-              themePrevHeadCard.style.webkitBackdropFilter = 'blur(12px)';
-            } else {
-              themePrevHeadCard.style.background = headCardHex;
-              themePrevHeadCard.style.backdropFilter = '';
-              themePrevHeadCard.style.webkitBackdropFilter = '';
-            }
-          } else {
-            themePrevHeadCard.style.background = 'transparent';
-            themePrevHeadCard.style.border = '1px solid transparent';
-            themePrevHeadCard.style.borderRadius = '0';
-            themePrevHeadCard.style.padding = '0';
-            themePrevHeadCard.style.backdropFilter = '';
-            themePrevHeadCard.style.webkitBackdropFilter = '';
-          }
-        }
-        if (themePrevBodyCard) {
-          if (isBodyOn) {
-            themePrevBodyCard.style.border = `1px solid ${bordHex}`;
-            themePrevBodyCard.style.borderRadius = '12px';
-            themePrevBodyCard.style.padding = '11px 13px';
-            if (isImg && opPct < 100) {
-              themePrevBodyCard.style.background = hexRgba(bodyCardHex, Number((opPct / 100).toFixed(2)));
-              themePrevBodyCard.style.backdropFilter = 'blur(12px)';
-              themePrevBodyCard.style.webkitBackdropFilter = 'blur(12px)';
-            } else {
-              themePrevBodyCard.style.background = bodyCardHex;
-              themePrevBodyCard.style.backdropFilter = '';
-              themePrevBodyCard.style.webkitBackdropFilter = '';
-            }
-          } else {
-            themePrevBodyCard.style.background = 'transparent';
-            themePrevBodyCard.style.border = '1px solid transparent';
-            themePrevBodyCard.style.borderRadius = '0';
-            themePrevBodyCard.style.padding = '0';
-            themePrevBodyCard.style.backdropFilter = '';
-            themePrevBodyCard.style.webkitBackdropFilter = '';
-          }
-        }
-        if (themePrevMiniPopover) {
-          themePrevMiniPopover.style.borderColor = bordHex;
-          themePrevMiniPopover.style.color = txtHex;
-          if (isImg && opPct < 100) {
-            const popAlpha = Math.min(0.98, Number((opPct / 100).toFixed(2)) + 0.14);
-            themePrevMiniPopover.style.background = hexRgba(surfHex, popAlpha);
-            themePrevMiniPopover.style.backdropFilter = 'blur(12px)';
-            themePrevMiniPopover.style.webkitBackdropFilter = 'blur(12px)';
-          } else {
-            themePrevMiniPopover.style.background = surfHex;
-            themePrevMiniPopover.style.backdropFilter = '';
-            themePrevMiniPopover.style.webkitBackdropFilter = '';
-          }
-        }
-       if (themePrevMiniPill) {
-          themePrevMiniPill.style.borderColor = bordHex;
-        }
-        if (themePrevMiniLink) {
-          themePrevMiniLink.style.setProperty('--link', linkHex);
-          themePrevMiniLink.style.textDecorationLine = newThemeLinkUnderlineCheck.checked ? 'underline' : 'none';
-          themePrevMiniLink.classList.toggle('hover-underline', !newThemeLinkUnderlineCheck.checked);
-        }
-                syncCustomFontInputsVisibility();
-        const tFontVal = readSelectedFontValue(newThemeTitleFontSelect, newThemeTitleCustomFontInput);
-        const sFontVal = readSelectedFontValue(newThemeStoryFontSelect, newThemeStoryCustomFontInput);
-        if (['inter', 'manrope', 'serif', 'mono'].includes(tFontVal) || ['inter', 'manrope', 'serif', 'mono'].includes(sFontVal)) {
-          ensurePanelFontsLoaded();
-        }
-        [tFontVal, sFontVal].forEach(fv => {
-          if (fv && fv !== 'system' && !PANEL_FONT_STACKS[fv]) {
-            const linkId = 'tgThemeCustomGF_' + fv.toLowerCase().replace(/[^a-z0-9]/g, '_');
-                                    if (!document.getElementById(linkId)) {
-              const gf = document.createElement('link');
-              gf.id = linkId;
-              gf.rel = 'stylesheet';
-              gf.href = `https://${['fonts', 'googleapis', 'com'].join('.')}/css2?family=${encodeURIComponent(fv).replace(/%20/g, '+')}:wght@400;600;700&display=swap`;
-              document.head.appendChild(gf);
-            }
-          }
+        if (!previewFrame || previewPaint) return;
+        previewPaint = requestAnimationFrame(() => {
+          previewPaint = 0;
+          if (!previewFrame) return;
+          const draft = buildDraftThemeObject();
+          previewFrame.themeDraft = draft;
+          const page = previewFrame.contentDocument;
+          if (page?.readyState === 'loading' || !page?.defaultView) return;
+          const child = page.defaultView;
+          if (child.location.pathname.replace(/\/$/, '') !== '/test' || typeof child.applyCustomThemeById !== 'function') return;
+          child.applyCustomThemeById(draft.id, [draft]);
         });
-        if (themePrevMiniTitle) {
-          themePrevMiniTitle.style.fontWeight = String(themeTitleWeight(titleWeightChoice.read(), tFontVal));
-          themePrevMiniTitle.style.fontFamily = PANEL_FONT_STACKS[tFontVal] || `"${tFontVal}", sans-serif`;
-          themePrevMiniTitle.style.fontSize = `${Math.round(readValidTitleSize() * 0.56)}px`;
+      }
+      function closeTestPreview() {
+        if (!previewWindow) return;
+        previewWindow.dispose();
+        previewWindow.remove();
+        previewWindow = previewFrame = null;
+        cancelAnimationFrame(previewPaint);
+        previewPaint = 0;
+        toggleThemePreviewBtn.setAttribute('aria-checked','false');
+      }
+      panelUnsubs.push(closeTestPreview);
+      function openTestPreview() {
+        const pane = previewWindow = document.createElement('section');
+        pane.id = 'themeLivePreviewWrap';
+        pane.setAttribute('role','dialog');
+        pane.setAttribute('aria-label','Предпросмотр темы на странице /test');
+        pane.innerHTML = `<div class="test-toolbar">
+          <strong>Предпросмотр</strong><span>/test</span>
+          <button type="button" title="Обновить страницу" aria-label="Обновить страницу">↻</button>
+          <button type="button" title="Закрыть" aria-label="Закрыть предпросмотр">×</button>
+        </div><div class="test-content"><div role="status">Загрузка /test…</div></div>
+        <div class="test-grip" title="Изменить размер"></div>`;
+        const bar = pane.firstElementChild, body = bar.nextElementSibling;
+        const status = body.firstElementChild, grip = pane.lastElementChild;
+        const [reload, close] = bar.querySelectorAll('button');
+        const frame = previewFrame = document.createElement('iframe');
+        frame.title = 'Страница /test в редактируемой теме';
+        frame.dataset.themeTest = '1';
+        frame.themeDraft = buildDraftThemeObject();
+        let geometry = {x:innerWidth-596,y:54,w:560,h:Math.min(690,innerHeight-90)};
+        try {
+          const saved = JSON.parse(localStorage.getItem(previewKey));
+          if (saved && Object.keys(geometry).every(k => Number.isFinite(saved[k]))) geometry = saved;
+        } catch {}
+        function place(rect) {
+          const maxW = Math.max(1,document.documentElement.clientWidth-16), maxH = Math.max(1,innerHeight-16);
+          const w = Math.min(maxW,Math.max(300,rect.w)), h = Math.min(maxH,Math.max(190,rect.h));
+          const x = Math.max(8,Math.min(rect.x,maxW+8-w)), y = Math.max(8,Math.min(rect.y,maxH+8-h));
+          geometry = {x,y,w,h};
+          Object.assign(pane.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
         }
-        if (themePrevMiniStory) {
-          themePrevMiniStory.querySelector('#themePrevMiniBold').style.fontWeight = String(sFontVal || 'manrope').trim().toLowerCase() === 'manrope' ? '800' : 'bolder';
-          themePrevMiniStory.style.fontWeight = String(storyWeightChoice.read() || 'inherit');
-          themePrevMiniStory.style.fontFamily = PANEL_FONT_STACKS[sFontVal] || `"${sFontVal}", sans-serif`;
-          themePrevMiniStory.style.fontSize = `${Math.round(readValidStorySize() * 0.74 * 10) / 10}px`;
+        const constrain = () => place(geometry);
+        const remember = () => { try { localStorage.setItem(previewKey,JSON.stringify(geometry)); } catch {} };
+        for (const handle of [bar,grip]) {
+          let start;
+          handle.addEventListener('pointerdown', e => {
+            if (start || e.button !== 0 || e.target.closest('button')) return;
+            e.preventDefault();
+            handle.setPointerCapture(e.pointerId);
+            start = {...geometry,id:e.pointerId,px:e.clientX,py:e.clientY};
+            pane.classList.add('moving');
+          });
+          handle.addEventListener('pointermove', e => {
+            if (!start || e.pointerId !== start.id) return;
+            const dx = e.clientX-start.px, dy = e.clientY-start.py;
+            if (handle === bar) place({...start,x:start.x+dx,y:start.y+dy});
+            else place({...start,w:Math.min(start.w+dx,document.documentElement.clientWidth-start.x-8),
+              h:Math.min(start.h+dy,innerHeight-start.y-8)});
+          });
+          handle.addEventListener('lostpointercapture', e => {
+            if (start?.id !== e.pointerId) return;
+            start = null;
+            pane.classList.remove('moving');
+            remember();
+          });
         }
-        const emojiPreviewHex = newThemeEmojiColorEnabledCheck?.checked
-          ? readValidHex(newThemeEmojiHexInput, accentHex)
-          : accentHex;
-        if (themePrevMiniStar) {
-          themePrevMiniStar.style.textShadow = `0 0 0 ${emojiPreviewHex}`;
+        let timeout;
+        function loadTest() {
+          clearTimeout(timeout);
+          status.hidden = false;
+          status.textContent = 'Загрузка /test…';
+          timeout = setTimeout(() => { status.textContent = 'Не удалось загрузить /test. Нажмите ↻ для повтора.'; },20000);
+          frame.src = '/test';
         }
-        if (themePrevMiniTag) {
-          themePrevMiniTag.style.color = accentHex;
-          themePrevMiniTag.style.borderColor = hexRgba(accentHex, 0.45);
-          themePrevMiniTag.style.background = hexRgba(accentHex, 0.16);
-        }
-        const isQuoteBarOn = quoteStyle.value === 'bar';
-        const quoteBgHex = readValidHex(newThemeQuoteBgHexInput, accentHex);
-        const quoteStrokeHex = strokeFor(quoteBgHex);
-        const isDimOn = Boolean(newThemeQuoteDimCheck?.checked);
-        const dimPctNow = isDimOn ? Math.min(65, Math.max(0, Number(newThemeQuoteDimRange?.value || 25))) : 0;
-        if (themePrevMiniQuote) {
-          themePrevMiniQuote.style.filter = 'none';
-          themePrevMiniQuote.style.color = dimPctNow > 0
-            ? hexRgba(txtHex, Number((1 - dimPctNow / 100).toFixed(2)))
-            : txtHex;
-          const solid = quoteStyle.value === 'fill';
-          themePrevMiniQuote.textContent = solid ? 'Пример блока цитаты со сплошной заливкой' : isQuoteBarOn ? 'Пример блока цитаты с акцентной полоской и подложкой' : 'Пример блока цитаты с обводкой';
-          themePrevMiniQuote.classList.toggle('is-solid', solid);
-          themePrevMiniQuote.style.padding = solid ? '11px 16px' : '8px 12px';
-          if (solid) {
-            themePrevMiniQuote.style.border = '0';
-            themePrevMiniQuote.style.borderRadius = '22px';
-          } else if (isQuoteBarOn) {
-            themePrevMiniQuote.style.border = '1px solid transparent';
-            themePrevMiniQuote.style.borderLeft = `3px solid ${quoteStrokeHex}`;
-            themePrevMiniQuote.style.borderRadius = '4px 8px 8px 4px';
-          } else {
-            themePrevMiniQuote.style.border = `1px solid ${quoteStrokeHex}`;
-            themePrevMiniQuote.style.borderRadius = '8px';
+        frame.addEventListener('load', () => {
+          if (frame !== previewFrame) return;
+          const page = frame.contentDocument;
+          if (page?.URL === 'about:blank') return;
+          clearTimeout(timeout);
+          if (!page || page.location.pathname.replace(/\/$/,'') !== '/test' ||
+              typeof page.defaultView.applyCustomThemeById !== 'function') {
+            status.hidden = false;
+            status.textContent = 'Страница /test недоступна. Нажмите ↻ для повтора.';
+            return;
           }
-          if (quoteRadius >= 0) {
-            themePrevMiniQuote.style.setProperty('--preview-quote-radius', quoteRadius + 'px');
-            themePrevMiniQuote.style.borderRadius = quoteRadius + 'px';
-          } else themePrevMiniQuote.style.removeProperty('--preview-quote-radius');
-          themePrevMiniQuote.style.background = solid ? quoteBgHex : hexRgba(quoteBgHex, 0.14);
-        }
-        if (themePrevMiniScrollThumb) {
-          themePrevMiniScrollThumb.style.background = accentHex;
-        }
-                                const isCodeLinesOn = newThemeCodeInnerLinesCheck ? Boolean(newThemeCodeInnerLinesCheck.checked) : true;
-        const codeHeadHex = readValidHex(newThemeCodeHeaderHexInput, codeHex);
-        const codeGutterHex = readValidHex(newThemeCodeGutterHexInput, codeHex);
-                const isCodeOuterOn = newThemeCodeOuterLinesCheck ? Boolean(newThemeCodeOuterLinesCheck.checked) : true;
-        const codeBordHex = readValidHex(newThemeCodeBorderHexInput, savedBorderHex);
-        const codeOuterBordHex = readValidHex(newThemeCodeOuterBorderHexInput, codeBordHex);
-        if (themePrevMiniCode && themePrevMiniCodeHead) {
-          themePrevMiniCode.style.setProperty('--emoji-color',emojiPreviewHex);
-          themePrevMiniCode.style.setProperty('--copy-ink',copyInk(emojiPreviewHex));
-          themePrevMiniCode.dataset.codeLayout = codeLayout(layoutSelect.value);
-          themePrevMiniCode.style.setProperty('--layout-bg', codeHex);
-          themePrevMiniCode.style.setProperty('--layout-text', txtHex);
-          themePrevMiniCode.style.background = codeHeadHex;
-          themePrevMiniCode.style.border = isCodeOuterOn ? `1px solid ${codeOuterBordHex}` : '1px solid transparent';
-          themePrevMiniCodeHead.style.background = codeHeadHex;
-          themePrevMiniCodeHead.style.color = txtHex;
-          const prevCodeBodyEl = wrap.querySelector('#themePrevMiniCodeBody');
-          const prevGutterEl = wrap.querySelector('#themePrevMiniCodeLines');
-          const prevPreEl = wrap.querySelector('#themePrevMiniCodePre');
-          if (prevCodeBodyEl) {
-            prevCodeBodyEl.style.background = codeHex;
-            prevCodeBodyEl.style.border = isCodeLinesOn ? `1px solid ${codeBordHex}` : 'none';
-          }
-          if (prevGutterEl) {
-            prevGutterEl.style.display = newThemeCodeNumbersCheck.checked ? '' : 'none';
-            prevGutterEl.style.background = codeGutterHex;
-            prevGutterEl.style.borderRight = isCodeLinesOn ? `1px solid ${codeBordHex}` : 'none';
-          }
-                    if (prevPreEl) {
-            prevPreEl.style.background = codeHex;
-            prevPreEl.style.color = txtHex;
-          }
-          if (prevCodeBodyEl) {
-            setCodeFadeStrength(prevCodeBodyEl, newThemeCodeFadeEnabledCheck?.checked,
-              newThemeCodeFadeOpacityRange?.value, readValidHex(newThemeCodeFadeHexInput, codeHex), hexRgba);
-          }
-        }
-      };
+          status.hidden = true;
+          page.addEventListener('click', e => {
+            if (e.target.closest('a[href]')) e.preventDefault();
+          },true);
+          drawThemePreview();
+        });
+        close.onclick = closeTestPreview;
+        reload.onclick = loadTest;
+        pane.dispose = () => {
+          clearTimeout(timeout);
+          window.removeEventListener('resize',constrain);
+          remember();
+        };
+        window.addEventListener('resize',constrain);
+        constrain();
+        toggleThemePreviewBtn.setAttribute('aria-checked','true');
+        loadTest();
+        body.prepend(frame);
+        document.body.append(pane);
+      }
+
       const themesHeader = wrap.querySelector('#themesHeader');
       const toggleThemesBtn = wrap.querySelector('#toggleThemesBtn');
       themesHeader.addEventListener('click', e => {
@@ -31297,13 +31107,11 @@ updatePreview(theme);
         const collapsed = themesHeader.classList.toggle('is-collapsed');
         toggleThemesBtn.textContent = collapsed ? 'Развернуть ▾' : 'Свернуть ▴';
         toggleThemesBtn.setAttribute('aria-expanded', String(!collapsed));
-        if (!collapsed && isThemePreviewOpen) drawThemePreview();
+        if (!collapsed) drawThemePreview();
       });
       toggleThemePreviewBtn.addEventListener('click', () => {
-        isThemePreviewOpen = !isThemePreviewOpen;
-        themeLivePreviewWrap.style.display = isThemePreviewOpen ? 'block' : 'none';
-        toggleThemePreviewBtn.setAttribute('aria-checked', String(isThemePreviewOpen));
-        if (isThemePreviewOpen) drawThemePreview();
+        if (previewWindow) closeTestPreview();
+        else openTestPreview();
       });
         newThemeNameInput?.addEventListener('keydown', e => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -32107,7 +31915,7 @@ updatePreview(theme);
       if (waitingForPanelTheme) {
         syncColorResetButtons();
         drawThemePreview();
-      } else if (isThemePreviewOpen) updateLiveThemePreview();
+      } else updateLiveThemePreview();
             addCustomThemeBtn?.addEventListener('click', async () => {
         const name = String(newThemeNameInput.value || '')
           .replace(/\r\n/g, '\n')
