@@ -40802,6 +40802,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       syncTrackTitlesForSave(root);
       return root;
     }
+    function stageArticleChunks(batch, ref, parts, count, previous) {
+      const chunks = ref.collection('chunks');
+      for (let i = 0; i < count; i++) {
+        batch.set(chunks.doc(String(i)), {idx:i, part:parts[i]});
+      }
+      for (let i = count; i < previous; i++) batch.delete(chunks.doc(String(i)));
+    }
+
     async function writeBackup(){
       const s=backupSession;
       if(s?.error && !s.conflict && !s.busy && !hasUnsavedChanges()){
@@ -40865,8 +40873,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           if(!active())throw new Error('cancelled');
           tx.set(ref,{...payload,...fields},{merge:true});
           tx.set(meta,{...common,...fields,bytesSize:bytes(story)+256,imgCount:root.querySelectorAll('img').length,isPrivate:Boolean(old.isPrivate??currentArticleIsPrivate)},{merge:true});
-          for(let i=0;i<count;i++)tx.set(ref.collection('chunks').doc(String(i)),{idx:i,part:parts[i]});
-          for(let i=count;i<previous;i++)tx.delete(ref.collection('chunks').doc(String(i)));
+          stageArticleChunks(tx, ref, parts, count, previous);
           return fields;
         });
         if(backupSession!==s || currentSlug!==s.slug || isViewMode)return;
@@ -41429,19 +41436,15 @@ const titleText = titleEl.innerText.trim();
         const articleRef = db.collection('articles').doc(targetSlug);
         const metaRef = db.collection('articles_meta').doc(targetSlug);
 
-        const existingChunksSnap = await articleRef.collection('chunks').get().catch(() => null);
-        const stageArticle = (saveBatch,authorFields={}) => {
-        saveBatch.set(articleRef, {...payload,...authorFields}, { merge: true });
-        saveBatch.set(metaRef, {...metaPayload,...authorFields}, { merge: true });
-
-        if (existingChunksSnap && !existingChunksSnap.empty) {
-          existingChunksSnap.docs.forEach(d => saveBatch.delete(d.ref));
-        }
-        if (isChunked) {
-          for (let i = 0; i < storyChunks.length; i++) {
-            saveBatch.set(articleRef.collection('chunks').doc(String(i)), { idx: i, part: storyChunks[i] });
-          }
-        }
+        // Для нового адреса сохраняем очистку оставшихся частей прежней публикации.
+        const existingChunksSnap = isBrandNewPost
+          ? await articleRef.collection('chunks').get().catch(() => null)
+          : null;
+        const stageArticle = (saveBatch, authorFields = {}, previous = 0) => {
+          saveBatch.set(articleRef, {...payload,...authorFields}, { merge: true });
+          saveBatch.set(metaRef, {...metaPayload,...authorFields}, { merge: true });
+          existingChunksSnap?.docs.forEach(d => saveBatch.delete(d.ref));
+          stageArticleChunks(saveBatch, articleRef, storyChunks, payload.chunksCount, previous);
         };
         if (!isBrandNewPost) {
           const committedAuthor=await db.runTransaction(async tx=>{
@@ -41449,7 +41452,15 @@ const titleText = titleEl.innerText.trim();
             if(!latest.exists || !canEditArticleNow(latest.data().ownerUid || null))
               throw new Error('Нет прав на изменение этой статьи.');
             const fields=payload.ownerLogin ? articleAuthorFields(payload) : await authorOnSave(tx,latest.data(),metaRef,currentUser);
-            stageArticle(tx,fields);
+            const previous = Number(latest.data().chunksCount);
+            if (Number.isSafeInteger(previous) && previous >= 0 && previous <= 498) {
+              stageArticle(tx, fields, previous);
+            } else {
+              // Старый формат или нестандартный счётчик: сверяем части напрямую.
+              const stored = await articleRef.collection('chunks').get();
+              stored.docs.forEach(d => tx.delete(d.ref));
+              stageArticle(tx, fields);
+            }
             return fields;
           });
           currentArticleOwner=committedAuthor.ownerUid||currentArticleOwner;
@@ -41610,7 +41621,7 @@ const titleText = titleEl.innerText.trim();
         if (savedBtnTimer) clearTimeout(savedBtnTimer);
         savedBtnTimer = setTimeout(() => {
           finishEditingTransition(false);
-        }, 1100);
+        }, 400);
       } catch (e) {
         const isQuota = triggerQuotaExceededBanner(e);
         actionBtn.classList.remove('is-saving');
