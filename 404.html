@@ -1093,7 +1093,18 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .tg-dcp-close {
+    .tg-dcp-title {margin-right:auto}
+    .tg-dcp-reset:disabled {opacity:.46;cursor:default}
+    .nick-picker-cell {position:relative;display:grid;min-width:0}
+    .nick-picker-reset {
+      position:absolute;right:-3px;top:-3px;z-index:1;
+      width:16px;height:16px;padding:0;border-radius:50%;
+      background:var(--surface,#161b22);color:var(--text);border:1px solid var(--border-light);
+      cursor:pointer;opacity:0;pointer-events:none;line-height:1;font-size:13px;
+    }
+    .nick-picker-cell:is(:hover,:focus-within) .nick-picker-reset {opacity:1;pointer-events:auto}
+    @media (hover:none) {.nick-picker-reset {opacity:1;pointer-events:auto}}
+    .tg-dcp-close, .tg-dcp-reset {
       width: 22px;
       height: 22px;
       border-radius: 50%;
@@ -1110,7 +1121,7 @@
       flex-shrink: 0;
       transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
     }
-    .tg-dcp-close:hover {
+    .tg-dcp-close:hover, .tg-dcp-reset:enabled:hover {
       border-color: #e4e4e4;
       color: #ffffff;
       background: #262a33;
@@ -3543,6 +3554,15 @@
     .nick-emoji-popover.open {
       display: block;
     }
+    .nick-group-title {
+      grid-column:1 / -1;
+      font-size:11.5px;
+      font-weight:700;
+      color:var(--muted);
+      text-align:left;
+      line-height:1.4;
+    }
+    .nick-group-title:not(:first-child) {margin-top:5px}
     .nick-emoji-grid {
       display: grid;
       grid-template-columns: repeat(6, 1fr);
@@ -9573,6 +9593,12 @@ SOFTWARE.
       '🌸','🌷','🌈','❄️','💫','🍷','🥷'
     ];
     const SITE_NICK_EMOJIS = [...themeNickEmojis,...colorNickEmojis];
+    function addNickGroupTitle(grid, text) {
+      const title = document.createElement('div');
+      title.className = 'nick-group-title';
+      title.textContent = text;
+      grid.appendChild(title);
+    }
     function appendNickEmojiOption(grid, button, token) {
       if (token === colorNickEmojis[0]) {
         const gap = document.createElement('span');
@@ -9582,7 +9608,7 @@ SOFTWARE.
       }
       grid.appendChild(button);
     }
-    function addNickPalette(grid,login,selected,save) {
+    function addNickPalette(grid,login,selected,save,trigger) {
       selected=extractSingleEmoji(selected);
       const key = 'tgtype_nick_tint_'+String(login).toLowerCase();
       let saved = '';
@@ -9594,7 +9620,31 @@ SOFTWARE.
       picker.title='Свой цвет значков';
       picker.setAttribute('aria-label',picker.title);
       picker.innerHTML='<span class="nick-palette-dot"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg></span>';
-      appendNickEmojiOption(grid,picker,colorNickEmojis[0]);
+      addNickGroupTitle(grid, 'Эмодзи свой цвет:');
+      const cell=document.createElement('div');
+      cell.className='nick-picker-cell';
+      const quick=document.createElement('button');
+      quick.type='button';
+      quick.className='nick-picker-reset';
+      quick.textContent='↺';
+      quick.title='Сбросить цвет до #58A6FF';
+      quick.setAttribute('aria-label',quick.title);
+      cell.append(picker,quick);
+      grid.appendChild(cell);
+      function commit(color){
+        paint(color);
+        try {localStorage.setItem(key,hex)} catch {}
+        const active=nickTint(selected);
+        if(active && active.hex!==hex) save(tintNickToken(active.index,hex));
+      }
+      quick.addEventListener('click',e=>{
+        e.stopPropagation();
+        const pop=window.__tgActiveDarkColorAnchor===picker && window.__tgActiveDarkColorPop;
+        if(pop){
+          pop.querySelector('.tg-dcp-reset').click();
+          pop.querySelector('.tg-dcp-done').click();
+        }else commit('#58A6FF');
+      });
       const items=themeNickEmojis.map((token,index)=>{
         const btn=document.createElement('button');
         btn.type='button';
@@ -9610,6 +9660,7 @@ SOFTWARE.
       function paint(color) {
         if (!/^#[0-9a-f]{6}$/i.test(color)) return;
         hex=color.toUpperCase();
+        quick.hidden=hex==='#58A6FF';
         items.forEach((btn,i)=>{
           const token=tintNickToken(i,hex);
           btn.dataset.emoji=token;
@@ -9624,7 +9675,7 @@ SOFTWARE.
       function closePicker(){
         if(window.__tgActiveDarkColorAnchor===picker) window.__tgActiveDarkColorPop?.querySelector('.tg-dcp-close')?.click();
       }
-      grid.addEventListener('click',e=>{if(!picker.contains(e.target))closePicker()},true);
+      grid.addEventListener('click',e=>{if(!cell.contains(e.target))closePicker()},true);
       grid.syncTint=token=>{
         selected=token;
         const tint=nickTint(token);
@@ -9635,13 +9686,17 @@ SOFTWARE.
         const initial=hex;
         let confirmed=false;
         window.openDarkColorPickerPopover({
-          anchorEl:picker,title:'Цвет значков',initialHex:hex,onChange:paint,
+          anchorEl:picker,title:'Цвет значков',initialHex:hex,
+          onChange:color=>{
+            paint(color);
+            const icon=trigger?.querySelector('[data-tint-token]');
+            if(icon && selected && icon.dataset.tintToken===selected){
+              icon.style.setProperty('--emoji-color',hex);
+            }
+          },
           onDone:color=>{
             confirmed=true;
-            paint(color);
-            try {localStorage.setItem(key,hex)} catch {}
-            const active=nickTint(selected);
-            if(active && active.hex!==hex) save(tintNickToken(active.index,hex));
+            commit(color);
           }
         });
         const pop=window.__tgActiveDarkColorPop;
@@ -9654,7 +9709,12 @@ SOFTWARE.
         const observer=new MutationObserver(()=>{
           if(pop.isConnected)return;
           observer.disconnect();
-          if(!confirmed && grid.isConnected)paint(nickTint(selected)?.hex || initial);
+          if(!confirmed){
+            const icon=trigger?.querySelector('[data-tint-token]');
+            const original=nickTint(icon?.dataset.tintToken || '');
+            if(original)icon.style.setProperty('--emoji-color',original.hex);
+            if(grid.isConnected)paint(nickTint(selected)?.hex || initial);
+          }
         });
         observer.observe(document.body,{childList:true});
       });
@@ -9906,9 +9966,7 @@ SOFTWARE.
 
             pop.innerHTML = `
               ${topBannerHtml}
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
-                <span style="font-size:11.5px; font-weight:700; color:var(--muted);">${isAdminEditingPrem ? `Эмодзи: ${escapeHtml(targetLogin)}` : 'Эмодзи после ника'}</span>
-              </div>
+              ${isAdminEditingPrem ? `<div class="nick-group-title" style="margin-bottom:7px">Эмодзи: ${escapeHtml(targetLogin)}</div>` : ''}
               <div class="nick-emoji-grid adm-em-grid"></div>
               ${bottomControlsHtml}
             `;
@@ -9945,10 +10003,11 @@ SOFTWARE.
             admClearCell.style.cssText = 'display:inline-flex; align-items:center; justify-content:center; color:var(--muted);';
             admClearCell.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>';
             admClearCell.addEventListener('click', () => applyEmojiForTarget(''));
+            addNickGroupTitle(gridEl, 'Эмодзи темы:');
             gridEl.appendChild(admClearCell);
 
             PRESETS.forEach(em => {
-              if(em===colorNickEmojis[0])addNickPalette(gridEl,targetLogin,curEm,applyEmojiForTarget);
+              if(em===colorNickEmojis[0])addNickPalette(gridEl,targetLogin,curEm,applyEmojiForTarget,btn);
               const ob = document.createElement('button');
               ob.type = 'button';
               ob.className = 'nick-emoji-opt' + (curEm === em ? ' is-selected' : '');
@@ -13865,7 +13924,7 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
       return { h: h * 360, s: s * 100, v: max * 100 };
     };
 
-    window.openDarkColorPickerPopover = function ({ anchorEl, title = 'Цвет текста', initialHex = '#58A6FF', onChange = null, onDone = null }) {
+    window.openDarkColorPickerPopover = function ({ anchorEl, title = 'Цвет текста', initialHex = '#58A6FF', resetHex = '#58A6FF', onChange = null, onDone = null }) {
       if (window.__tgActiveDarkColorPop && window.__tgActiveDarkColorAnchor === anchorEl) {
         window.__tgActiveDarkColorPop.remove();
         window.__tgActiveDarkColorPop = null;
@@ -13914,6 +13973,7 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
       pop.innerHTML = `
         <div class="tg-dcp-head">
           <span class="tg-dcp-title">${escapeHtml(title)}</span>
+          <button type="button" class="tg-dcp-reset" aria-label="Сбросить цвет"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg></button>
           <button type="button" class="tg-dcp-close" title="Закрыть">✕</button>
         </div>
         <div class="tg-dcp-sv-box">
@@ -13966,12 +14026,20 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
         return hexVal;
       };
 
+      const resetBtn=pop.querySelector('.tg-dcp-reset');
+      const baseHex=/^#[0-9a-f]{6}$/i.test(resetHex) ? resetHex.toUpperCase() : startHex;
+      resetBtn.title='Сбросить цвет до '+baseHex;
+      resetBtn.addEventListener('click',()=>{
+        hsv=window.__tgHexToHsv(baseHex);
+        syncAllColorDisplays(true,true);
+      });
       const syncAllColorDisplays = (emitLive = true, forceUpdateInput = false) => {
         const curHex = hsvToHexLocal(hsv.h, hsv.s, hsv.v);
         svBox.style.backgroundColor = hsvToHexLocal(hsv.h, 100, 100);
         svCursor.style.left = `${hsv.s}%`;
         svCursor.style.top = `${100 - hsv.v}%`;
         hueThumb.style.left = `${(hsv.h / 360) * 100}%`;
+        resetBtn.disabled=curHex===baseHex;
         previewDot.style.backgroundColor = curHex;
         if (forceUpdateInput || document.activeElement !== popHexInp) {
           popHexInp.value = formatHexForMode(curHex, curColorMode);
@@ -23729,9 +23797,6 @@ if (text) {
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
               <button type="button" id="profNickEmojiBtn" class="${profileEmojiVal ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger'}" title="${profileEmojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${profileEmojiVal ? renderNickEmojiHtml(profileEmojiVal) : '+'}</button>
                             <div class="nick-emoji-popover" id="profNickEmojiPopover">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
-                  <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи после ника</span>
-                </div>
                 <div class="nick-emoji-grid" id="profNickEmojiGrid"></div>
                 ${profCustomSectionHtml}
               </div>
@@ -23896,10 +23961,11 @@ if (text) {
             clearCell.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>';
 
             clearCell.addEventListener('click', () => saveProfEmoji(''));
+            addNickGroupTitle(profGrid, 'Эмодзи темы:');
             profGrid.appendChild(clearCell);
 
             PROF_PRESETS.forEach(em => {
-              if(em===colorNickEmojis[0])addNickPalette(profGrid,displayLoginLow,curProfEmoji,saveProfEmoji);
+              if(em===colorNickEmojis[0])addNickPalette(profGrid,displayLoginLow,curProfEmoji,saveProfEmoji,profEmojiBtn);
               const b = document.createElement('button');
               b.type = 'button';
               b.className = 'nick-emoji-opt' + (curProfEmoji === em ? ' is-selected' : '');
@@ -24743,9 +24809,6 @@ if (text) {
               <button type="button" id="nickEmojiTriggerBtn" class="nick-emoji-trigger${currentNickEmoji ? ' has-emoji' : ''}" title="${currentNickEmoji ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${currentNickEmoji ? renderNickEmojiHtml(currentNickEmoji) : '+'}</button>
 
                             <div class="nick-emoji-popover" id="nickEmojiPopover">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px;">
-                  <span style="font-size:11.5px; font-weight:700; color:var(--muted);">Эмодзи после ника</span>
-                </div>
                 <div class="nick-emoji-grid" id="nickEmojiGrid"></div>
                 ${isSettingsAdmin ? `
                 <div class="nick-emoji-custom-row">
@@ -24990,9 +25053,10 @@ if (text) {
           }
           applyNickEmojiSave('');
         });
+        addNickGroupTitle(nickGrid, 'Эмодзи темы:');
         nickGrid.appendChild(clearCellBtn);
         PRESET_NICK_EMOJIS.forEach(em => {
-              if(em===colorNickEmojis[0])addNickPalette(nickGrid,login,activeSavedEmoji,applyNickEmojiSave);
+              if(em===colorNickEmojis[0])addNickPalette(nickGrid,login,activeSavedEmoji,applyNickEmojiSave,nickTriggerBtn);
           const btn = document.createElement('button');
 
           btn.type = 'button';
@@ -32228,6 +32292,8 @@ updatePreview(theme);
           anchorEl: circleWrapEl,
           title: rowLabel,
           initialHex: startHex,
+          resetHex: pickerEl===selPicker ? newThemeAccentPicker.value :
+            themeColorBaselines[Object.keys(colorControlRefs).find(k=>colorControlRefs[k][0]===pickerEl)] || startHex,
           onChange: (curHex) => {
             circleWrapEl.style.backgroundColor = curHex;
             if (pickerEl) pickerEl.value = curHex;
