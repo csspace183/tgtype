@@ -8247,13 +8247,13 @@ SOFTWARE.
 #quickBlog input::placeholder{color:var(--muted)}
 #quickBlog input:focus{border-color:var(--link);outline:none!important}
 #quickBlog>div{overflow:auto;overscroll-behavior:contain;margin-top:6px;color:var(--muted);line-height:32px;text-align:center}
-#quickBlog button{display:block;position:relative;box-sizing:border-box;width:100%;height:48px;background:transparent;color:var(--text);border:0;padding:6px 30px 6px 11px;text-align:left;font:inherit;line-height:19px;cursor:pointer}
-#quickBlog button span,#quickBlog small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#quickBlog a{display:block;text-decoration:none;position:relative;box-sizing:border-box;width:100%;height:48px;background:transparent;color:var(--text);border:0;padding:6px 30px 6px 11px;text-align:left;font:inherit;line-height:19px;cursor:pointer}
+#quickBlog a span,#quickBlog small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #quickBlog small{color:var(--muted);font-size:11px;line-height:16px}
 #quickBlog mark{color:var(--link);background:none}
-#quickBlog button.chosen{background:var(--hover-bg);background:color-mix(in srgb,var(--link) 14%,var(--popover-bg))}
-#quickBlog button:after{content:'↗';position:absolute;right:10px;top:14px}
-#quickBlog button .quick-title{display:flex;align-items:center;gap:5px}
+#quickBlog a.chosen{background:var(--hover-bg);background:color-mix(in srgb,var(--link) 14%,var(--popover-bg))}
+#quickBlog a:after{content:'→';position:absolute;right:10px;top:14px}
+#quickBlog a .quick-title{display:flex;align-items:center;gap:5px}
 #quickBlog .quick-pin{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:1px solid var(--border);border-radius:50%;color:var(--text)}
 #quickBlog .quick-pin svg{width:12px;height:12px}
 #quickBlog>div{scrollbar-width:none}
@@ -8262,8 +8262,8 @@ SOFTWARE.
 #quickBlog .quick-scroll span{position:absolute;right:3px;width:5px;border-radius:20px;--thumb-base:var(--popover-bg);--thumb-accent:var(--accent,var(--link));background-color:color-mix(in srgb,var(--thumb-accent) 35%,var(--thumb-base));cursor:grab;transition:background-color 150ms ease}
 #quickBlog .quick-scroll:hover span{width:7px;background-color:color-mix(in srgb,var(--thumb-accent) 70%,var(--thumb-base))}
 #quickBlog .quick-scroll:active span{cursor:grabbing;background-color:var(--thumb-accent)}
-#quickBlog:has(.quick-scroll:not([hidden])) button{padding-right:40px}
-#quickBlog:has(.quick-scroll:not([hidden])) button:after{right:18px}
+#quickBlog:has(.quick-scroll:not([hidden])) a{padding-right:40px}
+#quickBlog:has(.quick-scroll:not([hidden])) a:after{right:18px}
 </style>
 </head>
 <body>
@@ -37651,11 +37651,6 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         box.style.top = rect.bottom + 'px';
         list.style.maxHeight = Math.max(40, Math.min(290, innerHeight - rect.bottom - 80)) + 'px';
       }
-      function openPost(post) {
-        if (!post || cache?.key !== scope()) return close();
-        window.open('/' + encodeURIComponent(post.id), '_blank', 'popup,noopener,noreferrer,width=1100,height=800');
-        input.focus({preventScroll:true});
-      }
       function select(i) {
         list.children[index]?.classList.remove('chosen');
         index = i;
@@ -37678,9 +37673,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         list.replaceChildren();
         if (!query) return syncScroll();
         for (const [i, post] of matches.entries()) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.title = post.title + ' — открыть в новом окне';
+          const btn = document.createElement('a');
+          btn.href = '/' + encodeURIComponent(post.id);
+          btn.title = post.title + ' — открыть здесь, колёсиком — в новой вкладке';
           const label = document.createElement('span');
           const start = tagsOnly ? -1 : post.search.indexOf(query);
           if (start < 0) label.textContent = post.title;
@@ -37710,7 +37705,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           }
           btn.append(line,path);
           btn.onpointermove = () => select(i);
-          btn.onclick = () => openPost(post);
+          btn.onclick = btn.onauxclick = e => {
+            if (cache?.key !== scope()) { e.preventDefault(); close(); }
+          };
           list.append(btn);
         }
         if (!matches.length) list.textContent = pending ? 'Поиск…' : failed ? 'Не удалось загрузить записи' : 'Ничего не найдено';
@@ -37809,7 +37806,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         if (e.isComposing) return;
         e.stopPropagation();
         if (e.key === 'Escape') { e.preventDefault(); close(); }
-        if (matches.length && e.key === 'Enter') { e.preventDefault(); openPost(matches[index]); }
+        if (matches.length && e.key === 'Enter') { e.preventDefault(); list.children[index]?.click(); }
         if (matches.length && ['ArrowDown','ArrowUp'].includes(e.key)) {
           e.preventDefault();
           select((index + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length);
