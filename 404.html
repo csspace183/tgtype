@@ -16790,6 +16790,66 @@ document.addEventListener('click', e => {
     window.addEventListener('resize', hideWidgetGapGuide);
     window.addEventListener('blur', hideWidgetGapGuide);
     document.addEventListener('keydown', hideWidgetGapGuide, true);
+    // Щелчок по свободному месту после статьи, включая отступ перед подвалом.
+    const storyFrame = storyEl.closest('.container');
+    let storyEndPress = null;
+    function storyEndHit(e) {
+      if (isViewMode || !storyEl.isContentEditable || e.button !== 0 ||
+          e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ||
+          (e.target !== storyFrame && e.target !== storyEl &&
+           !(e.target === statusEl && !statusEl.textContent.trim()))) return false;
+      const area = storyEl.getBoundingClientRect();
+      const footer = storyFrame.querySelector('.footer-bar');
+      if (!area.width || !footer || e.clientX < area.left || e.clientX > area.right ||
+          e.clientY < area.top || e.clientY >= footer.getBoundingClientRect().top) return false;
+      if (e.clientY >= area.bottom) return true;
+      if (e.target !== storyEl) return false;
+      const last = edgeNeighbor(storyEl.lastChild, false);
+      if (!last) return true;
+      const range = document.createRange();
+      range.selectNode(last);
+      return e.clientY >= range.getBoundingClientRect().bottom;
+    }
+    storyFrame.addEventListener('mousedown', e => {
+      storyEndPress = storyEndHit(e) ? {x:e.clientX, y:e.clientY} : null;
+    }, true);
+    storyFrame.addEventListener('click', e => {
+      const press = storyEndPress;
+      storyEndPress = null;
+      if (!press || Math.hypot(e.clientX-press.x, e.clientY-press.y) > 5 || !storyEndHit(e)) return;
+      e.preventDefault();
+      clearEdgeCaret();
+      storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
+      const last = edgeNeighbor(storyEl.lastChild, false);
+      let line = last;
+      // Учитываем и пустой абзац, и переносы Shift+Enter в конце текста.
+      while (line?.matches?.('p,div') && !isSpecialBlock(line) && line.isContentEditable) {
+        const tail = edgeNeighbor(line.lastChild, false);
+        if (!tail || !tail.matches?.('p,div,br')) break;
+        line = tail;
+      }
+      const prev = line?.nodeName === 'BR' && edgeNeighbor(line.previousSibling, false);
+      const emptyBreak = line?.nodeName === 'BR' && line.parentElement.isContentEditable &&
+        (!prev || prev.matches?.('br,p,div,figure,hr,blockquote,ul,ol,h1,h2,h3,h4'));
+      const emptyBlock = line?.matches?.('p,div') && line.isContentEditable && !isSpecialBlock(line) &&
+        !/[^\s\u200B-\u200D\u2060\uFEFF]/.test(line.textContent) &&
+        !line.querySelector('img,iframe,audio,video,hr,svg,button,input,canvas,table,[contenteditable="false"]');
+      const insert = last && !emptyBlock && !emptyBreak;
+      if (insert) {
+        pushStoryUndoState();
+        line = document.createElement('p');
+        line.appendChild(document.createElement('br'));
+        storyEl.appendChild(line);
+      }
+      storyEl.focus({preventScroll:true});
+      const sel = window.getSelection();
+      if (emptyBreak) sel.collapse(line.parentNode, Array.prototype.indexOf.call(line.parentNode.childNodes, line));
+      else sel.collapse(line || storyEl, 0);
+      if (insert) {
+        updatePublishState();
+        saveDraftToLocal();
+      }
+    }, true);
     let widgetGapPress = null;
     storyEl.addEventListener('mousedown', e => {
       widgetGapPress = null;
