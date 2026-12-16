@@ -8279,13 +8279,13 @@ SOFTWARE.
 #cropBox .spacer{flex:1}
 #cropBox strong{font-size:18px}
 #cropBox output{color:var(--muted);font-variant-numeric:tabular-nums}
-#cropBox .stage{margin:14px 0;background:#111;border-radius:9px;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;min-height:110px;padding:14px}
+#cropBox .stage{margin:14px 0;background:#121315;border-radius:9px;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;min-height:110px;padding:14px}
 #cropBox .picture{position:relative;max-width:100%;touch-action:none;user-select:none;line-height:0}
 #cropBox img{display:block;width:auto;max-width:100%;max-height:56dvh;pointer-events:none}
 #cropBox .frame{position:absolute;inset:0;overflow:hidden}
-#cropBox .area{position:absolute;box-sizing:border-box;cursor:move;border:1px solid white;box-shadow:0 0 0 2000px #000a,inset 0 0 0 1px #0005;background:linear-gradient(90deg,transparent 33%,#fff5 33% 33.3%,transparent 33.3% 66.6%,#fff5 66.6% 67%,transparent 67%),linear-gradient(transparent 33%,#fff5 33% 33.3%,transparent 33.3% 66.6%,#fff5 66.6% 67%,transparent 67%)}
+#cropBox .area{position:absolute;box-sizing:border-box;cursor:move;border:1px solid #7998dc;box-shadow:0 0 0 5000px #121315}
 #cropBox .picture i{display:grid;place-items:center;position:absolute;width:24px;height:24px;transform:translate(-50%,-50%)}
-#cropBox .picture i:before{content:'';display:block;width:10px;height:10px;border:1px solid #444;border-radius:3px;background:white}
+#cropBox .picture i:before{content:'';display:block;box-sizing:border-box;width:11px;height:11px;border:1px solid #7998dc;border-radius:0;background:#fafafe}
 #cropBox .note{font-size:13px;color:var(--muted);margin:10px 0 16px}
 #cropBox [hidden],#cropMenu[hidden]{display:none}
 </style>
@@ -8295,12 +8295,9 @@ SOFTWARE.
 #story .tg-cut[data-align=center]{margin-inline:auto}
 #story .tg-cut[data-align=right]{margin-left:auto}
 #story .tg-cut>img[data-tg-crop]{position:absolute!important;left:var(--ix)!important;top:var(--iy)!important;width:var(--iw)!important;height:var(--ih)!important;max-width:none!important;max-height:none!important;margin:0!important;border-radius:0!important}
-#cropBox .area{border:0;outline:1px solid #fff9;background:none}
-#cropBox .picture i:before{width:7px;height:7px;background:var(--link);border:1px solid white}
-#cropBox .picture i{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy)))}
 #cropBox .stage{padding:22px}
 #cropBox .picture.preview i{display:none}
-#cropBox .picture.preview .area{outline:none;box-shadow:0 0 0 5000px #111;cursor:default}
+#cropBox .picture.preview .area{border:0;box-shadow:0 0 0 5000px #121315;cursor:default}
 #cropBox .picture.preview .frame{pointer-events:none}
 #cropBox .edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin-top:8px}
 #cropBox .edges label{display:grid;gap:4px;color:var(--muted);font-size:12px}
@@ -8310,6 +8307,17 @@ SOFTWARE.
 #cropBox .edges input::-webkit-inner-spin-button{appearance:none}
 #cropBox .picture img{max-height:48dvh}
 #cropBox button[aria-pressed=true]{color:var(--link);border-color:currentColor}
+</style>
+<style>
+#cropMenu,#cropBox{transform-origin:50% 0;opacity:1;transform:scale(1);transition:opacity 420ms cubic-bezier(.2,.8,.25,1),transform 420ms cubic-bezier(.2,.8,.25,1),visibility 0s}
+#cropMenu[hidden],#cropBox.crop-exit{opacity:0;transform:scale(.86);pointer-events:none;transition:opacity 330ms ease-in 65ms,transform 330ms ease-in 65ms,visibility 0s 395ms}
+#cropMenu[hidden]{display:block!important;visibility:hidden}
+#cropBox::backdrop{opacity:1;transition:opacity 420ms cubic-bezier(.2,.8,.25,1)}
+#cropBox.crop-exit::backdrop{opacity:0;transition:opacity 330ms ease-in 65ms}
+@starting-style{
+ #cropBox[open]{opacity:0;transform:scale(.86)}
+ #cropBox[open]::backdrop{opacity:0}
+}
 </style>
 </head>
 <body>
@@ -37697,8 +37705,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       let initial,target,source,w,h,rect,history,drag,ready=false,serial=0;
       const handles=['nw','n','ne','e','se','s','sw','w'].map(edge=>{
         const el=document.createElement('i');el.dataset.edge=edge;
-        el.style.setProperty('--dx',(edge.includes('w')?-7:edge.includes('e')?7:0)+'px');
-        el.style.setProperty('--dy',(edge.includes('n')?-7:edge.includes('s')?7:0)+'px');el.style.cursor=edge+'-resize';pic.append(el);return el;
+        el.style.cursor=edge+'-resize';pic.append(el);return el;
       });
       const full=()=>[0,0,w,h],same=(a,b)=>a.every((v,i)=>v===b[i]);
       const hint='Тяни края или углы рамки. «Авто» убирает однотонные поля.';
@@ -37756,13 +37763,30 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       window.addEventListener('keydown',e=>{
         if(e.key==='Escape')menu.hidden=true;
         if(!box.open)return;
-        if(e.key==='Escape'){e.preventDefault();box.close();}
+        if(e.key==='Escape'){e.preventDefault();closeCrop();}
         else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();buttons.undo.click();}
         else if(e.key==='Tab'||e.key==='Enter'||e.key===' ')return;
         e.stopImmediatePropagation();
       },true);
+      let closing=false;
+      function closeCrop(){
+        if(!box.open||closing)return;
+        closing=true;
+        serial++;
+        ready=false;
+        drag=null;
+        box.inert=true;
+        box.classList.add('crop-exit');
+        setTimeout(()=>{
+          box.close();
+          box.classList.remove('crop-exit');
+          box.inert=false;
+          closing=false;
+        },395);
+      }
+      box.oncancel=e=>{e.preventDefault();closeCrop()};
       box.onclose=()=>{serial++;drag=null;ready=false;img.removeAttribute('src');target=null};
-      buttons.cancel.onclick=()=>box.close();
+      buttons.cancel.onclick=()=>closeCrop();
       menu.querySelector('button').onclick=async()=>{
         menu.hidden=true;
         if(!target||!storyEl.contains(target)||!editable())return;
@@ -37854,7 +37878,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           if(same(rect,full()))delete photo.dataset.tgCrop;
           else photo.dataset.tgCrop=[w,h,l,t,r,b].join(',');
           restoreCrop(photo);
-          box.close();
+          closeCrop();
           storyEl.dispatchEvent(new Event('input',{bubbles:true}));
         }catch{buttons.apply.disabled=false;note.textContent='Не удалось применить обрезку. Закрой окно и попробуй снова.'}
       };
