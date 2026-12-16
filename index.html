@@ -6881,6 +6881,17 @@
     #themesHeader.is-collapsed { margin-bottom: -16px; padding-bottom: 16px; }
     #themesBody { display: none; }
     #themesHeader:not(.is-collapsed) + #themesBody { display: flex; }
+    html.has-test-dock {scroll-padding-top:calc(var(--test-offset) + 10px);overflow-anchor:none}
+    #mobileTestDock {position:fixed;inset:0 0 auto;z-index:2147483640;display:flex;flex-direction:column;background:var(--bg);color:var(--text);box-shadow:0 4px 16px #0003}
+    #mobileTestDock .test-screen {position:relative;min-height:0;flex:1}
+    #mobileTestDock iframe {display:block;border:0;width:100%;height:100%}
+    #mobileTestDock [role=status]:not([hidden]) {display:grid;place-items:center;position:absolute;inset:0;text-align:center;padding:24px;background:var(--bg);font-size:13px}
+    #mobileTestDock .test-strip {display:flex;align-items:center;background:var(--surface);border-block:1px solid var(--border)}
+    #mobileTestDock button {font:22px/1 system-ui;color:inherit;border:0;background:transparent;width:46px;height:40px;padding:0;cursor:pointer}
+    #mobileTestDock .test-screen button {position:absolute;right:4px;top:2px}
+    #mobileTestDock .test-handle {flex:1;height:40px;display:grid;place-items:center;cursor:ns-resize;touch-action:none;user-select:none}
+    #mobileTestDock .test-handle::before {content:"";width:54px;height:5px;border-radius:4px;background:var(--muted)}
+    #mobileTestDock .test-handle:active::before {background:var(--accent)}
     #themesHeader.is-collapsed #toggleThemePreviewBtn { display: none; }
 
     #themesHeader:hover .panel-section-title { color: var(--text); }
@@ -27110,7 +27121,7 @@ if (text) {
           <div class="panel-section-head is-collapsed" id="themesHeader">
             <h4 class="panel-section-title" id="customThemesSectionTitle">Темы оформления сайта (0)</h4>
             <div class="theme-actions">
-              <button type="button" id="toggleThemePreviewBtn" role="switch" aria-checked="false" title="Открыть /test в отдельном окне">Предпросмотр<span aria-hidden="true"></span></button>
+              <button type="button" id="toggleThemePreviewBtn" role="switch" aria-checked="false" title="Предпросмотр страницы /test">Предпросмотр<span aria-hidden="true"></span></button>
               <button type="button" id="toggleThemesBtn" class="panel-online-btn" aria-expanded="false" aria-controls="themesBody">Развернуть ▾</button>
             </div>
           </div>
@@ -30982,6 +30993,10 @@ if (text) {
         if (openingTest) return;
         openingTest = true;
         try {
+          if (window.matchMedia?.('(max-width: 768px), (pointer: coarse) and (max-width: 1100px)').matches) {
+            openMobileTest();
+            return;
+          }
           let width = 620, height = 720;
           try {
             const size = JSON.parse(localStorage.getItem(previewKey));
@@ -31009,6 +31024,124 @@ if (text) {
           console.error(error);
           showToast('Не удалось открыть окно предпросмотра.');
         } finally { openingTest = false; }
+      }
+      function bindTestPage(frame,status,retry,addSizeReset) {
+        let timeout;
+        function loadTest() {
+          clearTimeout(timeout);
+          retry.hidden = true;
+          status.hidden = false;
+          status.textContent = 'Загрузка /test…';
+          timeout = setTimeout(() => { retry.hidden = false; status.textContent = 'Не удалось загрузить /test. Нажмите ↻ для повтора.'; },20000);
+          frame.src = new URL('/test', location.origin).href;
+        }
+        frame.addEventListener('load', () => {
+          if (frame !== previewFrame) return;
+          const page = frame.contentDocument;
+          if (page?.URL === 'about:blank') return;
+          clearTimeout(timeout);
+          if (!page || page.location.pathname.replace(/\/$/,'') !== '/test' ||
+              typeof page.defaultView.applyCustomThemeById !== 'function') {
+            status.hidden = false;
+            retry.hidden = false;
+            status.textContent = 'Страница /test недоступна. Нажмите ↻ для повтора.';
+            return;
+          }
+          status.hidden = retry.hidden = true;
+          addSizeReset(page);
+          page.addEventListener('click', e => {
+            if (e.target.closest('a[href]')) e.preventDefault();
+          },true);
+          drawThemePreview();
+        });
+        retry.onclick = loadTest;
+        loadTest();
+        return () => clearTimeout(timeout);
+      }
+      function openMobileTest() {
+        const dock = document.createElement('section');
+        dock.id = 'mobileTestDock';
+        dock.setAttribute('aria-label','Предпросмотр /test');
+        dock.innerHTML = `<div class="test-screen"><div role="status"></div><button hidden type="button" aria-label="Повторить загрузку">↻</button></div>
+          <div class="test-strip">
+            <button type="button" title="Сбросить высоту" aria-label="Сбросить высоту">↻</button>
+            <div class="test-handle" tabindex="0" role="separator" aria-label="Высота предпросмотра" aria-orientation="horizontal"></div>
+            <button type="button" title="Закрыть" aria-label="Закрыть предпросмотр">×</button>
+          </div>`;
+        const screenBox = dock.firstElementChild;
+        const [retry,reset,close] = dock.querySelectorAll('button');
+        const handle = dock.querySelector('.test-handle');
+        const frame = previewFrame = document.createElement('iframe');
+        frame.title = 'Предпросмотр страницы /test';
+        frame.dataset.themeTest = '1';
+        frame.themeDraft = buildDraftThemeObject();
+        const key = 'tgtype.panel.mobileRatio';
+        let ratio = .4, drag = null;
+        try { const saved = Number(localStorage.getItem(key)); if (saved >= .2 && saved <= .7) ratio = saved; } catch {}
+        const root = document.documentElement;
+        const spacer = document.createElement('div');
+        spacer.setAttribute('aria-hidden','true');
+        const viewport = window.visualViewport;
+        const height = () => viewport?.height || window.innerHeight;
+        function layout() {
+          const h = height();
+          const px = Math.round(Math.min(h*.7, Math.max(Math.min(140,h*.38),h*ratio)));
+          dock.style.height = spacer.style.height = px+'px';
+          root.style.setProperty('--test-offset',px+'px');
+          handle.setAttribute('aria-valuenow',Math.round(px*100/h));
+        }
+        function change(value) {
+          ratio = Math.min(.7,Math.max(.2,value));
+          layout();
+        }
+        function save() { try { localStorage.setItem(key,String(ratio)); } catch {} }
+        reset.onclick = () => { change(.4); save(); };
+        close.onclick = closeTestPreview;
+        handle.addEventListener('pointerdown', e => {
+          if (drag || e.button !== 0) return;
+          handle.setPointerCapture(e.pointerId);
+          drag = {id:e.pointerId, y:e.clientY, size:dock.offsetHeight};
+          frame.style.pointerEvents = 'none';
+        });
+        handle.addEventListener('pointermove', e => {
+          if (drag?.id === e.pointerId) change((drag.size+e.clientY-drag.y)/height());
+        });
+        handle.addEventListener('lostpointercapture', e => {
+          if (drag?.id !== e.pointerId) return;
+          drag = null;
+          frame.style.pointerEvents = '';
+          save();
+        });
+        handle.addEventListener('keydown', e => {
+          if (!['ArrowUp','ArrowDown'].includes(e.key)) return;
+          e.preventDefault();
+          change(ratio + (e.key === 'ArrowUp' ? -.05 : .05));
+          save();
+        });
+        const stopLoading = bindTestPage(frame,screenBox.firstElementChild,retry,()=>{});
+        releaseTest = () => {
+          stopLoading();
+          window.removeEventListener('resize',layout);
+          viewport?.removeEventListener('resize',layout);
+          window.removeEventListener('pagehide',closeTestPreview);
+          dock.remove();
+          spacer.remove();
+          root.classList.remove('has-test-dock');
+          root.style.removeProperty('--test-offset');
+          cancelAnimationFrame(previewPaint);
+          previewPaint = 0;
+          releaseTest = previewFrame = null;
+          toggleThemePreviewBtn.setAttribute('aria-checked','false');
+        };
+        root.classList.add('has-test-dock');
+        layout();
+        screenBox.prepend(frame);
+        document.body.prepend(spacer);
+        document.body.append(dock);
+        window.addEventListener('resize',layout);
+        viewport?.addEventListener('resize',layout);
+        window.addEventListener('pagehide',closeTestPreview);
+        toggleThemePreviewBtn.setAttribute('aria-checked','true');
       }
       function mountTestPreview(pane) {
         const doc = pane.document;
@@ -31067,35 +31200,7 @@ if (text) {
           };
           theme.after(reset);
         }
-        let timeout;
-        function loadTest() {
-          clearTimeout(timeout);
-          retry.hidden = true;
-          status.hidden = false;
-          status.textContent = 'Загрузка /test…';
-          timeout = setTimeout(() => { retry.hidden = false; status.textContent = 'Не удалось загрузить /test. Нажмите ↻ для повтора.'; },20000);
-          frame.src = new URL('/test', location.origin).href;
-        }
-        frame.addEventListener('load', () => {
-          if (frame !== previewFrame) return;
-          const page = frame.contentDocument;
-          if (page?.URL === 'about:blank') return;
-          clearTimeout(timeout);
-          if (!page || page.location.pathname.replace(/\/$/,'') !== '/test' ||
-              typeof page.defaultView.applyCustomThemeById !== 'function') {
-            status.hidden = false;
-            retry.hidden = false;
-            status.textContent = 'Страница /test недоступна. Нажмите ↻ для повтора.';
-            return;
-          }
-          status.hidden = retry.hidden = true;
-          addSizeReset(page);
-          page.addEventListener('click', e => {
-            if (e.target.closest('a[href]')) e.preventDefault();
-          },true);
-          drawThemePreview();
-        });
-        retry.onclick = loadTest;
+        const stopLoading = bindTestPage(frame,status,retry,addSizeReset);
         let sizeTimer;
         function rememberSize() {
           if (pane.closed) return;
@@ -31109,7 +31214,7 @@ if (text) {
         }
         function release() {
           if (previewWindow !== pane) return;
-          clearTimeout(timeout);
+          stopLoading();
           clearTimeout(sizeTimer);
           rememberSize();
           pane.removeEventListener('resize',resized);
@@ -31125,7 +31230,6 @@ if (text) {
         pane.addEventListener('pagehide',release);
         window.addEventListener('pagehide',closeTestPreview);
         toggleThemePreviewBtn.setAttribute('aria-checked','true');
-        loadTest();
         body.prepend(frame);
       }
 
@@ -31139,7 +31243,7 @@ if (text) {
         if (!collapsed) drawThemePreview();
       });
       toggleThemePreviewBtn.addEventListener('click', () => {
-        if (previewWindow) closeTestPreview();
+        if (previewFrame) closeTestPreview();
         else openTestPreview();
       });
         newThemeNameInput?.addEventListener('keydown', e => {
