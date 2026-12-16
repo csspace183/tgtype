@@ -12809,15 +12809,12 @@ SOFTWARE.
         placeCaretAtBlockEdge(node, forward ? 'before' : 'after');
         return;
       }
-      clearEdgeCaret();
-      const created = !node;
-      if (created) {
-        pushStoryUndoState();
-        node = document.createElement('p');
-        node.appendChild(document.createElement('br'));
-        if (forward) block.after(node);
-        else block.before(node);
+      if (!node) {
+        // Стрелка открывает временную строку, как клик по свободному месту.
+        focusStoryLine(null, block.parentNode, forward ? block.nextSibling : block);
+        return;
       }
+      clearEdgeCaret();
       const range = document.createRange();
       if (node.tagName === 'BR' || isSpecialBlock(node)) {
         if (forward) range.setStartAfter(node);
@@ -12835,10 +12832,6 @@ SOFTWARE.
       const selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      if (created) {
-        updatePublishState();
-        saveDraftToLocal();
-      }
     }
 
     // Keep touch controls outside the article, clipboard and saved HTML.
@@ -15611,6 +15604,17 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
 
           } else if (!e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
             const forward = e.key === 'ArrowDown' || e.key === 'ArrowRight';
+            const temporary = pendingStoryLine();
+            if (temporary && temporary.contains(range.startContainer)) {
+              const neighbor = edgeNeighbor(forward ? temporary.nextSibling : temporary.previousSibling, forward);
+              if (isEdgeTargetBlock(neighbor)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                dismissStoryLine();
+                placeCaretAtBlockEdge(neighbor, forward ? 'before' : 'after');
+                return;
+              }
+            }
             const atRoot = range.startContainer === storyEl;
             const candidate = atRoot
               ? storyEl.childNodes[range.startOffset - (forward ? 0 : 1)]
@@ -15666,6 +15670,8 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
             if (atBoundary) {
               e.preventDefault();
               e.stopImmediatePropagation();
+              if (temporary && atRoot && storyEl.childNodes[range.startOffset - (forward ? 1 : 0)] === temporary)
+                dismissStoryLine();
               placeCaretAtBlockEdge(card, forward ? 'before' : 'after');
               return;
             }
