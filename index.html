@@ -8269,7 +8269,7 @@ SOFTWARE.
 #cropMenu,#cropBox{color:var(--text);background:var(--popover-bg);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 45px var(--shadow);font:14px system-ui}
 #cropMenu{position:fixed;z-index:2147483646;padding:5px}
 #cropBox{width:min(780px,94vw);max-height:94dvh;padding:18px;box-sizing:border-box;overflow:auto;margin:auto}
-#cropBox::backdrop{background:#000a}
+#cropBox::backdrop{background:rgba(0,0,0,.62);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 #cropBox button,#cropMenu button{background:transparent;color:inherit;font:inherit;border:1px solid var(--border);border-radius:9px;padding:8px 13px;cursor:pointer}
 #cropMenu button{display:flex;align-items:center;gap:12px;border:none;padding-right:42px}
 #cropBox button:hover,#cropMenu button:hover{background:var(--hover-bg)}
@@ -8288,6 +8288,28 @@ SOFTWARE.
 #cropBox .picture i:before{content:'';display:block;width:10px;height:10px;border:1px solid #444;border-radius:3px;background:white}
 #cropBox .note{font-size:13px;color:var(--muted);margin:10px 0 16px}
 #cropBox [hidden],#cropMenu[hidden]{display:none}
+</style>
+<style>
+#story .tg-cut{display:block;position:relative;overflow:hidden;width:var(--cw);max-width:100%;aspect-ratio:var(--ratio);margin:18px 0;border-radius:4px}
+#story .tg-img-block>.tg-cut{margin:0}
+#story .tg-cut[data-align=center]{margin-inline:auto}
+#story .tg-cut[data-align=right]{margin-left:auto}
+#story .tg-cut>img[data-tg-crop]{position:absolute!important;left:var(--ix)!important;top:var(--iy)!important;width:var(--iw)!important;height:var(--ih)!important;max-width:none!important;max-height:none!important;margin:0!important;border-radius:0!important}
+#cropBox .area{border:0;outline:1px solid #fff9;background:none}
+#cropBox .picture i:before{width:7px;height:7px;background:var(--link);border:1px solid white}
+#cropBox .picture i{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy)))}
+#cropBox .stage{padding:22px}
+#cropBox .picture.preview i{display:none}
+#cropBox .picture.preview .area{outline:none;box-shadow:0 0 0 5000px #111;cursor:default}
+#cropBox .picture.preview .frame{pointer-events:none}
+#cropBox .edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px;margin-top:8px}
+#cropBox .edges label{display:grid;gap:4px;color:var(--muted);font-size:12px}
+#cropBox .edges span{display:flex;align-items:center}
+#cropBox .edges button{padding:4px 8px;min-width:30px}
+#cropBox .edges input{min-width:0;width:100%;text-align:center;appearance:textfield;color:var(--text);background:transparent;border:0;font:14px system-ui}
+#cropBox .edges input::-webkit-inner-spin-button{appearance:none}
+#cropBox .picture img{max-height:48dvh}
+#cropBox button[aria-pressed=true]{color:var(--link);border-color:currentColor}
 </style>
 </head>
 <body>
@@ -10799,7 +10821,13 @@ SOFTWARE.
       try {
         canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
-        canvas.getContext('2d').drawImage(photo,0,0,canvas.width,canvas.height);
+        const cut=cropData(photo);
+        if(cut){
+          const [w,h,l,t,r,b]=cut,x=photo.naturalWidth/w,y=photo.naturalHeight/h;
+          canvas.width=Math.max(1,Math.round((r-l)*x*scale));
+          canvas.height=Math.max(1,Math.round((b-t)*y*scale));
+          canvas.getContext('2d').drawImage(photo,l*x,t*y,(r-l)*x,(b-t)*y,0,0,canvas.width,canvas.height);
+        }else canvas.getContext('2d').drawImage(photo,0,0,canvas.width,canvas.height);
       } catch {return false}
       canvas.setAttribute('role','img');
       canvas.setAttribute('aria-label',photo.alt || 'Фото');
@@ -10820,7 +10848,7 @@ SOFTWARE.
       const src=photo.currentSrc || photo.src;
       lightboxImg.alt = photo.alt || '';
       // Keep native playback for animated formats. Reuse decoded JPEGs without a new URL request.
-      if ((/\.jpe?g(?:[?#]|$)/i.test(src) || /^data:image\/jpeg;/i.test(src)) && drawLoadedPhoto(photo)) {
+      if ((cropData(photo) || /\.jpe?g(?:[?#]|$)/i.test(src) || /^data:image\/jpeg;/i.test(src)) && drawLoadedPhoto(photo)) {
         lightboxImg.removeAttribute('src');
         return;
       }
@@ -12554,8 +12582,7 @@ SOFTWARE.
         wrap.setAttribute('contenteditable', 'false');
         const al = detectImageAlignValue(img);
         if (al !== 'left') wrap.dataset.align = al;
-        img.replaceWith(wrap);
-        wrap.appendChild(img);
+        const item=restoreCrop(img); item.replaceWith(wrap); wrap.appendChild(item);
       });
       storyEl.querySelectorAll('hr').forEach(hr => {
         if (hr.closest('.tg-hr-block, .tg-code-block')) return;
@@ -12571,7 +12598,7 @@ SOFTWARE.
         const img = wrap.querySelector('img');
         if (img) {
           applyImageAlignValue(img, wrap.dataset.align || detectImageAlignValue(img));
-          wrap.replaceWith(img);
+          wrap.replaceWith(restoreCrop(img));
         } else {
           wrap.remove();
         }
@@ -14769,7 +14796,7 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
         const img = ib.querySelector('img');
         if (img) {
           applyImageAlignValue(img, ib.dataset.align || detectImageAlignValue(img));
-          ib.replaceWith(img);
+          ib.replaceWith(restoreCrop(img));
         } else {
           ib.remove();
         }
@@ -17901,6 +17928,7 @@ document.addEventListener('click', e => {
           return `src='__TG_IMG_SLOT_${idx}__'`;
         });
       const doc = new DOMParser().parseFromString(lightHtml, 'text/html');
+      doc.querySelectorAll('span.tg-cut').forEach(el=>el.replaceWith(...el.childNodes));
       if (fromClipboard === true && isWordClipboard(lightHtml)) {
         // Обёртка Google Docs иногда содержит целые абзацы внутри <b>.
         doc.body.querySelectorAll('b[id^="docs-internal-guid-"]').forEach(wrap => {
@@ -18210,6 +18238,7 @@ document.addEventListener('click', e => {
             if (rawAlign === 'center' || rawAlign === 'right') {
               applyImageAlignValue(img, rawAlign);
             }
+            if(cropData(node)){img.dataset.tgCrop=node.dataset.tgCrop;return restoreCrop(img);}
             return img;
           }
 
@@ -19764,9 +19793,9 @@ if (text) {
       const h = parseInt(imgEl.getAttribute('height') || '0', 10);
       const dimEl = boxEl.querySelector('.tg-img-load-dim');
       if (w > 0 && h > 0) {
-        const maxW = Math.min(w, storyEl.clientWidth || 730);
+        const c=cropData(imgEl); const maxW = Math.min(c?c[4]-c[2]:w, storyEl.clientWidth || 730);
         boxEl.style.width = maxW + 'px';
-        boxEl.style.aspectRatio = `${w} / ${h}`;
+        boxEl.style.aspectRatio = c ? (c[4]-c[2])+'/'+(c[5]-c[3]) : `${w} / ${h}`;
         if (dimEl) dimEl.textContent = `Размер: ${w} × ${h} px`;
       } else if (dimEl) {
         dimEl.textContent = 'Размер определяется...';
@@ -19940,9 +19969,9 @@ if (text) {
         const oldSrcWrap = img.closest('.tg-admin-img-src-wrap');
         if (oldSrcWrap) {
           oldSrcWrap.querySelectorAll('.tg-admin-img-ui').forEach(u => u.remove());
-          oldSrcWrap.replaceWith(img);
+          oldSrcWrap.replaceWith(cropHost(img));
         }
-        const hostNode = img.closest('.tg-img-block') || img;
+        const hostNode = img.closest('.tg-img-block') || cropHost(img);
 
         if (!hostNode || !hostNode.parentNode) return;
         img._tgLoadStartAt = performance.now();
@@ -20494,15 +20523,14 @@ if (text) {
         const isFb = img.dataset.tgFallbackDone === '1' || (img.src || '').startsWith('blob:');
         const info = detectImageStorageInfo(origSrc, isFb);
 
-        let wrap = img.parentElement;
+        const picture=cropHost(img); let wrap = picture.parentElement;
         if (!wrap || !wrap.classList.contains('tg-admin-img-src-wrap')) {
           wrap = document.createElement('span');
           wrap.className = 'tg-admin-img-src-wrap';
           const align = detectImageAlignValue(img);
           if (align === 'center') wrap.style.textAlign = 'center';
           else if (align === 'right') wrap.style.textAlign = 'right';
-          img.replaceWith(wrap);
-          wrap.appendChild(img);
+          picture.replaceWith(wrap); wrap.appendChild(picture);
         }
 
         let uiBox = wrap.querySelector('.tg-admin-img-ui');
@@ -20555,7 +20583,7 @@ if (text) {
       const isImg = tag === 'IMG';
       const isAudio = tag === 'AUDIO';
       const hostNode = isImg
-        ? (mediaEl.closest('.tg-img-block') || mediaEl)
+        ? (mediaEl.closest('.tg-img-block') || cropHost(mediaEl))
         : (mediaEl.closest('.tg-cloud-media') || mediaEl);
 
       if (!hostNode || !hostNode.parentNode) return;
@@ -37607,6 +37635,35 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
       await Promise.all(Array.from({length:Math.min(4,pending.length)},load));
     }
+    function cropData(im) {
+      const raw=im.dataset.tgCrop;
+      if(!raw || !/^\d{1,6}(,\d{1,6}){5}$/.test(raw))return null;
+      const a=raw.split(',').map(Number),[w,h,l,t,r,b]=a;
+      return w<=100000 && h<=100000 && l<r && r<=w && t<b && b<=h ? a : null;
+    }
+    function cropHost(im) {
+      return im.parentElement?.classList.contains('tg-cut') ? im.parentElement : im;
+    }
+    function restoreCrop(im) {
+      const a=cropData(im);
+      let host=cropHost(im);
+      if(!a){
+        if(host!==im)host.replaceWith(im);
+        delete im.dataset.tgCrop;
+        return im;
+      }
+      const [w,h,l,t,r,b]=a;
+      if(host===im){
+        host=document.createElement('span');host.className='tg-cut';
+        if(im.parentNode)im.replaceWith(host);
+        host.append(im);
+      }
+      const width=r-l,height=b-t;
+      for(const [name,value] of Object.entries({cw:width+'px',ratio:width+'/'+height,iw:100*w/width+'%',ih:100*h/height+'%',ix:-100*l/width+'%',iy:-100*t/height+'%'}))
+        host.style.setProperty('--'+name,value);
+      host.dataset.align=detectImageAlignValue(im);
+      return host;
+    }
     // Uniform borders are detected independently on each side.
     function cropUniformEdges(data,w,h) {
       function depth(start,step,across,n,limit) {
@@ -37632,18 +37689,41 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       box.id='cropBox';box.setAttribute('aria-label','Обрезка изображения');
       box.innerHTML=`<div class="bar"><strong>Обрезка</strong><span class="spacer"></span><output></output></div>
         <div class="stage"><div class="picture" hidden><img alt="Предпросмотр"><div class="frame"><div class="area" data-edge="move"></div></div></div></div>
-        <div class="note" role="status"></div>
-        <div class="bar"><button data-act="auto">Авто</button><button data-act="undo">↶ Отменить</button><button data-act="reset">Сбросить</button><span class="spacer"></span><button data-act="cancel">Отмена</button><button data-act="apply" class="primary">Применить</button></div>`;
+        <div class="edges"></div><div class="note" role="status"></div>
+        <div class="bar"><button data-act="preview" aria-pressed="false">Без рамки</button><button data-act="auto">Авто</button><button data-act="undo">↶ Отменить</button><button data-act="reset">Сбросить</button><span class="spacer"></span><button data-act="cancel">Отмена</button><button data-act="apply" class="primary">Применить</button></div>`;
       document.body.append(menu,box);
       const get=s=>box.querySelector(s),pic=get('.picture'),img=get('img'),area=get('.area'),note=get('.note');
       const buttons=Object.fromEntries([...box.querySelectorAll('button')].map(b=>[b.dataset.act,b]));
-      let target,source,w,h,rect,history,drag,ready=false,serial=0;
+      let initial,target,source,w,h,rect,history,drag,ready=false,serial=0;
       const handles=['nw','n','ne','e','se','s','sw','w'].map(edge=>{
-        const el=document.createElement('i');el.dataset.edge=edge;el.style.cursor=edge+'-resize';pic.append(el);return el;
+        const el=document.createElement('i');el.dataset.edge=edge;
+        el.style.setProperty('--dx',(edge.includes('w')?-7:edge.includes('e')?7:0)+'px');
+        el.style.setProperty('--dy',(edge.includes('n')?-7:edge.includes('s')?7:0)+'px');el.style.cursor=edge+'-resize';pic.append(el);return el;
       });
       const full=()=>[0,0,w,h],same=(a,b)=>a.every((v,i)=>v===b[i]);
       const hint='Тяни края или углы рамки. «Авто» убирает однотонные поля.';
       const editable=()=>isViewMode?canEditArticleNow():storyEl.isContentEditable;
+      const fields=['Слева','Сверху','Справа','Снизу'].map((name,i)=>{
+        const el=document.createElement('label');
+        el.innerHTML=name+' · px<span><button type="button" aria-label="Уменьшить отступ">−</button><input type="number" min="0" step="1"><button type="button" aria-label="Увеличить отступ">+</button></span>';
+        get('.edges').append(el);
+        const field=el.querySelector('input');
+        function adjust(value){
+          if(!ready)return;
+          const next=rect.slice(),n=clamp(Math.round(Number(value)||0),0,Number(field.max));
+          next[i]=i<2?n:(i===2?w:h)-n;
+          change(next);
+        }
+        field.onchange=()=>adjust(field.value);
+        el.querySelectorAll('button').forEach((btn,j)=>btn.onclick=()=>adjust(+field.value+(j?1:-1)));
+        return field;
+      });
+      function preview(on){
+        pic.classList.toggle('preview',on);
+        buttons.preview.setAttribute('aria-pressed',String(on));
+        buttons.preview.textContent=on?'Показать рамку':'Без рамки';
+      }
+      buttons.preview.onclick=()=>preview(!pic.classList.contains('preview'));
       function draw(){
         const [l,t,r,b]=rect;
         const x=v=>100*v/w+'%',y=v=>100*v/h+'%';
@@ -37654,7 +37734,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           el.style.top=y(e.includes('n')?t:e.includes('s')?b:(t+b)/2);
         }
         get('output').textContent=(r-l)+' × '+(b-t)+' px';
-        buttons.apply.disabled=buttons.reset.disabled=same(rect,full());
+        buttons.apply.disabled=same(rect,initial);
+        buttons.reset.disabled=same(rect,full());
+        fields.forEach((f,i)=>{f.value=[l,t,w-r,h-b][i];f.max=[r-1,b-1,w-l-1,h-t-1][i]});
         buttons.undo.disabled=!history.length;
       }
       function change(next){
@@ -37685,7 +37767,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         menu.hidden=true;
         if(!target||!storyEl.contains(target)||!editable())return;
         const run=++serial;
-        ready=false;pic.hidden=true;get('output').textContent='';
+        ready=false;pic.hidden=true;get('.edges').hidden=true;preview(false);get('output').textContent='';
         for(const [key,b] of Object.entries(buttons))b.disabled=key!=='cancel';
         note.textContent='Загрузка изображения…';box.showModal();
         try{
@@ -37701,11 +37783,22 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             img.src=url;
             try{await img.decode();loaded=true;break;}catch{}
           }
-          if(!loaded)throw Error();
+          if(!loaded){
+            img.removeAttribute('crossorigin');img.src=source;await img.decode();
+            if(run!==serial)return;
+          }
           if(run!==serial)return;
           w=img.naturalWidth;h=img.naturalHeight;
-          history=[];rect=full();pic.hidden=false;ready=true;
-          buttons.auto.disabled=false;note.textContent=hint;draw();
+          history=[];initial=full();
+          const saved=cropData(target);
+          if(saved){
+            const [W,H,l,t,r,b]=saved;
+            const x=Math.min(w-1,Math.round(l*w/W)),y=Math.min(h-1,Math.round(t*h/H));
+            initial=[x,y,Math.max(x+1,Math.round(r*w/W)),Math.max(y+1,Math.round(b*h/H))];
+          }
+          rect=initial.slice();pic.hidden=false;ready=true;
+          get('.edges').hidden=false;buttons.preview.disabled=false;
+          buttons.auto.disabled=!loaded;note.textContent=loaded?hint:'Хостинг не разрешил автоанализ. Можно обрезать вручную.';draw();
         }catch{
           if(run===serial)note.textContent='Не удалось загрузить фото для обрезки. Если хостинг ограничил доступ, вставь исходный файл с компьютера.';
         }
@@ -37754,23 +37847,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         const photo=target,[l,t,r,b]=rect,run=serial;
         buttons.apply.disabled=true;
         try{
-          const c=canvasFor(r-l,b-t);
-          c.getContext('2d').drawImage(img,l,t,r-l,b-t,0,0,r-l,b-t);
-          const result=c.toDataURL('image/webp',.95);
-          if(!result.startsWith('data:image/'))throw Error();
           if(isViewMode)await enterEditMode();
           if(run!==serial)return;
           if(isViewMode||!storyEl.isContentEditable||!storyEl.contains(photo)||(photo.currentSrc||photo.src)!==source)throw Error();
           pushStoryUndoState();
-          const fresh=new Image();
-          fresh.alt=photo.alt;
-          fresh.title=photo.title;
-          fresh.style.cssText=photo.style.cssText;
-          fresh.style.height='auto';fresh.style.aspectRatio='';fresh.style.opacity='';
-          fresh.src=result;
-          photo.replaceWith(fresh);
+          if(same(rect,full()))delete photo.dataset.tgCrop;
+          else photo.dataset.tgCrop=[w,h,l,t,r,b].join(',');
+          restoreCrop(photo);
           box.close();
-          scheduleImgbbUploadForElement(fresh);
           storyEl.dispatchEvent(new Event('input',{bubbles:true}));
         }catch{buttons.apply.disabled=false;note.textContent='Не удалось применить обрезку. Закрой окно и попробуй снова.'}
       };
@@ -40049,7 +40133,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         storyEl.querySelectorAll('.tg-admin-img-ui, .tg-admin-img-src-badge').forEach(b => b.remove());
                 storyEl.querySelectorAll('.tg-admin-img-src-wrap').forEach(w => {
           const innerImg = w.querySelector('img');
-          if (innerImg) w.replaceWith(innerImg);
+          if (innerImg) w.replaceWith(cropHost(innerImg));
           else w.remove();
         });
                 storyEl.querySelectorAll('.tg-img-load-stage').forEach(st => {
