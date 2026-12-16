@@ -11307,7 +11307,7 @@ SOFTWARE.
       liveNoticeMessage('open',[id]);
     }
     function rememberLiveAlternative(data) {
-      if (storyEl.innerHTML === data.story || storyUndoStack.at(-1)?.html === data.story) return;
+      if (storyContentHtml() === data.story || storyUndoStack.at(-1)?.html === data.story) return;
       typingGroup = null;
       storyUndoStack.push({html:data.story,pos:null});
       if (storyUndoStack.length > STORY_HISTORY_LIMIT) storyUndoStack.shift();
@@ -11372,7 +11372,7 @@ SOFTWARE.
       const payload = {
         slug: currentSlug,
         title: titleEl.innerHTML,
-        story: storyEl.innerHTML,
+        story: storyContentHtml(),
         inCode: !isOutsideEdit,
         caretRatio: caretRatio,
         // Preview ordering only. Firestore still compares currentArticleUpdatedAt.
@@ -11404,10 +11404,10 @@ SOFTWARE.
       }
       if (typeof data.story !== 'string' || typeof data.title !== 'string' ||
           (data.id && data.id === liveHead && (!isViewMode ||
-            (titleEl.innerHTML === data.title && storyEl.innerHTML === data.story)))) return;
+            (titleEl.innerHTML === data.title && storyContentHtml() === data.story)))) return;
       const base = Number(data.base ?? data.ts) || 0;
       const editing = !isViewMode;
-      const same = titleEl.innerHTML === data.title && storyEl.innerHTML === data.story;
+      const same = titleEl.innerHTML === data.title && storyContentHtml() === data.story;
       if (editing) {
         if (data.restored && data.parent !== liveHead) return;
         if (!data.id || data.uid !== currentUser.uid || backupSession?.slug !== currentSlug ||
@@ -11451,7 +11451,7 @@ SOFTWARE.
           currentArticleUpdatedAt = base;
           initialSnapshot = {...initialSnapshot,title:data.title,story:data.story};
         }
-        if (!same && storyEl.innerHTML !== data.story) pushStoryUndoState();
+        if (!same && storyContentHtml() !== data.story) pushStoryUndoState();
       }
       if (same) {
         if (editing && data.forceFullSync) updatePublishState();
@@ -11472,7 +11472,7 @@ SOFTWARE.
       isApplyingRemoteLiveEdit = true;
       try {
       if (titleEl.innerHTML !== data.title) titleEl.innerHTML = data.title;
-      if (storyEl.innerHTML !== data.story) {
+      if (storyContentHtml() !== data.story) {
         if (editing) restoreStoryWithAudio(data.story);
         else storyEl.innerHTML = data.story;
       }
@@ -11570,7 +11570,7 @@ SOFTWARE.
         broadcastLiveEdit();
         return;
       }
-      const title = titleEl.innerHTML, story = storyEl.innerHTML;
+      const title = titleEl.innerHTML, story = storyContentHtml();
       if (pathSlug) return;
       try {
         const raw = hasNewPostContent()
@@ -11628,7 +11628,7 @@ SOFTWARE.
     function getCurrentSnapshot() {
       return {
         title: titleEl.innerHTML,
-        story: storyEl.innerHTML,
+        story: storyContentHtml(),
         meta: metaInfoEl.innerText.trim(),
         tags: JSON.stringify(currentArticleTags)
       };
@@ -11682,7 +11682,7 @@ SOFTWARE.
       if (normalizeHtmlForDiff(titleEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.title)) return true;
       if (JSON.stringify(currentArticleTags) !== (initialSnapshot.tags || '[]')) return true;
       if (currentUser && isAdmin(currentUser) && metaInfoEl.innerText.trim() !== initialSnapshot.meta) return true;
-      const current = storyEl.innerHTML;
+      const current = storyContentHtml();
       if (current === initialSnapshot.story) return false;
       if (diffBase !== initialSnapshot) {
         diffBase = initialSnapshot;
@@ -16530,7 +16530,7 @@ document.addEventListener('click', e => {
       hideTouchUndo();
       if (isApplyingUndoRedo || isViewMode) return;
       typingGroup = null;
-      const html = storyEl.innerHTML;
+      const html = storyContentHtml();
       const pos = storyPosition();
       const top = storyUndoStack[storyUndoStack.length - 1];
       if (top?.html !== html) {
@@ -16560,7 +16560,7 @@ document.addEventListener('click', e => {
       hideTouchUndo();
       if (touchTarget) clearEdgeCaret();
       typingGroup = null;
-      const html = storyEl.innerHTML;
+      const html = storyContentHtml();
       while (from.length && from[from.length - 1].html === html) from.pop();
       if (!from.length) return false;
       const target = from.pop();
@@ -16790,65 +16790,115 @@ document.addEventListener('click', e => {
     window.addEventListener('resize', hideWidgetGapGuide);
     window.addEventListener('blur', hideWidgetGapGuide);
     document.addEventListener('keydown', hideWidgetGapGuide, true);
-    // Щелчок по свободному месту после статьи, включая отступ перед подвалом.
+    // Временная строка существует только в редакторе, пока в неё не ввели данные.
+    var transientLine = null;
+    function pendingStoryLine() {
+      if (transientLine && (!storyEl.contains(transientLine) || transientLine.innerHTML !== '<br>'))
+        transientLine = null;
+      return transientLine;
+    }
+    function dismissStoryLine() {
+      pendingStoryLine()?.remove();
+      transientLine = null;
+    }
+    function copyStoryWithoutLine() {
+      const line = pendingStoryLine();
+      const root = storyEl.cloneNode(true);
+      if (line) {
+        const path = [];
+        for (let n = line; n !== storyEl; n = n.parentNode)
+          path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+        path.reduce((node,i) => node.childNodes[i], root).remove();
+      }
+      return root;
+    }
+    function storyContentHtml() {
+      return (pendingStoryLine() ? copyStoryWithoutLine() : storyEl).innerHTML;
+    }
+    function focusStoryLine(line, container, before) {
+      clearEdgeCaret();
+      storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
+      if (pendingStoryLine() && !transientLine.contains(line)) dismissStoryLine();
+      if (!line) {
+        line = document.createElement('p');
+        line.appendChild(document.createElement('br'));
+        container.insertBefore(line, before);
+        transientLine = line;
+      }
+      storyEl.focus({preventScroll:true});
+      const sel = window.getSelection();
+      if (line.nodeName === 'BR') sel.collapse(line.parentNode, Array.prototype.indexOf.call(line.parentNode.childNodes, line));
+      else sel.collapse(line, 0);
+    }
+    storyEl.addEventListener('input', e => {
+      if (pendingStoryLine() && (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak'))
+        transientLine = null;
+    }, true);
+    document.addEventListener('click', e => {
+      const line = pendingStoryLine();
+      if (!line || line.contains(e.target)) return;
+      if (!storyEl.contains(e.target) && e.target !== storyFrame && e.target !== statusEl) {
+        dismissStoryLine();
+        return;
+      }
+      // Сначала даём обработчику клика определить промежуток по прежним координатам.
+      setTimeout(() => {
+        if (pendingStoryLine() === line && !line.contains(window.getSelection()?.anchorNode))
+          dismissStoryLine();
+      }, 0);
+    }, true);
+
     const storyFrame = storyEl.closest('.container');
     let storyEndPress = null;
-    function storyEndHit(e) {
+    function storyEdgeHit(e) {
       if (isViewMode || !storyEl.isContentEditable || e.button !== 0 ||
           e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ||
           (e.target !== storyFrame && e.target !== storyEl &&
-           !(e.target === statusEl && !statusEl.textContent.trim()))) return false;
+           !(e.target === statusEl && !statusEl.textContent.trim()))) return;
       const area = storyEl.getBoundingClientRect();
       const footer = storyFrame.querySelector('.footer-bar');
       if (!area.width || !footer || e.clientX < area.left || e.clientX > area.right ||
-          e.clientY < area.top || e.clientY >= footer.getBoundingClientRect().top) return false;
-      if (e.clientY >= area.bottom) return true;
-      if (e.target !== storyEl) return false;
-      const last = edgeNeighbor(storyEl.lastChild, false);
-      if (!last) return true;
+          e.clientY >= footer.getBoundingClientRect().top) return;
+      if (e.clientY < area.top) {
+        const bar = toolbarRow.getBoundingClientRect();
+        if (bar.height && e.clientY >= Math.max(bar.bottom, area.top - 32)) return 'top';
+        return;
+      }
+      if (e.clientY >= area.bottom) return 'bottom';
+      if (e.target !== storyEl) return;
+      const first = edgeNeighbor(storyEl.firstChild, true);
+      if (!first) return 'bottom';
       const range = document.createRange();
-      range.selectNode(last);
-      return e.clientY >= range.getBoundingClientRect().bottom;
+      range.selectNode(first);
+      if (e.clientY < range.getBoundingClientRect().top) return 'top';
+      range.selectNode(edgeNeighbor(storyEl.lastChild, false));
+      if (e.clientY >= range.getBoundingClientRect().bottom) return 'bottom';
     }
     storyFrame.addEventListener('mousedown', e => {
-      storyEndPress = storyEndHit(e) ? {x:e.clientX, y:e.clientY} : null;
+      const side = storyEdgeHit(e);
+      storyEndPress = side ? {side,x:e.clientX,y:e.clientY} : null;
     }, true);
     storyFrame.addEventListener('click', e => {
       const press = storyEndPress;
       storyEndPress = null;
-      if (!press || Math.hypot(e.clientX-press.x, e.clientY-press.y) > 5 || !storyEndHit(e)) return;
+      if (!press || Math.hypot(e.clientX-press.x, e.clientY-press.y) > 5 || press.side !== storyEdgeHit(e)) return;
       e.preventDefault();
-      clearEdgeCaret();
-      storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
-      const last = edgeNeighbor(storyEl.lastChild, false);
-      let line = last;
-      // Учитываем и пустой абзац, и переносы Shift+Enter в конце текста.
+      const top = press.side === 'top';
+      const edge = top ? 'firstChild' : 'lastChild';
+      let line = edgeNeighbor(storyEl[edge], top);
+      if (!line) return focusStoryLine(storyEl);
       while (line?.matches?.('p,div') && !isSpecialBlock(line) && line.isContentEditable) {
-        const tail = edgeNeighbor(line.lastChild, false);
-        if (!tail || !tail.matches?.('p,div,br')) break;
-        line = tail;
+        const child = edgeNeighbor(line[edge], top);
+        if (!child?.matches?.('p,div,br')) break;
+        line = child;
       }
       const prev = line?.nodeName === 'BR' && edgeNeighbor(line.previousSibling, false);
       const emptyBreak = line?.nodeName === 'BR' && line.parentElement.isContentEditable &&
-        (!prev || prev.matches?.('br,p,div,figure,hr,blockquote,ul,ol,h1,h2,h3,h4'));
+        (top || !prev || prev.matches?.('br,p,div,figure,hr,blockquote,ul,ol,h1,h2,h3,h4'));
       const emptyBlock = line?.matches?.('p,div') && line.isContentEditable && !isSpecialBlock(line) &&
         !/[^\s\u200B-\u200D\u2060\uFEFF]/.test(line.textContent) &&
         !line.querySelector('img,iframe,audio,video,hr,svg,button,input,canvas,table,[contenteditable="false"]');
-      const insert = last && !emptyBlock && !emptyBreak;
-      if (insert) {
-        pushStoryUndoState();
-        line = document.createElement('p');
-        line.appendChild(document.createElement('br'));
-        storyEl.appendChild(line);
-      }
-      storyEl.focus({preventScroll:true});
-      const sel = window.getSelection();
-      if (emptyBreak) sel.collapse(line.parentNode, Array.prototype.indexOf.call(line.parentNode.childNodes, line));
-      else sel.collapse(line || storyEl, 0);
-      if (insert) {
-        updatePublishState();
-        saveDraftToLocal();
-      }
+      focusStoryLine(emptyBlock || emptyBreak ? line : null, storyEl, top ? storyEl.firstChild : null);
     }, true);
     let widgetGapPress = null;
     storyEl.addEventListener('mousedown', e => {
@@ -16910,26 +16960,7 @@ document.addEventListener('click', e => {
     function editWidgetGap(gap) {
       if (isViewMode || !storyEl.isContentEditable || !storyEl.contains(gap.before) ||
           gap.before.parentElement !== gap.container || gap.container.contentEditable === 'false') return;
-      clearEdgeCaret();
-      storyEl.querySelectorAll('.is-selected-block').forEach(el => el.classList.remove('is-selected-block'));
-      let line = gap.line;
-      const changed = !line || line.nodeName === 'BR';
-      if (changed) {
-        pushStoryUndoState();
-        const paragraph = document.createElement('p');
-        paragraph.appendChild(document.createElement('br'));
-        if (line) line.replaceWith(paragraph);
-        else gap.before.before(paragraph);
-        line = paragraph;
-      }
-      storyEl.focus({preventScroll:true});
-      const sel = window.getSelection();
-      if (line.nodeName === 'BR') sel.collapse(storyEl, Array.prototype.indexOf.call(storyEl.childNodes, line));
-      else sel.collapse(line, 0);
-      if (changed) {
-        updatePublishState();
-        saveDraftToLocal();
-      }
+      focusStoryLine(gap.line, gap.container, gap.before);
     }
         // Клики внутри статьи: Lightbox для фото, удаление плеера, копирование или удаление блока кода
         storyEl.addEventListener('click', e => {
@@ -16956,33 +16987,6 @@ document.addEventListener('click', e => {
               placeCaretAtBlockEdge(b, 'after');
               return;
             }
-          }
-        }
-
-        // A bare text node before the first widget is editable story content.
-        let firstMedia = storyEl.firstChild;
-        while (firstMedia && (firstMedia.nodeType === 8 ||
-               (firstMedia.nodeType === 3 && !/[^\s\u200B\uFEFF]/.test(firstMedia.textContent)))) {
-          firstMedia = firstMedia.nextSibling;
-        }
-        if (firstMedia?.nodeType === 1 && isSpecialBlock(firstMedia)) {
-          const rect = firstMedia.getBoundingClientRect();
-          if (e.clientY < rect.top) {
-            e.preventDefault();
-            if (isEdgeTargetBlock(firstMedia)) {
-              placeCaretAtBlockEdge(firstMedia, 'before');
-            } else {
-              const p = document.createElement('p');
-              p.appendChild(document.createElement('br'));
-              storyEl.insertBefore(p, firstMedia);
-              const range = document.createRange();
-              range.setStart(p, 0);
-              range.collapse(true);
-              const sel = window.getSelection();
-              sel.removeAllRanges();
-              sel.addRange(range);
-            }
-            return;
           }
         }
 
@@ -39879,6 +39883,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
     }
     function finishEditingTransition(restoreInitial = false) {
+      dismissStoryLine();
       clearTimeout(draftSaveTimer);
       draftSaveTimer = null;
       stopEditBackup(false);
@@ -40828,7 +40833,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       s.error=message;
     }
     function prepareArticleCopy(){
-      const root=storyEl.cloneNode(true);
+      const root=copyStoryWithoutLine();
       unwrapImageBlocksToPlainImg(root);
       root.querySelectorAll('.tg-edge-anchor,.tg-img-load-box,.tg-img-edit-placeholder').forEach(el=>el.remove());
       root.querySelectorAll('.is-selected-block,.is-edge-caret-before,.is-edge-caret-after').forEach(el=>el.classList.remove('is-selected-block','is-edge-caret-before','is-edge-caret-after'));
@@ -40921,7 +40926,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         initialSnapshot=snapshot;
         sendLiveSnapshot({slug:currentSlug,uid:currentUser.uid,base:now,ts:Date.now(),
           title:snapshot.title,story:snapshot.story,forceFullSync:true});
-        if (storyEl.innerHTML !== snapshot.story || titleEl.innerHTML !== snapshot.title) broadcastLiveEdit();
+        if (storyContentHtml() !== snapshot.story || titleEl.innerHTML !== snapshot.title) broadcastLiveEdit();
         diffBase=null;
         normalizedBase='';
         storyDirtyFast=false;
@@ -41220,7 +41225,7 @@ const titleText = titleEl.innerText.trim();
       await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
       const activeLimitCfg = getActiveArticleLimitConfig();
       if (activeLimitCfg.enabled) {
-        const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyEl.innerHTML).length;
+        const rawPayloadSize = new TextEncoder().encode(titleEl.innerHTML + storyContentHtml()).length;
         if (rawPayloadSize > activeLimitCfg.maxKb * 1024) {
           const curSizeStr = rawPayloadSize >= 1024 * 1024
             ? `${(rawPayloadSize / (1024 * 1024)).toFixed(2)} МБ`
@@ -41365,7 +41370,7 @@ const titleText = titleEl.innerText.trim();
         const tagsToSave = currentArticleTags.slice(0, 5);
         const payload = {
           title: titleEl.innerHTML,
-          story: storyEl.innerHTML,
+          story: storyContentHtml(),
           tags: tagsToSave,
           updatedAt: now,
           ip: clientIp,
@@ -41518,7 +41523,7 @@ const titleText = titleEl.innerText.trim();
 
         currentArticleUpdatedAt = now;
 
-        if (!storyEl.innerHTML.trim() && savedStoryHtmlSnapshot.trim()) {
+        if (!storyContentHtml().trim() && savedStoryHtmlSnapshot.trim()) {
           storyEl.innerHTML = savedStoryHtmlSnapshot;
           refreshAllCodeBlocks(true);
         }
@@ -41609,7 +41614,7 @@ const titleText = titleEl.innerText.trim();
         } else if (authorChangedLogDetail) {
           const isBodyOrTitleChanged =
             normalizeHtmlForDiff(titleEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.title) ||
-            normalizeHtmlForDiff(storyEl.innerHTML) !== normalizeHtmlForDiff(initialSnapshot.story) ||
+            normalizeHtmlForDiff(storyContentHtml()) !== normalizeHtmlForDiff(initialSnapshot.story) ||
             JSON.stringify(currentArticleTags) !== (initialSnapshot.tags || '[]');
           const authorActionText = isBodyOrTitleChanged
             ? `Отредактирована статья (/${targetSlug})${imgTargetTag} • Автор изменён с ${authorChangedLogDetail.from} на ${authorChangedLogDetail.to}`
