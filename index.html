@@ -31029,16 +31029,51 @@ if (text) {
         frame.themeDraft = buildDraftThemeObject();
         const status = doc.createElement('div');
         status.setAttribute('role','status');
-        const reload = doc.createElement('button');
-        reload.title = 'Обновить /test';
-        reload.textContent = '↻';
-        body.append(status,reload);
+        const retry = doc.createElement('button');
+        retry.title = 'Повторить загрузку /test';
+        retry.textContent = '↻';
+        retry.hidden = true;
+        body.append(status,retry);
+        function addSizeReset(page) {
+          const theme = page.getElementById('themeBtn');
+          if (!theme || page.getElementById('resetTestSize')) return;
+          const rules = page.createElement('style');
+          rules.textContent = `
+            #resetTestSize {color:var(--text);translate:42px 0}
+            @media (max-width:1180px) {
+              #resetTestSize {translate:none}
+              :is(#themeBtn,.sms-nav-btn,.snow-btn,.switch-acc-btn) {translate:-42px 0}
+              .top-bar {flex-wrap:wrap;padding-right:140px}
+              .top-left {flex-wrap:wrap}
+            }
+            @media (max-width:768px) {
+              :is(#themeBtn,.sms-nav-btn,.snow-btn,.switch-acc-btn) {translate:-50px 0}
+              .top-bar {padding-right:154px}
+            }
+            @media (max-width:520px) {
+              .top-bar {padding-right:0;padding-top:52px}
+            }`;
+          page.head.append(rules);
+          const reset = page.createElement('button');
+          reset.id = 'resetTestSize';
+          reset.type = 'button';
+          reset.className = 'theme-btn';
+          reset.title = 'Сбросить размер окна (620 × 720)';
+          reset.setAttribute('aria-label', reset.title);
+          reset.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 6"/></svg>';
+          reset.onclick = () => {
+            if (pane.closed || previewWindow !== pane) return;
+            pane.resizeBy(620 - pane.innerWidth, 720 - pane.innerHeight);
+          };
+          theme.after(reset);
+        }
         let timeout;
         function loadTest() {
           clearTimeout(timeout);
+          retry.hidden = true;
           status.hidden = false;
           status.textContent = 'Загрузка /test…';
-          timeout = setTimeout(() => { status.textContent = 'Не удалось загрузить /test. Нажмите ↻ для повтора.'; },20000);
+          timeout = setTimeout(() => { retry.hidden = false; status.textContent = 'Не удалось загрузить /test. Нажмите ↻ для повтора.'; },20000);
           frame.src = new URL('/test', location.origin).href;
         }
         frame.addEventListener('load', () => {
@@ -31049,16 +31084,18 @@ if (text) {
           if (!page || page.location.pathname.replace(/\/$/,'') !== '/test' ||
               typeof page.defaultView.applyCustomThemeById !== 'function') {
             status.hidden = false;
+            retry.hidden = false;
             status.textContent = 'Страница /test недоступна. Нажмите ↻ для повтора.';
             return;
           }
-          status.hidden = true;
+          status.hidden = retry.hidden = true;
+          addSizeReset(page);
           page.addEventListener('click', e => {
             if (e.target.closest('a[href]')) e.preventDefault();
           },true);
           drawThemePreview();
         });
-        reload.onclick = loadTest;
+        retry.onclick = loadTest;
         let sizeTimer;
         function rememberSize() {
           if (pane.closed) return;
