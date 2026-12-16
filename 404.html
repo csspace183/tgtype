@@ -5510,14 +5510,6 @@
     .tag-role-row {display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap;border-top:1px solid var(--row-divider,var(--border-light));padding-top:10px;font-size:13px;font-weight:600}
     .tag-role-row span {cursor:default}
     html[data-reader-tag] #articleTagsBar .tg-tag-plain {color:var(--reader-tag);text-decoration:none}
-    html[data-reader-tag="border"] #articleTagsBar .tg-tag-plain,
-    html[data-reader-tag="fill"] #articleTagsBar .tg-tag-plain {
-      --tag-fill:var(--reader-tag);--tag-ink:var(--reader-ink);
-      display:inline-flex;align-items:center;border-radius:999px;padding:2px 9px;font-size:12px;
-      color:var(--tag-fill);border:1px solid color-mix(in srgb,var(--tag-fill) 55%,transparent);
-      background:color-mix(in srgb,var(--tag-fill) 12%,transparent);
-    }
-    html[data-reader-tag="fill"] #articleTagsBar .tg-tag-plain {background:var(--tag-fill);color:var(--tag-ink);border-color:transparent}
     #authorTagDemo:not(.solid-sample), #readerTagDemo.tg-tag-pill:not(.solid-sample),
     html.outline-tags #articleTagsBar .tg-tag-pill,
     html.outline-tags .blog-tags-filter-row .tg-tag-pill:not(.is-active),
@@ -11193,6 +11185,16 @@
       if (isAdmin(currentUser)) return true;
       return isLoginPremiumNow(getLoginName(currentUser));
     }
+    function viewingOwnArticleTags() {
+      if (!currentUser?.uid || isThemeTestFrame) return false;
+      if (isRealLordman(currentUser) && getActivePreviewRole(currentUser) !== 'admin') return false;
+      const uid = String(Array.isArray(currentArticleOwner) ? currentArticleOwner[0] || '' : currentArticleOwner || '').trim();
+      if (uid) return uid === currentUser.uid;
+      // Legacy login fallback is for styling only, never for permissions.
+      const login = currentArticleOwnerLogin.trim().toLowerCase();
+      return !!login && login === getLoginName(currentUser).trim().toLowerCase();
+    }
+
     function renderArticleTagsBar() {
       if (!articleTagsBar) return;
       const cleanRoute = normalizeCleanRoutePath(window.location.pathname);
@@ -11216,21 +11218,16 @@
       articleTagsBar.classList.add('is-visible');
       articleTagsBar.innerHTML = '';
       const canFilterInBlog = canEditArticleNow();
+      const authorStyle = isViewMode && viewingOwnArticleTags();
 
       currentArticleTags.forEach((tag, idx) => {
         if (isViewMode) {
-          if (canFilterInBlog) {
-            const link = document.createElement('a');
-            link.className = currentUser.uid === currentArticleOwner ? 'tg-tag-pill' : 'tg-tag-plain';
-            link.href = `/blog?tag=${encodeURIComponent(tag.slice(1))}`;
-            link.textContent = tag;
-            articleTagsBar.appendChild(link);
-          } else {
-            const span = document.createElement('span');
-            span.className = 'tg-tag-plain';
-            span.textContent = tag;
-            articleTagsBar.appendChild(span);
-          }
+          const label = document.createElement(canFilterInBlog ? 'a' : 'span');
+          label.className = authorStyle ? 'tg-tag-pill' : 'tg-tag-plain';
+          if (canFilterInBlog) label.href = `/blog?tag=${encodeURIComponent(tag.slice(1))}`;
+          else label.style.cursor = 'default';
+          label.textContent = tag;
+          articleTagsBar.appendChild(label);
         } else {
           const chip = document.createElement('span');
           chip.className = 'tg-tag-pill';
@@ -22750,6 +22747,7 @@ if (text) {
             const defU = window.__tgDeferredAuthUser;
             window.__tgDeferredAuthUser = null;
             currentUser = getEffectiveUser(defU);
+            if (isViewMode) renderArticleTagsBar();
             updateEditVisibility();
             updateViewsBadge();
           }
@@ -22834,6 +22832,7 @@ if (text) {
             window.__tgDeferredAuthUser = null;
             syncRolePreviewBarUI(defU);
             currentUser = getEffectiveUser(defU);
+            if (isViewMode) renderArticleTagsBar();
             document.body.classList.toggle('is-admin-user', Boolean(currentUser && isAdmin(currentUser)));
           syncStoryAudioLogs();
             updateSwitchAccButtonVisibility();
