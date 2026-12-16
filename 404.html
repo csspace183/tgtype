@@ -10782,6 +10782,7 @@ SOFTWARE.
     let liveSeq = 0, liveHead = '', liveSent = null, liveChoice = null;
     function sendLiveSnapshot(payload) {
       payload.parent = liveHead;
+      payload.ts = Math.max(payload.ts, lastLiveStamp + 1);
       payload.id = liveSender + ':' + (++liveSeq);
       payload.sender = liveSender;
       liveHead = payload.id;
@@ -10789,44 +10790,80 @@ SOFTWARE.
       liveSent = payload;
       sendArticleUpdate(payload);
     }
+    // Only the focused document displays the shared notice. No draft HTML in control messages.
+    const closedLiveNotices = new Set();
     function clearLiveChoice() {
       liveChoice?.bar.remove();
       liveChoice = null;
     }
-    function offerLiveChoice(data) {
-      if (liveChoice) { liveChoice.data = data; return; }
-      const bar = document.createElement('div');
-      bar.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:10020;display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:max-content;max-width:90vw;padding:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:12px;font-size:14px';
-      bar.setAttribute('role','status');
-      bar.textContent = 'Версии записи различаются. Какой текст оставить?';
-      liveChoice = {bar,data};
-      for (const other of [false,true]) {
+    function displayLiveNotice() {
+      if (!liveChoice) return;
+      const visible = !document.hidden && document.hasFocus() && !isViewMode &&
+        liveChoice.slug === currentSlug && liveChoice.uid === currentUser?.uid &&
+        !lockedPrivateArticle && canEditArticleNow();
+      if (!visible) { liveChoice.bar.remove(); return; }
+      if (!liveChoice.bar.isConnected) document.body.appendChild(liveChoice.bar);
+    }
+    function liveNoticeMessage(kind, ids) {
+      sendArticleUpdate({slug:currentSlug,uid:currentUser.uid,notice:kind,ids});
+    }
+    function dismissLiveNotice(ids) {
+      for (const id of ids) {
+        closedLiveNotices.add(id);
+        liveChoice?.ids.delete(id);
+      }
+      while (closedLiveNotices.size > 200) closedLiveNotices.delete(closedLiveNotices.values().next().value);
+      if (liveChoice && !liveChoice.ids.size) {
+        clearLiveChoice();
+        if (!isViewMode && liveSent && hasUnsavedChanges()) scheduleArticleBackup();
+      }
+    }
+    function showLiveNotice(ids) {
+      const fresh = ids.filter(id => !closedLiveNotices.has(id));
+      if (!fresh.length) return;
+      if (!liveChoice) {
+        const bar = document.createElement('div');
+        bar.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:10020;display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:max-content;max-width:90vw;padding:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:12px;font-size:14px';
+        bar.setAttribute('role','status');
+        bar.textContent = 'Правки из двух вкладок пересеклись. Синхронизация продолжается. Отмена в тексте — Ctrl+Z.';
         const button = document.createElement('button');
         button.type = 'button';
         button.style.cssText = 'cursor:pointer;color:var(--accent);border:1px solid var(--border);padding:6px 9px;border-radius:7px;background:transparent';
-        button.textContent = other ? 'Из другой вкладки' : 'Из этой вкладки';
+        button.textContent = 'Закрыть';
         button.onclick = () => {
-          const next = liveChoice.data;
-          if (backupSession?.busy || actionBtn.classList.contains('is-saving') ||
-              window.__activeCloudUploads || window.__activeImgbbUploads) {
-            showToast('Дождитесь завершения сохранения или загрузки.',true);
-            return;
-          }
-          clearLiveChoice();
-          if (isViewMode || !canEditArticleNow() || next.slug !== currentSlug) return;
-          clearTimeout(draftSaveTimer);
-          draftSaveTimer = null;
-          if (other) {
-            handleIncomingLiveEdit(next,true);
-          } else {
-            liveHead = next.id;
-          }
-          broadcastLiveEdit();
-          scheduleArticleBackup();
+          if (liveChoice?.bar !== bar) return;
+          const ids = [...liveChoice.ids];
+          liveNoticeMessage('close', ids);
+          dismissLiveNotice(ids);
         };
         bar.appendChild(button);
+        liveChoice = {bar,ids:new Set(),slug:currentSlug,uid:currentUser.uid};
       }
-      document.body.appendChild(bar);
+      for (const id of fresh) liveChoice.ids.add(id);
+      displayLiveNotice();
+    }
+    function noteLiveConflict(data) {
+      const id = [liveHead || liveSender, data.id].sort().join('|');
+      if (closedLiveNotices.has(id) || liveChoice?.ids.has(id)) return;
+      showLiveNotice([id]);
+      liveNoticeMessage('open',[id]);
+    }
+    function rememberLiveAlternative(data) {
+      if (storyEl.innerHTML === data.story || storyUndoStack.at(-1)?.html === data.story) return;
+      typingGroup = null;
+      storyUndoStack.push({html:data.story,pos:null});
+      if (storyUndoStack.length > STORY_HISTORY_LIMIT) storyUndoStack.shift();
+    }
+    window.addEventListener('focus',displayLiveNotice);
+    window.addEventListener('blur',()=>liveChoice?.bar.remove());
+    window.addEventListener('pagehide',()=>liveChoice?.bar.remove());
+    document.addEventListener('visibilitychange',displayLiveNotice);
+    let queuedLiveEdit = null, queuedLiveTimer = 0;
+    function retryLiveEdit() {
+      queuedLiveTimer = 0;
+      const next = queuedLiveEdit;
+      queuedLiveEdit = null;
+      if (next && !isViewMode) handleIncomingLiveEdit(next);
     }
     function sendArticleUpdate(payload) {
       if (tabSyncChannel) {
@@ -10848,7 +10885,7 @@ SOFTWARE.
     }
 
     function broadcastLiveEdit(restored = false) {
-      if (isApplyingRemoteLiveEdit || !currentSlug || isViewMode || liveChoice) return;
+      if (isApplyingRemoteLiveEdit || !currentSlug || isViewMode) return;
       const curOutsideSig = getOutsideCodeSignature();
       if (lastBroadcastOutsideSig === null) {
         lastBroadcastOutsideSig = curOutsideSig;
@@ -10880,7 +10917,8 @@ SOFTWARE.
         story: storyEl.innerHTML,
         inCode: !isOutsideEdit,
         caretRatio: caretRatio,
-        base: currentArticleUpdatedAt,
+        // Preview ordering only. Firestore still compares currentArticleUpdatedAt.
+        base: restored ? currentArticleUpdatedAt : Math.max(currentArticleUpdatedAt,livePreviewBase),
         uid: currentUser?.uid,
         restored,
         ts: Date.now()
@@ -10888,17 +10926,26 @@ SOFTWARE.
       sendLiveSnapshot(payload);
     }
 
-    function handleIncomingLiveEdit(data, chosen = false) {
+    function handleIncomingLiveEdit(data) {
       if (!data || !currentSlug || (data.requestPreview || data.slug) !== currentSlug || lockedPrivateArticle) return;
       if (!canEditArticleNow() || (data.uid && data.uid !== currentUser.uid)) return;
+      if (data.notice) {
+        if (data.uid !== currentUser.uid || !Array.isArray(data.ids)) return;
+        if (data.notice === 'close') dismissLiveNotice(data.ids);
+        else if (data.notice === 'open' && !isViewMode && backupSession?.slug === currentSlug)
+          showLiveNotice(data.ids);
+        return;
+      }
       if (data.requestPreview) {
+        if (liveChoice && data.uid === currentUser.uid) liveNoticeMessage('open',[...liveChoice.ids]);
         if (!isViewMode && backupSession?.slug === currentSlug && liveSent &&
-            liveSent.slug === currentSlug && liveSent.uid === currentUser.uid && !liveChoice)
+            liveSent.slug === currentSlug && liveSent.uid === currentUser.uid)
           sendArticleUpdate(liveSent);
         return;
       }
       if (typeof data.story !== 'string' || typeof data.title !== 'string' ||
-          (!isViewMode && data.id && data.id === liveHead)) return;
+          (data.id && data.id === liveHead && (!isViewMode ||
+            (titleEl.innerHTML === data.title && storyEl.innerHTML === data.story)))) return;
       const base = Number(data.base ?? data.ts) || 0;
       const editing = !isViewMode;
       const same = titleEl.innerHTML === data.title && storyEl.innerHTML === data.story;
@@ -10906,15 +10953,34 @@ SOFTWARE.
         if (data.restored && data.parent !== liveHead) return;
         if (!data.id || data.uid !== currentUser.uid || backupSession?.slug !== currentSlug ||
             actionBtn.classList.contains('is-saved')) return;
-        const continuing = data.parent === liveHead && !!liveHead;
-        if (!chosen && !same && (liveChoice || draftSaveTimer !== null ||
-            backupSession.busy || actionBtn.classList.contains('is-saving') ||
-            window.__activeCloudUploads || window.__activeImgbbUploads ||
-            base < currentArticleUpdatedAt || (!continuing && (liveSent || hasUnsavedChanges())))) {
-          if (!data.restored) offerLiveChoice(data);
+        // A media upload or a write in progress owns the DOM until it completes.
+        if (backupSession.busy || actionBtn.classList.contains('is-saving') ||
+            window.__activeCloudUploads || window.__activeImgbbUploads) {
+          if (!queuedLiveEdit || data.ts > queuedLiveEdit.ts ||
+              (data.ts === queuedLiveEdit.ts && data.id > queuedLiveEdit.id)) queuedLiveEdit = data;
+          if (!queuedLiveTimer) queuedLiveTimer = setTimeout(retryLiveEdit,150);
           return;
         }
-      } else if (base < Math.max(currentArticleUpdatedAt, livePreviewBase) || data.ts < lastLiveStamp) return;
+        if (draftSaveTimer !== null) flushArticlePreview();
+        const concurrent = !same && !data.restored && !data.forceFullSync &&
+          data.parent !== liveHead && (liveSent || (!liveHead && hasUnsavedChanges()));
+        const older = data.ts < lastLiveStamp || (data.ts === lastLiveStamp && data.id < liveHead);
+        if (base < currentArticleUpdatedAt || older) {
+          if (!same && !data.restored && !data.forceFullSync &&
+              (base < currentArticleUpdatedAt || (concurrent && data.parent === liveSent?.parent))) {
+            rememberLiveAlternative(data);
+            noteLiveConflict(data);
+            if (base < currentArticleUpdatedAt && !older) {
+              // Return the newer text, keeping the older branch available through undo.
+              lastLiveStamp = data.ts;
+              broadcastLiveEdit();
+            }
+          }
+          return;
+        }
+        if (concurrent) noteLiveConflict(data);
+      } else if (base < Math.max(currentArticleUpdatedAt, livePreviewBase) || data.ts < lastLiveStamp ||
+          (data.ts === lastLiveStamp && data.id < liveHead)) return;
       lastLiveStamp = data.ts;
       liveHead = data.id || '';
       liveSent = null;
@@ -38724,10 +38790,14 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
       }
 
-      if (restoreInitial && liveSent && !liveSent.forceFullSync && !liveChoice) broadcastLiveEdit(true);
+      if (restoreInitial && liveSent && !liveSent.forceFullSync) broadcastLiveEdit(true);
       clearLiveChoice();
+      clearTimeout(queuedLiveTimer);
+      queuedLiveTimer = 0;
+      queuedLiveEdit = null;
       liveSent = null;
       liveHead = '';
+      livePreviewBase = 0;
       refreshAllCodeBlocks(true);
 
       const rowRect = toolbarRow.getBoundingClientRect();
@@ -39869,7 +39939,6 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       typingGroup = null;
       if (!livePreviewBase) captureInitialSnapshot();
       else updatePublishState();
-      livePreviewBase = 0;
       startEditBackup();
       requestArticlePreview();
       if (inMiddle) {
