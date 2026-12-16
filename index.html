@@ -9746,6 +9746,14 @@ SOFTWARE.
     });
 
     const nickUpdates = new Map();
+    function setEditorAuthorBadge(login, fallback, tail = '') {
+      const name = String(login || '').trim();
+      const key = name.toLowerCase();
+      const token = nickUpdates.get(key)?.token ?? fallback;
+      const uid = currentUser && getLoginName(currentUser) === key ? currentUser.uid : '';
+      metaInfoEl.innerHTML = `<span class="author-role-name" data-editor-author="1">${escapeHtml(name)}</span>${buildAuthorEmojiBadgeHtml(token, key, uid)}${escapeHtml(tail)}`;
+      bindAuthorEmojiPopover(metaInfoEl);
+    }
     function inlineNickBadge(login, fallback) {
       const key = String(login || '').trim().toLowerCase();
       const token = nickUpdates.get(key)?.token ?? fallback;
@@ -9775,7 +9783,7 @@ SOFTWARE.
       if (matches) {
         currentAuthorNickEmoji = token;
         if (token && !metaInfoEl.querySelector('.author-emoji-info-wrap')) {
-          author.insertAdjacentHTML('afterend',buildAuthorEmojiBadgeHtml(token,login,uid || currentArticleOwner));
+          author.insertAdjacentHTML('afterend',buildAuthorEmojiBadgeHtml(token,login,uid || (author.dataset?.editorAuthor ? '' : currentArticleOwner)));
           bindAuthorEmojiPopover(metaInfoEl);
         }
         if (cleanMeta) initialSnapshot.meta = metaInfoEl.innerText.trim();
@@ -9925,7 +9933,7 @@ SOFTWARE.
                 ? (cleanEm ? `${targetLogin}: Установил эмодзи-статус после ника (${emLogTxt})` : `${targetLogin}: Сбросил эмодзи-статус после ника`)
                 : (cleanEm ? `${actorName}: Установил эмодзи (${emLogTxt}) пользователю ${targetLogin}` : `${actorName}: Убрал эмодзи у пользователя ${targetLogin}`);
 
-              scheduleUserNickEmojiEverywhere(targetLogin, targetUid || currentUser?.uid || '', cleanEm, logMsg);
+              scheduleUserNickEmojiEverywhere(targetLogin, targetUid || (viewerLoginLow === targetLogin ? currentUser?.uid : ''), cleanEm, logMsg);
               pop.classList.remove('open');
               showToast(cleanEm ? 'Эмодзи-статус установлен' : 'Эмодзи убран');
             };
@@ -11475,7 +11483,7 @@ SOFTWARE.
             const lowName = loginText.toLowerCase();
             let em = getUserNickEmoji(lowName);
             const tailPart = (currentSlug && currentArticleUpdatedAt) ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
-            metaInfoEl.innerHTML = `${escapeHtml(loginText)}${inlineNickBadge(loginText, em)}${escapeHtml(tailPart)}`;
+            setEditorAuthorBadge(loginText, em, tailPart);
             updatePublishState();
             showToast(`Автор публикации: ${loginText}`);
           });
@@ -11487,7 +11495,7 @@ SOFTWARE.
             if (getSelectedImpersonateAuthor().toLowerCase() === loginText.toLowerCase()) {
               setSelectedImpersonateAuthor(ADMIN_LOGIN);
               const admEm = extractSingleEmoji(globalAdminEmoji || localStorage.getItem('tgtype_nick_emoji_login_' + ADMIN_LOGIN) || '');
-              metaInfoEl.innerHTML = `${escapeHtml(ADMIN_LOGIN)}${inlineNickBadge(ADMIN_LOGIN, admEm)}`;
+              setEditorAuthorBadge(ADMIN_LOGIN, admEm);
               updatePublishState();
             }
 
@@ -11512,7 +11520,7 @@ SOFTWARE.
           headerCard.addEventListener('click', () => {
             pickMenu.classList.remove('open');
             const tailPart = currentArticleUpdatedAt ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
-            metaInfoEl.innerHTML = `${escapeHtml(realOwner)}${inlineNickBadge(realOwner, ownerEm)}${escapeHtml(tailPart)}`;
+            setEditorAuthorBadge(realOwner, ownerEm, tailPart);
             updatePublishState();
             showToast(`Подпись автора восстановлена: ${realOwner}`);
           });
@@ -11590,7 +11598,7 @@ SOFTWARE.
               pickMenu.classList.remove('open');
               const em = getUserNickEmoji(lowRes);
               const tailPart = (currentSlug && currentArticleUpdatedAt) ? ` • ${formatRuDate(currentArticleUpdatedAt)}` : '';
-              metaInfoEl.innerHTML = `${escapeHtml(resolvedName)}${inlineNickBadge(resolvedName, em)}${escapeHtml(tailPart)}`;
+              setEditorAuthorBadge(resolvedName, em, tailPart);
               updatePublishState();
               showToast(`Автор публикации: ${resolvedName}`);
 
@@ -11636,7 +11644,7 @@ SOFTWARE.
           : getUserNickEmoji(prefLow);
         const curClean = metaInfoEl.innerText.replace(/[^\x20-\x7E]/g, '').trim();
         if (!isAdmin(currentUser) || !curClean || curClean === login || curClean === preferredAuthor || curClean === initialSnapshot.meta.replace(/[^\x20-\x7E]/g, '').trim()) {
-          metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${inlineNickBadge(preferredAuthor, em)}`;
+          setEditorAuthorBadge(preferredAuthor, em);
           if (!em && !nickUpdates.has(prefLow) && isAdmin(currentUser) && prefLow !== ADMIN_LOGIN && isLoginPremiumNow(prefLow) && db) {
             db.collection('users').where('login', '==', prefLow).limit(1).get().then(snap => {
               if (!snap || snap.empty || isViewMode || currentSlug || pathSlug) return;
@@ -11644,7 +11652,7 @@ SOFTWARE.
               const dbEm = isLoginPremiumNow(prefLow, Number(uD.premiumUntil || 0)) ? extractSingleEmoji(uD.nickEmoji || '') : '';
               if (dbEm && !nickUpdates.has(prefLow) && getSelectedImpersonateAuthor().toLowerCase() === prefLow) {
                 localStorage.setItem('tgtype_nick_emoji_login_' + prefLow, dbEm);
-                metaInfoEl.innerHTML = `${escapeHtml(preferredAuthor)}${inlineNickBadge(preferredAuthor, dbEm)}`;
+                setEditorAuthorBadge(preferredAuthor, dbEm);
                 captureInitialSnapshot();
               }
             }).catch(() => {});
