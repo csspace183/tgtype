@@ -8236,6 +8236,23 @@ SOFTWARE.
     }
   </style>
 
+<style>
+#quickBlog{position:fixed;z-index:1000000;width:min(224px,calc(100vw - 16px));font-size:13px;color:var(--text);text-align:left;padding-top:5px;animation:quickBlogIn .15s ease-out}
+@keyframes quickBlogIn{from{opacity:0;transform:translateY(-2px)}}
+#quickBlog[hidden],#quickBlog [hidden]{display:none}
+#quickBlog>svg{position:absolute;top:13px;left:10px;color:var(--muted);pointer-events:none}
+#quickBlog input,#quickBlog>div{box-sizing:border-box;width:100%;border:1px solid var(--border);border-radius:10px;background:var(--popover-bg);box-shadow:0 4px 14px var(--shadow);font-family:inherit;font-size:13px}
+#quickBlog input{appearance:none;padding:0 8px 0 31px;height:31px;color:var(--text);outline:none}
+#quickBlog input::placeholder{color:var(--muted)}
+#quickBlog input:focus{border-color:var(--link)}
+#quickBlog>div{overflow:auto;overscroll-behavior:contain;margin-top:6px;color:var(--muted);line-height:32px;text-align:center}
+#quickBlog button{display:block;position:relative;box-sizing:border-box;width:100%;height:48px;background:transparent;color:var(--text);border:0;padding:6px 30px 6px 11px;text-align:left;font:inherit;line-height:19px;cursor:pointer}
+#quickBlog button span,#quickBlog small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#quickBlog small{color:var(--muted);font-size:11px;line-height:16px}
+#quickBlog mark{color:var(--link);background:none}
+#quickBlog button.chosen{background:var(--hover-bg);background:color-mix(in srgb,var(--link) 14%,var(--popover-bg))}
+#quickBlog button:after{content:'↗';position:absolute;right:10px;top:14px}
+</style>
 </head>
 <body>
 
@@ -37554,6 +37571,136 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
       await Promise.all(Array.from({length:Math.min(4,pending.length)},load));
     }
+    // Quick title search for the editor header
+    (() => {
+      const link = document.getElementById('adminBlogLink');
+      const box = document.createElement('div');
+      box.id = 'quickBlog';
+      box.hidden = true;
+      box.innerHTML = '<input type="search" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off"><div></div>';
+      document.body.append(box);
+      const [input, list] = box.children;
+      box.insertAdjacentHTML('beforeend','<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>');
+      let timer, revision = 0, previous, rows = [], matches = [], index = 0;
+      let cache;
+      const scope = () => currentUser && currentUser.uid + ':' + isAdmin(currentUser);
+      const normalize = s => s.toLowerCase().replace(/ё/g,'е').trim();
+      function close() {
+        clearTimeout(timer);
+        revision++;
+        const restore = box.contains(document.activeElement);
+        box.hidden = true;
+        if (restore && previous?.isConnected) previous.focus({preventScroll:true});
+        previous = null;
+      }
+      function position() {
+        const rect = link.getBoundingClientRect();
+        box.style.left = Math.max(8, Math.min(rect.left + (rect.width - box.offsetWidth)/2, innerWidth - box.offsetWidth - 8)) + 'px';
+        box.style.top = rect.bottom + 'px';
+        list.style.maxHeight = Math.max(40, Math.min(290, innerHeight - rect.bottom - 80)) + 'px';
+      }
+      function openPost(post) {
+        if (!post || cache?.key !== scope()) return close();
+        window.open('/' + encodeURIComponent(post.id), '_blank', 'popup,noopener,noreferrer,width=1100,height=800');
+        input.focus({preventScroll:true});
+      }
+      function select(i) {
+        list.children[index]?.classList.remove('chosen');
+        index = i;
+        list.children[i]?.classList.add('chosen');
+      }
+      function render() {
+        const query = normalize(input.value);
+        matches = query ? rows.filter(p => p.search.includes(query)) : [];
+        list.hidden = !query;
+        list.replaceChildren();
+        if (!query) return;
+        for (const [i, post] of matches.entries()) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.title = post.title + ' — открыть в новом окне';
+          const label = document.createElement('span');
+          const start = post.search.indexOf(query);
+          const hit = document.createElement('mark');
+          hit.textContent = post.title.slice(start,start+query.length);
+          label.append(post.title.slice(0,start), hit, post.title.slice(start+query.length));
+          const path = document.createElement('small');
+          path.textContent = '/' + post.id;
+          btn.append(label,path);
+          btn.onpointermove = () => select(i);
+          btn.onclick = () => openPost(post);
+          list.append(btn);
+        }
+        if (!matches.length) list.textContent = 'Ничего не найдено';
+        list.scrollTop = 0;
+        select(0);
+      }
+      async function show() {
+        clearTimeout(timer);
+        if (!box.hidden || !currentUser) return;
+        const token = ++revision, key = scope(), user = currentUser;
+        const admin = isAdmin(user);
+        const read = async name => {
+          let q = db.collection(name);
+          if (!admin) q = q.where('ownerUid','==',user.uid);
+          const snap = await q.get();
+          recordFirestoreOps(snap.size || 1, 0);
+          return snap.docs;
+        };
+        try {
+          if (cache?.key !== key || Date.now() >= cache.until) {
+            let docs = await read('articles_meta');
+            if (!docs.length && token === revision && key === scope()) docs = await read('articles');
+            if (token !== revision || key !== scope()) return;
+            const template = document.createElement('template');
+            const data = docs.map(doc => {
+              const d = doc.data();
+              template.innerHTML = d.title || '';
+              const title = template.content.textContent.trim() || doc.id;
+              return {id:doc.id, title, search:normalize(title), time:d.updatedAt || 0};
+            }).sort((a,b) => b.time - a.time);
+            cache = {key, data, until:Date.now()+15000};
+          }
+          rows = cache.data;
+          if (!rows.length) return;
+          previous = document.activeElement;
+          input.value = '';
+          render();
+          box.hidden = false;
+          position();
+
+        } catch (error) { console.warn('Поиск по блогу',error); }
+      }
+      input.onfocus = () => clearTimeout(timer);
+      input.oninput = render;
+      input.onkeydown = e => {
+        if (e.isComposing) return;
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); close(); }
+        if (matches.length && e.key === 'Enter') { e.preventDefault(); openPost(matches[index]); }
+        if (matches.length && ['ArrowDown','ArrowUp'].includes(e.key)) {
+          e.preventDefault();
+          select((index + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length);
+          list.children[index].scrollIntoView({block:'nearest'});
+        }
+      };
+      link.onpointerenter = e => { clearTimeout(timer); if (e.pointerType !== 'touch') timer = setTimeout(show,250); };
+      box.onpointerenter = () => clearTimeout(timer);
+      for (const el of [box,link]) el.onpointerleave = () => {
+        revision++;
+        clearTimeout(timer);
+        if (!box.contains(document.activeElement)) timer = setTimeout(close, 250);
+      };
+      document.addEventListener('pointerdown', e => {
+        if (!box.contains(e.target)) close();
+      }, true);
+      document.addEventListener('focusin', e => {
+        if (!box.hidden && !box.contains(e.target)) close();
+      });
+      window.addEventListener('resize', () => { if (!box.hidden) position(); });
+      window.addEventListener('scroll', () => { if (!box.hidden) close(); });
+      window.addEventListener('pagehide',close);
+    })();
     async function loadBlogPage(skipAutoModal = false) {
       if (isLoadingBlogPage) {
         window.__needReloadBlogPage = true;
