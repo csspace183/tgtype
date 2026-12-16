@@ -19014,9 +19014,9 @@ if (text) {
       const p = Math.min(100, Math.max(0, pct || 0));
       rangeEl.style.background = `linear-gradient(to right, var(--ap-color, #3b82f6) 0%, var(--ap-color, #3b82f6) ${p}%, #252b36 ${p}%, #252b36 100%)`;
     }
-    const AUDIO_AUTOPLAY_KEY = 'tgtype_audio_autoplay';
+    const pageAudioAutoplayKey = 'tgtype_audio_autoplay_page:' + pathSlug;
     function isAudioAutoplayEnabled() {
-      return localStorage.getItem(AUDIO_AUTOPLAY_KEY) !== '0';
+      return localStorage.getItem(pageAudioAutoplayKey) !== '0';
     }
        function syncAllAudioAutoButtons() {
       const enabled = isAudioAutoplayEnabled();
@@ -19024,8 +19024,8 @@ if (text) {
         btn.classList.toggle('is-off', !enabled);
         btn.textContent = enabled ? 'Автостарт: Вкл' : 'Автостарт: Выкл';
         btn.title = enabled
-          ? 'Вкл.аудио при открытии страницы включено'
-          : 'Вкл.аудио при открытии страницы выключено';
+          ? 'Отключить автостарт на этой странице'
+          : 'Включить автостарт на этой странице';
       });
     }
     async function downloadAudioTrack(card, audio, button) {
@@ -19197,7 +19197,8 @@ if (text) {
           e.preventDefault();
           e.stopPropagation();
           const nextState = !isAudioAutoplayEnabled();
-          localStorage.setItem(AUDIO_AUTOPLAY_KEY, nextState ? '1' : '0');
+          if (nextState) localStorage.removeItem(pageAudioAutoplayKey);
+          else localStorage.setItem(pageAudioAutoplayKey, '0');
           syncAllAudioAutoButtons();
           showToast(nextState ? 'Автостарт включен' : 'Автостарт отключен');
         });
@@ -19399,7 +19400,7 @@ if (text) {
           const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 
           const showAudioStartGate = (mobileView) => {
-            if (document.getElementById('tgAudioGateOverlay') || !singleAudio.isConnected) return;
+            if (!isAudioAutoplayEnabled() || document.getElementById('tgAudioGateOverlay') || !singleAudio.isConnected) return;
             const gate = document.createElement('div');
             gate.id = 'tgAudioGateOverlay';
             gate.className = 'tg-audio-gate-overlay';
@@ -24707,7 +24708,6 @@ if (text) {
       const cachedAct = localStorage.getItem('tgtype_show_act_' + currentUser.uid);
       const allowDmInitial = cachedDm !== null ? (cachedDm !== '0') : (userDocData.allowDirectMessages !== false);
       const showActivityInitial = cachedAct !== null ? (cachedAct !== '0') : (userDocData.showLastActivity !== false);
-      const autoAudioInitial = isAudioAutoplayEnabled();
                   localStorage.removeItem('tgtype_prem_until_' + currentUser.uid);
       const isSettingsAdmin = String(login).toLowerCase() === ADMIN_LOGIN;
       const settingsPremUntil = Number(userDocData.premiumUntil || 0);
@@ -24828,17 +24828,6 @@ if (text) {
                 <div class="panel-toggle-desc">Нажмите на тему, чтобы применить её.</div>
               </div>
               <div class="theme-cards-grid" id="settingsThemesGrid"></div>
-            </li>
-
-            <li class="panel-toggle-item">
-              <div>
-                <div class="panel-toggle-title">Автовоспроизведение аудио</div>
-                <div class="panel-toggle-desc">Автоматический запуск аудиоплеера при открытии страницы</div>
-              </div>
-              <label class="tg-switch">
-                <input type="checkbox" id="settingsAutoAudioToggle" ${autoAudioInitial ? 'checked' : ''}>
-                <span class="tg-switch-slider"></span>
-              </label>
             </li>
           </ul>
         </div>
@@ -25262,16 +25251,6 @@ if (text) {
           }
         }, () => {});
       }
-      // 2. Переключатель автовоспроизведения аудио (синхронно с плеером)
-      const autoAudioToggle = wrap.querySelector('#settingsAutoAudioToggle');
-
-      autoAudioToggle.addEventListener('change', () => {
-        const nextVal = autoAudioToggle.checked;
-        localStorage.setItem(AUDIO_AUTOPLAY_KEY, nextVal ? '1' : '0');
-        syncAllAudioAutoButtons();
-        showToast(nextVal ? 'Автостарт аудио включен' : 'Автостарт аудио выключен');
-      });
-
       // 3. Таблица активных и неактивных сессий
       const sessionsBody = wrap.querySelector('#settingsSessionsBody');
       function renderUserSessions() {
