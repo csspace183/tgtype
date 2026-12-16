@@ -1096,14 +1096,6 @@
     .tg-dcp-title {margin-right:auto}
     .tg-dcp-reset:disabled {opacity:.46;cursor:default}
     .nick-picker-cell {position:relative;display:grid;min-width:0}
-    .nick-picker-reset {
-      position:absolute;right:0;top:-4px;z-index:2;
-      width:24px;height:24px;padding:0;border-radius:50%;
-      background:var(--surface,#161b22);color:var(--text);border:1px solid var(--border-light);
-      cursor:pointer;opacity:0;pointer-events:none;line-height:1;font-size:18px;
-    }
-    .nick-picker-cell:is(:hover,:focus-within) .nick-picker-reset {opacity:1;pointer-events:auto}
-    @media (hover:none) {.nick-picker-reset {opacity:1;pointer-events:auto}}
     .tg-dcp-close, .tg-dcp-reset {
       width: 22px;
       height: 22px;
@@ -9623,31 +9615,14 @@ SOFTWARE.
       addNickGroupTitle(grid, 'Эмодзи свой цвет:');
       const cell=document.createElement('div');
       cell.className='nick-picker-cell';
-      const quick=document.createElement('button');
-      quick.type='button';
-      quick.className='nick-picker-reset';
-      quick.textContent='↺';
-      quick.title='Сбросить цвет до #58A6FF';
-      quick.setAttribute('aria-label',quick.title);
-      cell.append(picker,quick);
+      cell.appendChild(picker);
       grid.appendChild(cell);
-      let baseline=hex;
-      function rememberColor(color){
-        paint(color);
-        baseline=hex;
-        try {localStorage.setItem(key,hex)} catch {}
-      }
       function commit(color){
-        rememberColor(color);
+        paint(color);
+        try {localStorage.setItem(key,hex)} catch {}
         const active=nickTint(selected);
         if(active && active.hex!==hex) save(tintNickToken(active.index,hex));
       }
-      quick.addEventListener('click',e=>{
-        e.stopPropagation();
-        const pop=window.__tgActiveDarkColorAnchor===picker && window.__tgActiveDarkColorPop;
-        if(pop) pop.querySelector('.tg-dcp-reset').click();
-        rememberColor('#58A6FF');
-      });
       const items=themeNickEmojis.map((token,index)=>{
         const btn=document.createElement('button');
         btn.type='button';
@@ -9663,7 +9638,6 @@ SOFTWARE.
       function paint(color) {
         if (!/^#[0-9a-f]{6}$/i.test(color)) return;
         hex=color.toUpperCase();
-        quick.hidden=hex==='#58A6FF';
         items.forEach((btn,i)=>{
           const token=tintNickToken(i,hex);
           btn.dataset.emoji=token;
@@ -9686,7 +9660,7 @@ SOFTWARE.
       };
       paint(hex);
       picker.addEventListener('click',()=>{
-        baseline=hex;
+        const baseline=hex;
         let confirmed=false;
         window.openDarkColorPickerPopover({
           anchorEl:picker,title:'Цвет значков',initialHex:hex,
