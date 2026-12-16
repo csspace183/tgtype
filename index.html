@@ -8237,8 +8237,7 @@ SOFTWARE.
   </style>
 
 <style>
-#quickBlog{position:fixed;z-index:1000000;width:min(224px,calc(100vw - 16px));font-size:13px;color:var(--text);text-align:left;padding-top:5px;animation:quickBlogIn .15s ease-out}
-@keyframes quickBlogIn{from{opacity:0;transform:translateY(-2px)}}
+#quickBlog{position:fixed;z-index:1000000;width:min(224px,calc(100vw - 16px));font-size:13px;color:var(--text);text-align:left;padding-top:5px}
 #quickBlog[hidden],#quickBlog [hidden]{display:none}
 #quickBlog>svg{position:absolute;top:13px;left:10px;color:var(--muted);pointer-events:none}
 #quickBlog input,#quickBlog>div{box-sizing:border-box;width:100%;border:1px solid var(--border);border-radius:10px;background:var(--popover-bg);box-shadow:0 4px 14px var(--shadow);font-family:inherit;font-size:13px}
@@ -22827,7 +22826,7 @@ if (text) {
           syncRolePreviewBarUI(rawUser);
           const user = getEffectiveUser(rawUser);
 
-          currentUser = user;
+          currentUser = user; document.dispatchEvent(new Event('quick-blog-auth'));
           window.__tgAuthReady = true;
 
           if (pendingAuthorMetaSync) {
@@ -23310,7 +23309,7 @@ if (text) {
           if (window.__tgDeferredAuthUser && auth) {
             const defU = window.__tgDeferredAuthUser;
             window.__tgDeferredAuthUser = null;
-            currentUser = getEffectiveUser(defU);
+            currentUser = getEffectiveUser(defU); document.dispatchEvent(new Event('quick-blog-auth'));
             if (isViewMode) renderArticleTagsBar();
             updateEditVisibility();
             updateViewsBadge();
@@ -23395,7 +23394,7 @@ if (text) {
             const defU = window.__tgDeferredAuthUser;
             window.__tgDeferredAuthUser = null;
             syncRolePreviewBarUI(defU);
-            currentUser = getEffectiveUser(defU);
+            currentUser = getEffectiveUser(defU); document.dispatchEvent(new Event('quick-blog-auth'));
             if (isViewMode) renderArticleTagsBar();
             document.body.classList.toggle('is-admin-user', Boolean(currentUser && isAdmin(currentUser)));
           syncStoryAudioLogs();
@@ -37645,46 +37644,88 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           btn.onclick = () => openPost(post);
           list.append(btn);
         }
-        if (!matches.length) list.textContent = 'Ничего не найдено';
+        if (!matches.length) list.textContent = pending ? 'Поиск…' : failed ? 'Не удалось загрузить записи' : 'Ничего не найдено';
         list.scrollTop = 0;
         select(0);
       }
-      async function show() {
-        clearTimeout(timer);
-        if (!box.hidden || !currentUser) return;
-        const token = ++revision, key = scope(), user = currentUser;
-        const admin = isAdmin(user);
-        const read = async name => {
-          let q = db.collection(name);
-          if (!admin) q = q.where('ownerUid','==',user.uid);
-          const snap = await q.get();
-          recordFirestoreOps(snap.size || 1, 0);
-          return snap.docs;
-        };
-        try {
-          if (cache?.key !== key || Date.now() >= cache.until) {
-            let docs = await read('articles_meta');
-            if (!docs.length && token === revision && key === scope()) docs = await read('articles');
-            if (token !== revision || key !== scope()) return;
-            const template = document.createElement('template');
-            const data = docs.map(doc => {
-              const d = doc.data();
-              template.innerHTML = d.title || '';
-              const title = template.content.textContent.trim() || doc.id;
-              return {id:doc.id, pinned:Number(d.pinnedAt)>0, title, search:normalize(title), time:d.updatedAt || 0};
-            }).sort((a,b) => b.time - a.time);
-            cache = {key, data, until:Date.now()+15000};
-          }
-          rows = cache.data;
-          if (!rows.length) return;
-          previous = document.activeElement;
-          input.value = '';
-          render();
-          box.hidden = false;
-          position();
-
-        } catch (error) { console.warn('Поиск по блогу',error); }
+      let owner, hasPosts, pending, probing, failed;
+      function remember(value) {
+        hasPosts = value;
+        try { sessionStorage.setItem('quickBlog.exists:'+owner, value?'1':'0'); } catch {}
+        if (!value && !box.hidden) close();
       }
+      function syncOwner() {
+        const key = scope();
+        if (key === owner) return;
+        close();
+        owner = key;
+        cache = pending = probing = hasPosts = undefined;
+        rows = [];
+        failed = false;
+        try { hasPosts = sessionStorage.getItem('quickBlog.exists:'+key)==='1' || undefined; } catch {}
+      }
+      async function read(name, probe) {
+        let q = db.collection(name);
+        if (!isAdmin(currentUser)) q = q.where('ownerUid','==',currentUser.uid);
+        const snap = await (probe ? q.limit(1) : q).get();
+        recordFirestoreOps(snap.size || 1, 0);
+        return snap.docs;
+      }
+      async function fetchDocs(key, probe) {
+        const docs = await read('articles_meta',probe);
+        if (docs.length || key !== scope()) return docs;
+        return read('articles',probe);
+      }
+      function prepare() {
+        syncOwner();
+        const key = owner;
+        if (!key || !db || probing || pending || cache?.until > Date.now()) return;
+        probing = fetchDocs(key,true).then(docs => {
+          if (owner===key && key===scope() && !cache && !pending) remember(!!docs.length);
+        }).catch(()=>{}).finally(()=>{ if(owner===key) probing=null; });
+      }
+      function refresh() {
+        if (pending || cache?.until > Date.now()) return;
+        const key = owner;
+        failed = false;
+        pending = fetchDocs(key,false).then(docs => {
+          if (owner!==key || key!==scope()) return;
+          const template = document.createElement('template');
+          rows = docs.map(doc => {
+            const d = doc.data();
+            template.innerHTML = d.title || '';
+            const title = template.content.textContent.trim() || doc.id;
+            return {id:doc.id, pinned:Number(d.pinnedAt)>0, title, search:normalize(title), time:d.updatedAt || 0};
+          }).sort((a,b) => b.time - a.time);
+          cache = {key,data:rows,until:Date.now()+15000};
+          remember(!!rows.length);
+        }).catch(error=>{
+          if (owner===key) failed=true;
+          console.warn('Поиск по блогу',error);
+        }).finally(()=>{
+          if (owner!==key) return;
+          pending=null;
+          if (!box.hidden) render();
+        });
+      }
+      async function show() {
+        syncOwner();
+        if (!box.hidden || !owner) return;
+        const token = ++revision;
+        if (!hasPosts) {
+          prepare();
+          await probing;
+          if (token !== revision || !hasPosts || owner!==scope()) return;
+        }
+        previous = document.activeElement;
+        input.value = '';
+        box.hidden = false;
+        position();
+        refresh();
+        render();
+      }
+      document.addEventListener('quick-blog-auth',prepare);
+      prepare();
       document.addEventListener('blog-pin-updated', ({detail}) => {
         const post = cache?.data.find(item => item.id === detail.id);
         if (post) post.pinned = detail.pinned;
@@ -37703,7 +37744,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           list.children[index].scrollIntoView({block:'nearest'});
         }
       };
-      link.onpointerenter = e => { clearTimeout(timer); if (e.pointerType !== 'touch') timer = setTimeout(show,250); };
+      link.onpointerenter = e => { clearTimeout(timer); if (e.pointerType !== 'touch') show(); };
       box.onpointerenter = () => clearTimeout(timer);
       for (const el of [box,link]) el.onpointerleave = () => {
         revision++;
