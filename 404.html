@@ -4753,18 +4753,18 @@
     }
 
     #devBuildChoices {
-      position:fixed; z-index:10030; box-sizing:border-box; width:min(415px,calc(100vw - 20px));
-      padding:5px; background:var(--surface); color:var(--text); border:1px solid var(--border);
-      border-radius:14px; box-shadow:0 6px 26px #0005; overflow:auto; max-height:calc(100vh - 20px);
+      position:fixed; z-index:10030; box-sizing:border-box; width:min(340px,calc(100vw - 20px));
+      padding:3px; background:var(--surface); color:var(--text); border:1px solid var(--border);
+      border-radius:10px; box-shadow:0 6px 26px #0005; overflow:auto; max-height:calc(100vh - 20px);
     }
     #devBuildChoices button {
-      display:flex; align-items:center; justify-content:space-between; gap:12px;
-      width:100%; padding:11px 12px; border:0; border-radius:9px; background:none;
-      color:inherit; font:500 13px/1.35 system-ui; text-align:left; cursor:pointer;
+      display:flex; align-items:center; justify-content:space-between; gap:8px;
+      width:100%; padding:6px 8px; border:0; border-radius:7px; background:none;
+      color:inherit; font:500 12px/1.35 system-ui; text-align:left; cursor:pointer;
     }
     #devBuildChoices button:is(:hover,:focus-visible) {background:var(--hover-bg)}
     #devBuildChoices button:disabled {opacity:.55;cursor:default}
-    #devBuildChoices small {color:var(--muted); font:400 11px/1.4 system-ui;text-align:right}
+    #devBuildChoices small {color:var(--muted); font:400 11px/1.4 system-ui;text-align:right;flex-shrink:0;max-width:48%}
     .dev-updated-label {
       font-size: 11px;
       color: var(--subtle);
@@ -40401,7 +40401,9 @@ const titleText = titleEl.innerText.trim();
       btn.setAttribute('aria-expanded','false');
       btn.title = 'Скачать код сайта в index.txt';
       let remote = null;
+      let choiceTimer;
       function closeChoices() {
+        clearInterval(choiceTimer);
         menu.hidden = true;
         remote = null;
         btn.setAttribute('aria-expanded','false');
@@ -40412,14 +40414,25 @@ const titleText = titleEl.innerText.trim();
         menu.style.left = Math.max(10,Math.min(innerWidth-menu.offsetWidth-10,rect.right-menu.offsetWidth))+'px';
         menu.style.top = Math.max(10,rect.bottom+menu.offsetHeight+16<=innerHeight ? rect.bottom+6 : rect.top-menu.offsetHeight-6)+'px';
       }
-      function showChoices(latest) {
-        remote = latest;
-        for (const [item,build] of [[localBtn,openedBuild],[remoteBtn,latest]]) {
+      function updateChoiceTimes() {
+        const now = Date.now();
+        for (const [item,build] of [[localBtn,openedBuild],[remoteBtn,remote]]) {
           item.disabled = !build;
           const time = build?.modified ? new Date(build.modified).toLocaleString('ru-RU') : '';
-          item.querySelector('small').textContent = !build ? 'Недоступна' : time || 'Время неизвестно';
+          const age = Math.max(0, now - build?.modified);
+          const label = !build ? 'Недоступна' : !time ? 'Время неизвестно'
+            : age > 3600000 ? time : age < 60000 ? 'Только что'
+            : Math.floor(age / 60000) + ' мин назад';
+          const stamp = item.querySelector('small');
+          if (stamp.textContent !== label) stamp.textContent = label;
           item.title = time ? 'Обновлено ' + time : '';
         }
+      }
+      function showChoices(latest) {
+        remote = latest;
+        updateChoiceTimes();
+        clearInterval(choiceTimer);
+        choiceTimer = setInterval(updateChoiceTimes, 1000);
         menu.hidden = false;
         btn.setAttribute('aria-expanded','true');
         placeChoices();
