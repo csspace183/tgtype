@@ -8265,6 +8265,30 @@ SOFTWARE.
 #quickBlog:has(.quick-scroll:not([hidden])) a{padding-right:40px}
 #quickBlog:has(.quick-scroll:not([hidden])) a:after{right:18px}
 </style>
+<style>
+#cropMenu,#cropBox{color:var(--text);background:var(--popover-bg);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 45px var(--shadow);font:14px system-ui}
+#cropMenu{position:fixed;z-index:2147483646;padding:5px}
+#cropBox{width:min(780px,94vw);max-height:94dvh;padding:18px;box-sizing:border-box;overflow:auto;margin:auto}
+#cropBox::backdrop{background:#000a}
+#cropBox button,#cropMenu button{background:transparent;color:inherit;font:inherit;border:1px solid var(--border);border-radius:9px;padding:8px 13px;cursor:pointer}
+#cropMenu button{display:flex;align-items:center;gap:12px;border:none;padding-right:42px}
+#cropBox button:hover,#cropMenu button:hover{background:var(--hover-bg)}
+#cropBox button:disabled{opacity:.42;cursor:default}
+#cropBox .primary{color:var(--link);border-color:currentColor;font-weight:600}
+#cropBox .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#cropBox .spacer{flex:1}
+#cropBox strong{font-size:18px}
+#cropBox output{color:var(--muted);font-variant-numeric:tabular-nums}
+#cropBox .stage{margin:14px 0;background:#111;border-radius:9px;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;min-height:110px;padding:14px}
+#cropBox .picture{position:relative;max-width:100%;touch-action:none;user-select:none;line-height:0}
+#cropBox img{display:block;width:auto;max-width:100%;max-height:56dvh;pointer-events:none}
+#cropBox .frame{position:absolute;inset:0;overflow:hidden}
+#cropBox .area{position:absolute;box-sizing:border-box;cursor:move;border:1px solid white;box-shadow:0 0 0 2000px #000a,inset 0 0 0 1px #0005;background:linear-gradient(90deg,transparent 33%,#fff5 33% 33.3%,transparent 33.3% 66.6%,#fff5 66.6% 67%,transparent 67%),linear-gradient(transparent 33%,#fff5 33% 33.3%,transparent 33.3% 66.6%,#fff5 66.6% 67%,transparent 67%)}
+#cropBox .picture i{display:grid;place-items:center;position:absolute;width:24px;height:24px;transform:translate(-50%,-50%)}
+#cropBox .picture i:before{content:'';display:block;width:10px;height:10px;border:1px solid #444;border-radius:3px;background:white}
+#cropBox .note{font-size:13px;color:var(--muted);margin:10px 0 16px}
+#cropBox [hidden],#cropMenu[hidden]{display:none}
+</style>
 </head>
 <body>
 
@@ -37583,6 +37607,174 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
       await Promise.all(Array.from({length:Math.min(4,pending.length)},load));
     }
+    // Uniform borders are detected independently on each side.
+    function cropUniformEdges(data,w,h) {
+      function depth(start,step,across,n,limit) {
+        const ref=4*(start+Math.floor(n/2)*across);
+        for(let d=0;d<limit;d++){
+          let bad=0;
+          for(let k=0;k<n;k++){
+            const p=4*(start+d*step+k*across);
+            if(data[p+3]<8 && data[ref+3]<8)continue;
+            if(Math.max(Math.abs(data[p]-data[ref]),Math.abs(data[p+1]-data[ref+1]),Math.abs(data[p+2]-data[ref+2]),Math.abs(data[p+3]-data[ref+3]))>16 && ++bad>Math.floor(n*.003))return d;
+          }
+        }
+        return limit;
+      }
+      const l=depth(0,1,w,h,w),r=w-depth(w-1,-1,w,h,w);
+      const t=depth(0,w,1,w,h),b=h-depth(w*(h-1),-w,1,w,h);
+      return l<r && t<b ? [l,t,r,b] : [0,0,w,h];
+    }
+    (() => {
+      const menu=document.createElement('div'), box=document.createElement('dialog');
+      menu.id='cropMenu';menu.hidden=true;
+      menu.innerHTML='<button type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 2v15a2 2 0 0 0 2 2h15M2 5h15a2 2 0 0 1 2 2v15"/></svg>Обрезать</button>';
+      box.id='cropBox';box.setAttribute('aria-label','Обрезка изображения');
+      box.innerHTML=`<div class="bar"><strong>Обрезка</strong><span class="spacer"></span><output></output></div>
+        <div class="stage"><div class="picture" hidden><img alt="Предпросмотр"><div class="frame"><div class="area" data-edge="move"></div></div></div></div>
+        <div class="note" role="status"></div>
+        <div class="bar"><button data-act="auto">Авто</button><button data-act="undo">↶ Отменить</button><button data-act="reset">Сбросить</button><span class="spacer"></span><button data-act="cancel">Отмена</button><button data-act="apply" class="primary">Применить</button></div>`;
+      document.body.append(menu,box);
+      const get=s=>box.querySelector(s),pic=get('.picture'),img=get('img'),area=get('.area'),note=get('.note');
+      const buttons=Object.fromEntries([...box.querySelectorAll('button')].map(b=>[b.dataset.act,b]));
+      let target,source,w,h,rect,history,drag,ready=false,serial=0;
+      const handles=['nw','n','ne','e','se','s','sw','w'].map(edge=>{
+        const el=document.createElement('i');el.dataset.edge=edge;el.style.cursor=edge+'-resize';pic.append(el);return el;
+      });
+      const full=()=>[0,0,w,h],same=(a,b)=>a.every((v,i)=>v===b[i]);
+      const hint='Тяни края или углы рамки. «Авто» убирает однотонные поля.';
+      const editable=()=>isViewMode?canEditArticleNow():storyEl.isContentEditable;
+      function draw(){
+        const [l,t,r,b]=rect;
+        const x=v=>100*v/w+'%',y=v=>100*v/h+'%';
+        Object.assign(area.style,{left:x(l),top:y(t),width:x(r-l),height:y(b-t)});
+        for(const el of handles){
+          const e=el.dataset.edge;
+          el.style.left=x(e.includes('w')?l:e.includes('e')?r:(l+r)/2);
+          el.style.top=y(e.includes('n')?t:e.includes('s')?b:(t+b)/2);
+        }
+        get('output').textContent=(r-l)+' × '+(b-t)+' px';
+        buttons.apply.disabled=buttons.reset.disabled=same(rect,full());
+        buttons.undo.disabled=!history.length;
+      }
+      function change(next){
+        if(!same(rect,next)){history.push(rect);rect=next;}
+        draw();
+      }
+      storyEl.addEventListener('contextmenu',e=>{
+        const photo=e.target.closest('img');
+        if(!photo||e.shiftKey||!editable()||photo.closest('.tg-code-block,.tg-cloud-media,.tg-archive-card,.tg-ymusic-embed,.tg-admin-img-ui'))return;
+        e.preventDefault();e.stopPropagation();
+        target=photo;menu.hidden=false;
+        menu.style.left=Math.max(4,Math.min(e.clientX,innerWidth-menu.offsetWidth-5))+'px';
+        menu.style.top=Math.max(4,Math.min(e.clientY,innerHeight-menu.offsetHeight-5))+'px';
+      },true);
+      document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.hidden=true},true);
+      window.addEventListener('scroll',()=>menu.hidden=true,true);
+      window.addEventListener('keydown',e=>{
+        if(e.key==='Escape')menu.hidden=true;
+        if(!box.open)return;
+        if(e.key==='Escape'){e.preventDefault();box.close();}
+        else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();buttons.undo.click();}
+        else if(e.key==='Tab'||e.key==='Enter'||e.key===' ')return;
+        e.stopImmediatePropagation();
+      },true);
+      box.onclose=()=>{serial++;drag=null;ready=false;img.removeAttribute('src');target=null};
+      buttons.cancel.onclick=()=>box.close();
+      menu.querySelector('button').onclick=async()=>{
+        menu.hidden=true;
+        if(!target||!storyEl.contains(target)||!editable())return;
+        const run=++serial;
+        ready=false;pic.hidden=true;get('output').textContent='';
+        for(const [key,b] of Object.entries(buttons))b.disabled=key!=='cancel';
+        note.textContent='Загрузка изображения…';box.showModal();
+        try{
+          if(pendingImgbbUploads.has(target))await pendingImgbbUploads.get(target);
+          if(run!==serial)return;
+          source=target.currentSrc||target.src;
+          img.crossOrigin='anonymous';
+          const candidates=[source];
+          if(/^https?:\/\/[^/]*ibb\.co\//i.test(source)) candidates.push(...buildMediaMirrorUrls(source));
+          let loaded=false;
+          for(const url of new Set(candidates)){
+            if(run!==serial)return;
+            img.src=url;
+            try{await img.decode();loaded=true;break;}catch{}
+          }
+          if(!loaded)throw Error();
+          if(run!==serial)return;
+          w=img.naturalWidth;h=img.naturalHeight;
+          history=[];rect=full();pic.hidden=false;ready=true;
+          buttons.auto.disabled=false;note.textContent=hint;draw();
+        }catch{
+          if(run===serial)note.textContent='Не удалось загрузить фото для обрезки. Если хостинг ограничил доступ, вставь исходный файл с компьютера.';
+        }
+      };
+      const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+      pic.onpointerdown=e=>{
+        if(!ready||e.button!==0||!e.target.dataset.edge)return;
+        e.preventDefault();pic.setPointerCapture(e.pointerId);
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:rect,edge:e.target.dataset.edge};
+        note.textContent=hint;
+      };
+      pic.onpointermove=e=>{
+        if(!drag||drag.id!==e.pointerId)return;
+        const bounds=img.getBoundingClientRect(),[l,t,r,b]=drag.start,edge=drag.edge;
+        const dx=Math.round((e.clientX-drag.x)*w/bounds.width),dy=Math.round((e.clientY-drag.y)*h/bounds.height);
+        if(edge==='move'){
+          const x=clamp(dx,-l,w-r),y=clamp(dy,-t,h-b);
+          rect=[l+x,t+y,r+x,b+y];
+        }else rect=[edge.includes('w')?clamp(l+dx,0,r-1):l,edge.includes('n')?clamp(t+dy,0,b-1):t,
+          edge.includes('e')?clamp(r+dx,l+1,w):r,edge.includes('s')?clamp(b+dy,t+1,h):b];
+        draw();
+      };
+      pic.onlostpointercapture=()=>{
+        if(!drag)return;
+        if(!same(rect,drag.start))history.push(drag.start);
+        drag=null;draw();
+      };
+      buttons.undo.onclick=()=>{if(history.length)rect=history.pop();note.textContent=hint;draw()};
+      buttons.reset.onclick=()=>{change(full());note.textContent=hint};
+      function canvasFor(width,height){
+        const c=document.createElement('canvas');c.width=width;c.height=height;return c;
+      }
+      buttons.auto.onclick=()=>{
+        try{
+          const scale=Math.min(1,1800/Math.max(w,h)),W=Math.max(1,Math.round(w*scale)),H=Math.max(1,Math.round(h*scale));
+          const c=canvasFor(W,H),ctx=c.getContext('2d');
+          ctx.drawImage(img,0,0,W,H);
+          const [l,t,r,b]=cropUniformEdges(ctx.getImageData(0,0,W,H).data,W,H);
+          const next=[Math.floor(l*w/W),Math.floor(t*h/H),Math.ceil(r*w/W),Math.ceil(b*h/H)];
+          if(same(next,full())){note.textContent='Однотонных полей не найдено. Подстрой рамку вручную.';return;}
+          change(next);note.textContent='Проверь рамку. Можно подправить её или нажать «Отменить».';
+        }catch{note.textContent='Автообрезка недоступна для этого изображения.'}
+      };
+      buttons.apply.onclick=async()=>{
+        if(!ready||!editable()||!storyEl.contains(target))return;
+        const photo=target,[l,t,r,b]=rect,run=serial;
+        buttons.apply.disabled=true;
+        try{
+          const c=canvasFor(r-l,b-t);
+          c.getContext('2d').drawImage(img,l,t,r-l,b-t,0,0,r-l,b-t);
+          const result=c.toDataURL('image/webp',.95);
+          if(!result.startsWith('data:image/'))throw Error();
+          if(isViewMode)await enterEditMode();
+          if(run!==serial)return;
+          if(isViewMode||!storyEl.isContentEditable||!storyEl.contains(photo)||(photo.currentSrc||photo.src)!==source)throw Error();
+          pushStoryUndoState();
+          const fresh=new Image();
+          fresh.alt=photo.alt;
+          fresh.title=photo.title;
+          fresh.style.cssText=photo.style.cssText;
+          fresh.style.height='auto';fresh.style.aspectRatio='';fresh.style.opacity='';
+          fresh.src=result;
+          photo.replaceWith(fresh);
+          box.close();
+          scheduleImgbbUploadForElement(fresh);
+          storyEl.dispatchEvent(new Event('input',{bubbles:true}));
+        }catch{buttons.apply.disabled=false;note.textContent='Не удалось применить обрезку. Закрой окно и попробуй снова.'}
+      };
+    })();
     // Quick title search for the editor header
     (() => {
       const link = document.getElementById('adminBlogLink');
