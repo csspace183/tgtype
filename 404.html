@@ -10758,6 +10758,56 @@ SOFTWARE.
     let isApplyingRemoteLiveEdit = false;
     let lastBroadcastOutsideSig = null;
     let livePreviewBase = 0, liveRevision = 0, lastLiveStamp = 0;
+    const liveSender = Math.random().toString(36).slice(2);
+    let liveSeq = 0, liveHead = '', liveSent = null, liveChoice = null;
+    function sendLiveSnapshot(payload) {
+      payload.parent = liveHead;
+      payload.id = liveSender + ':' + (++liveSeq);
+      payload.sender = liveSender;
+      liveHead = payload.id;
+      lastLiveStamp = payload.ts;
+      liveSent = payload;
+      sendArticleUpdate(payload);
+    }
+    function clearLiveChoice() {
+      liveChoice?.bar.remove();
+      liveChoice = null;
+    }
+    function offerLiveChoice(data) {
+      if (liveChoice) { liveChoice.data = data; return; }
+      const bar = document.createElement('div');
+      bar.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:10020;display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:max-content;max-width:90vw;padding:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:12px;font-size:14px';
+      bar.setAttribute('role','status');
+      bar.textContent = 'Версии записи различаются. Какой текст оставить?';
+      liveChoice = {bar,data};
+      for (const other of [false,true]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.style.cssText = 'cursor:pointer;color:var(--accent);border:1px solid var(--border);padding:6px 9px;border-radius:7px;background:transparent';
+        button.textContent = other ? 'Из другой вкладки' : 'Из этой вкладки';
+        button.onclick = () => {
+          const next = liveChoice.data;
+          if (backupSession?.busy || actionBtn.classList.contains('is-saving') ||
+              window.__activeCloudUploads || window.__activeImgbbUploads) {
+            showToast('Дождитесь завершения сохранения или загрузки.',true);
+            return;
+          }
+          clearLiveChoice();
+          if (isViewMode || !canEditArticleNow() || next.slug !== currentSlug) return;
+          clearTimeout(draftSaveTimer);
+          draftSaveTimer = null;
+          if (other) {
+            handleIncomingLiveEdit(next,true);
+          } else {
+            liveHead = next.id;
+          }
+          broadcastLiveEdit();
+          scheduleArticleBackup();
+        };
+        bar.appendChild(button);
+      }
+      document.body.appendChild(bar);
+    }
     function sendArticleUpdate(payload) {
       if (tabSyncChannel) {
         try { tabSyncChannel.postMessage(payload); return; } catch (e) {}
@@ -10768,7 +10818,7 @@ SOFTWARE.
       } catch (e) {}
     }
     function requestArticlePreview() {
-      if (currentSlug && isViewMode && !lockedPrivateArticle && canEditArticleNow())
+      if (currentSlug && (isViewMode || backupSession?.slug === currentSlug) && !lockedPrivateArticle && canEditArticleNow())
         sendArticleUpdate({requestPreview:currentSlug, uid:currentUser.uid});
     }
     function getOutsideCodeSignature() {
@@ -10778,7 +10828,7 @@ SOFTWARE.
     }
 
     function broadcastLiveEdit(restored = false) {
-      if (isApplyingRemoteLiveEdit || !currentSlug || isViewMode) return;
+      if (isApplyingRemoteLiveEdit || !currentSlug || isViewMode || liveChoice) return;
       const curOutsideSig = getOutsideCodeSignature();
       if (lastBroadcastOutsideSig === null) {
         lastBroadcastOutsideSig = curOutsideSig;
@@ -10815,24 +10865,54 @@ SOFTWARE.
         restored,
         ts: Date.now()
       };
-      sendArticleUpdate(payload);
+      sendLiveSnapshot(payload);
     }
 
-    function handleIncomingLiveEdit(data) {
+    function handleIncomingLiveEdit(data, chosen = false) {
       if (!data || !currentSlug || (data.requestPreview || data.slug) !== currentSlug || lockedPrivateArticle) return;
       if (!canEditArticleNow() || (data.uid && data.uid !== currentUser.uid)) return;
       if (data.requestPreview) {
-        if (!isViewMode && backupSession?.slug === currentSlug && hasUnsavedChanges())
-          broadcastLiveEdit();
+        if (!isViewMode && backupSession?.slug === currentSlug && liveSent &&
+            liveSent.slug === currentSlug && liveSent.uid === currentUser.uid && !liveChoice)
+          sendArticleUpdate(liveSent);
         return;
       }
-      if (!isViewMode || typeof data.story !== 'string' || typeof data.title !== 'string') return;
+      if (typeof data.story !== 'string' || typeof data.title !== 'string' ||
+          (!isViewMode && data.id && data.id === liveHead)) return;
       const base = Number(data.base ?? data.ts) || 0;
-      if (base < Math.max(currentArticleUpdatedAt, livePreviewBase) || data.ts < lastLiveStamp) return;
+      const editing = !isViewMode;
+      const same = titleEl.innerHTML === data.title && storyEl.innerHTML === data.story;
+      if (editing) {
+        if (data.restored && data.parent !== liveHead) return;
+        if (!data.id || data.uid !== currentUser.uid || backupSession?.slug !== currentSlug ||
+            actionBtn.classList.contains('is-saved')) return;
+        const continuing = data.parent === liveHead && !!liveHead;
+        if (!chosen && !same && (liveChoice || draftSaveTimer !== null ||
+            backupSession.busy || actionBtn.classList.contains('is-saving') ||
+            window.__activeCloudUploads || window.__activeImgbbUploads ||
+            base < currentArticleUpdatedAt || (!continuing && (liveSent || hasUnsavedChanges())))) {
+          if (!data.restored) offerLiveChoice(data);
+          return;
+        }
+      } else if (base < Math.max(currentArticleUpdatedAt, livePreviewBase) || data.ts < lastLiveStamp) return;
       lastLiveStamp = data.ts;
+      liveHead = data.id || '';
+      liveSent = null;
       livePreviewBase = data.forceFullSync || data.restored ? 0 : base;
       liveRevision++;
-      if (titleEl.innerHTML === data.title && storyEl.innerHTML === data.story) return;
+      if (editing) {
+        if (!same || data.forceFullSync) cancelBackupTimer();
+        if (data.forceFullSync && base >= currentArticleUpdatedAt) {
+          currentArticleUpdatedAt = base;
+          initialSnapshot = {...initialSnapshot,title:data.title,story:data.story};
+        }
+        if (!same && storyEl.innerHTML !== data.story) pushStoryUndoState();
+      }
+      if (same) {
+        if (editing && data.forceFullSync) updatePublishState();
+        return;
+      }
+      const oldPos = editing && document.hasFocus() ? storyPosition() : null;
       const savedScrollY = window.scrollY;
       const codeStatesById = new Map();
       const codeStatesByIdx = new Map();
@@ -10846,8 +10926,11 @@ SOFTWARE.
       });
       isApplyingRemoteLiveEdit = true;
       try {
-      titleEl.innerHTML = data.title || '';
-      storyEl.innerHTML = data.story || '';
+      if (titleEl.innerHTML !== data.title) titleEl.innerHTML = data.title;
+      if (storyEl.innerHTML !== data.story) {
+        if (editing) restoreStoryWithAudio(data.story);
+        else storyEl.innerHTML = data.story;
+      }
       refreshAllCodeBlocks(isViewMode);
       storyEl.querySelectorAll('.tg-code-block').forEach((b, idx) => {
         const st = (b.dataset.codeId && codeStatesById.has(b.dataset.codeId))
@@ -10865,9 +10948,15 @@ SOFTWARE.
       });
       syncCodeEditableState();
       updateTitleSideLabel();
+      if (editing) {
+        wrapStandaloneImagesInEditor();
+        if (storyEl.querySelector('.tg-cloud-media.is-audio audio')) initCustomAudioPlayers();
+        if (oldPos) restoreStoryPosition(oldPos);
+        updateActiveFormatButtons();
+      }
       updatePublishState();
       } finally { isApplyingRemoteLiveEdit = false; }
-      if (!data.inCode && typeof data.caretRatio === 'number') {
+      if (!editing && !data.inCode && typeof data.caretRatio === 'number') {
         const sTop = window.scrollY + storyEl.getBoundingClientRect().top;
         const targetY = Math.max(0, sTop + storyEl.offsetHeight * data.caretRatio - window.innerHeight * 0.35);
         window.scrollTo(0, targetY);
@@ -10911,6 +11000,7 @@ SOFTWARE.
         (hasNewPostContent() || window.__activeImgbbUploads > 0 || window.__activeCloudUploads > 0);
     }
     function saveDraftToLocal() {
+      if (isApplyingRemoteLiveEdit) return;
       if (currentSlug && !isViewMode) {
         scheduleArticleBackup();
         // Limit the rate without postponing delivery during continuous typing.
@@ -38520,6 +38610,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           initCustomAudioPlayers(storyEl, true);
 
           captureInitialSnapshot();
+          requestArticlePreview();
           attachImageLoadPlaceholders(storyEl);
           updateEditVisibility();
           updateViewsBadge();
@@ -38613,7 +38704,10 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
       }
 
-      if (restoreInitial) broadcastLiveEdit(true);
+      if (restoreInitial && liveSent && !liveSent.forceFullSync && !liveChoice) broadcastLiveEdit(true);
+      clearLiveChoice();
+      liveSent = null;
+      liveHead = '';
       refreshAllCodeBlocks(true);
 
       const rowRect = toolbarRow.getBoundingClientRect();
@@ -39554,7 +39648,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         renderBackup(s.seconds);
         return;
       }
-      if(!s?.seconds || s.busy || !backupAllowed() || s.conflict || isApplyingRemoteLiveEdit ||
+      if(liveChoice || !s?.seconds || s.busy || !backupAllowed() || s.conflict || isApplyingRemoteLiveEdit ||
          actionBtn.classList.contains('is-saving') || actionBtn.classList.contains('is-saved') ||
          window.__activeCloudUploads || window.__activeImgbbUploads || !hasUnsavedChanges())return;
       s.manualRequired=true;
@@ -39616,8 +39710,10 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         currentArticleOwner=committedAuthor.ownerUid||currentArticleOwner;
         currentArticleOwnerLogin=committedAuthor.ownerLogin||'';
         currentArticleUpdatedAt=now;
-        broadcastLiveEdit();
         initialSnapshot=snapshot;
+        sendLiveSnapshot({slug:currentSlug,uid:currentUser.uid,base:now,ts:Date.now(),
+          title:snapshot.title,story:snapshot.story,forceFullSync:true});
+        if (storyEl.innerHTML !== snapshot.story || titleEl.innerHTML !== snapshot.title) broadcastLiveEdit();
         diffBase=null;
         normalizedBase='';
         storyDirtyFast=false;
@@ -39751,9 +39847,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       storyUndoStack.length = 0;
       storyRedoStack.length = 0;
       typingGroup = null;
-      captureInitialSnapshot();
+      if (!livePreviewBase) captureInitialSnapshot();
+      else updatePublishState();
       livePreviewBase = 0;
       startEditBackup();
+      requestArticlePreview();
       if (inMiddle) {
         const storyTopAfter = storyEl.getBoundingClientRect().top;
         const diff = storyTopAfter - storyTopBefore;
@@ -40346,7 +40444,7 @@ const titleText = titleEl.innerText.trim();
           base: now,
           ts: Date.now()
         };
-        sendArticleUpdate(savedSyncPayload);
+        sendLiveSnapshot(savedSyncPayload);
         if (savedBtnTimer) clearTimeout(savedBtnTimer);
         savedBtnTimer = setTimeout(() => {
           finishEditingTransition(false);
