@@ -131,6 +131,7 @@
       return .2126*r+.7152*g+.0722*b > .179 ? '#000000' : '#FFFFFF';
     };
     const isThemeTestFrame = window.frameElement?.dataset?.themeTest === '1';
+    if (isThemeTestFrame) document.documentElement.classList.add('theme-reader-preview');
     function applyCustomThemeById(themeId, customList = null, root = document.documentElement) {
       if (isThemeTestFrame && window.frameElement?.themeDraft && root === document.documentElement) {
         const draft = window.frameElement.themeDraft;
@@ -6125,6 +6126,7 @@
          .quota-exceeded-banner.is-visible {
       display: flex;
     }
+    html.theme-reader-preview :is(#rolePreviewBar,#switchAccBtn,#devDownloadWrap,#devModeBadge) {display:none !important}
     .role-preview-bar {
       display: none;
       margin-left: 4px;
@@ -9395,6 +9397,7 @@
                               function isLoginPremiumNow(rawLogin, fallbackUntil = 0) {
       const low = String(rawLogin || '').trim().toLowerCase();
       if (low === 'andrey') {
+        if (isThemeTestFrame) return false;
         const prevRole = (sessionStorage.getItem('tgtype_role_preview_v1') || '').toLowerCase();
         if (prevRole === 'premium') return true;
         if (typeof auth !== 'undefined' && auth && isRealLordman(auth.currentUser)) {
@@ -9754,7 +9757,7 @@
     }
 
     function updateSwitchAccButtonVisibility() {
-      if (!switchAccBtn) return;
+      if (!switchAccBtn || isThemeTestFrame) return;
       const login = getLoginName(currentUser);
       if (login === ADMIN_LOGIN) {
         localStorage.setItem(SWITCH_LINKED_KEY, '1');
@@ -11192,7 +11195,7 @@
       }
       articleTagsBar.classList.add('is-visible');
       articleTagsBar.innerHTML = '';
-      const canFilterInBlog = Boolean(currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser)));
+      const canFilterInBlog = canEditArticleNow();
 
       currentArticleTags.forEach((tag, idx) => {
         if (isViewMode) {
@@ -11838,6 +11841,8 @@
       return getRawAuthLogin(user) === ADMIN_LOGIN;
     }
     function getActivePreviewRole(user) {
+      // The test frame has its own display role, independent of the admin tab.
+      if (isThemeTestFrame) return 'user';
       if (!isRealLordman(user) || !roleEmulatorEnabled) return 'admin';
       const r = (sessionStorage.getItem(ROLE_PREVIEW_KEY) || 'admin').toLowerCase();
       return ['admin', 'premium', 'user', 'guest'].includes(r) ? r : 'admin';
@@ -11864,7 +11869,7 @@
        function syncRolePreviewBarUI(rawUser) {
       const bar = document.getElementById('rolePreviewBar');
       if (!bar) return;
-      const show = isRealLordman(rawUser) && roleEmulatorEnabled;
+      const show = !isThemeTestFrame && isRealLordman(rawUser) && roleEmulatorEnabled;
       bar.classList.toggle('is-visible', show);
       if (!show) return;
 
@@ -16510,7 +16515,7 @@ document.addEventListener('click', e => {
         e.preventDefault();
         e.stopPropagation();
         const block = editCodeBtn.closest('.tg-code-block');
-        if (isViewMode && currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser))) {
+        if (isViewMode && canEditArticleNow()) {
           block.classList.remove('is-collapsed');
           updateCodeToggleUI(block);
           actionBtn.click();
@@ -21521,7 +21526,7 @@ if (text) {
           const nextPremJson = JSON.stringify(globalPremiumUsers) + '|' + globalAdminEmoji;
 
 
-          if (currentUser) {
+          if (currentUser && !isThemeTestFrame) {
             const curLow = getLoginName(currentUser);
             const curIsAdmin = isAdmin(currentUser);
             const curIsPrem = !curIsAdmin && isLoginPremiumNow(curLow);
@@ -22100,7 +22105,7 @@ if (text) {
                 showToast('Сеанс завершён в настройках безопасности', true);
               }
             }, () => {});
-                       let knownSmsIds = null;
+            let knownSmsIds = null;
             let tabFlashTimer = null;
             let savedBaseTitle = '';
             let smsAlertAudioCtx = null;
@@ -22166,7 +22171,7 @@ if (text) {
             document.addEventListener('visibilitychange', () => {
               if (!document.hidden) stopTabSmsFlash();
             });
-            unreadSmsUnsub = db.collection('messages')
+            if (!isThemeTestFrame) unreadSmsUnsub = db.collection('messages')
               .where('toUid', '==', u.uid)
               .onSnapshot(snap => {
                 recordFirestoreOps(snap.docChanges ? (snap.docChanges().length || 1) : (snap.size || 1), 0);
@@ -22252,6 +22257,20 @@ if (text) {
           const login = getLoginName(user);
           const adminFlag = Boolean(user && isAdmin(user));
           window.__tgAuthReady = true;
+          if (isThemeTestFrame) {
+            document.body.classList.remove('is-admin-user');
+            if (authBtn) authBtn.textContent = user ? 'Выйти' : 'Войти';
+            if (authUserWrap) authUserWrap.style.display = user ? 'inline' : 'none';
+            if (authProfileBtn) {
+              authProfileBtn.textContent = login;
+              authProfileBtn.classList.remove('is-role-admin','is-role-premium');
+            }
+            updateMaintenanceScreen();
+            updateEditVisibility();
+            updateViewsBadge();
+            renderArticleTagsBar();
+            return;
+          }
           localStorage.setItem('tgtype_is_admin', adminFlag ? '1' : '0');
           document.body.classList.toggle('is-admin-user', adminFlag);
           syncStoryAudioLogs();
@@ -22866,7 +22885,7 @@ if (text) {
              function updateEditVisibility() {
       updateReportButtonVisibility();
       if (typeof syncNewPostAuthorPickerUI === 'function') syncNewPostAuthorPickerUI();
-      if (!isViewMode) {
+      if (!isViewMode && !isThemeTestFrame) {
         actionBtn.style.display = 'inline-block';
 
         articleAccessWrap.classList.remove('can-manage-access');
@@ -22876,7 +22895,7 @@ if (text) {
         updatePublishState();
         return;
       }
-      const canEdit = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
+      const canEdit = canEditArticleNow();
       storyEl.classList.toggle('no-edit-rights', !canEdit);
       actionBtn.style.display = canEdit ? 'inline-flex' : 'none';
       articleAccessWrap.classList.toggle('can-manage-access', Boolean(canEdit && currentSlug));
@@ -38212,7 +38231,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           currentArticleOwnerLogin = String(Array.isArray(data.ownerLogin) ? data.ownerLogin[0] : (data.ownerLogin || '')).trim();
           currentArticleIsPrivate = Boolean(data.isPrivate);
           if (currentArticleIsPrivate) {
-            const hasAccess = currentUser && (currentUser.uid === currentArticleOwner || isAdmin(currentUser));
+            const hasAccess = canEditArticleNow();
             if (!hasAccess) {
               lockedPrivateArticle = true;
               isViewMode = true;
@@ -39166,7 +39185,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     }
 
     function canEditArticleNow(owner = currentArticleOwner) {
-      return !!currentUser?.uid && (currentUser.uid === owner || isAdmin(currentUser));
+      return !isThemeTestFrame && !!currentUser?.uid && (currentUser.uid === owner || isAdmin(currentUser));
     }
 
     if (fixedArticlePath) {
