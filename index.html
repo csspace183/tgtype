@@ -161,7 +161,7 @@
           '--bg', '--surface', '--popover-bg', '--border', '--border-light',
           '--text', '--link', '--code-bg', '--code-header', '--code-inner-bg', '--code-gutter-bg', '--code-border', '--code-outer-border', '--code-text', '--code-fade-color', '--code-fade-scale',
           '--selection-bg', '--accent', '--accent-soft', '--accent-soft-hover', '--accent-border', '--emoji-color', '--copy-ink',
-          '--quote-bg', '--quote-border', '--quote-text-dim',
+          '--quote-radius', '--quote-bg', '--quote-border', '--quote-text-dim',
           '--title-font', '--title-size', '--story-font', '--story-size',
           '--theme-title-weight', '--theme-story-weight', '--title-heavy', '--story-heavy', '--story-bold',
           '--custom-bg-image', '--custom-bg-overlay', '--custom-surface-blur', '--head-card-bg', '--editor-card-bg'
@@ -337,6 +337,9 @@
         root.style.removeProperty('--quote-border');
       }
      root.classList.toggle('quote-solid', !!found.quoteFillEnabled);
+      if (Number.isInteger(found.quoteRadius) && found.quoteRadius >= 0)
+        root.style.setProperty('--quote-radius', Math.min(40, found.quoteRadius) + 'px');
+      else root.style.removeProperty('--quote-radius');
       const isBarMode = found.quoteAccentBar !== false && !found.quoteFillEnabled;
       root.classList.toggle('no-quote-bar', !isBarMode);
       const qDimPct = found.quoteTextDimEnabled
@@ -528,6 +531,7 @@
       accentColor: "#7C5DFA",
       emojiColorEnabled: true,
       emojiColor: "#A28BFF",
+      quoteRadius: -1,
       quoteAccentBar: true,
       quoteBorderEnabled: false,
       quoteBgColor: "#7C5DFA",
@@ -578,6 +582,7 @@
       accentColor: "#9E86FF",
       emojiColorEnabled: true,
       emojiColor: "#7867BB",
+      quoteRadius: -1,
       quoteAccentBar: true,
       quoteBorderEnabled: false,
       quoteBgColor: "#9E86FF",
@@ -2682,7 +2687,7 @@
           padding: 10px 15px;
           border: 1px solid transparent;
           border-left: 3.5px solid var(--quote-border, var(--accent, #7c5dfa));
-          border-radius: 4px 10px 10px 4px;
+          border-radius: var(--quote-radius, 4px 10px 10px 4px);
           background: var(--quote-bg, var(--accent-soft, rgba(124, 93, 250, 0.08)));
           color: var(--quote-text-dim, var(--text)) !important;
         }
@@ -2697,7 +2702,7 @@
         }
         html.no-quote-bar #story blockquote {
           border: 1px solid var(--quote-border, var(--accent, #7c5dfa));
-          border-radius: 10px;
+          border-radius: var(--quote-radius, 10px);
         }
         html.quote-solid #story blockquote,
         #themePrevMiniQuote.is-solid {
@@ -2711,13 +2716,18 @@
         }
         html.quote-solid #story blockquote {
           border: 0;
-          border-radius: 22px;
+          border-radius: var(--quote-radius, 22px);
           padding: 11px 16px;
         }
         html.quote-solid #story blockquote[data-single-quote-line],
         #themePrevMiniQuote.is-solid[data-single-quote-line] {
           padding: 11px 16px !important;
-          border-radius: 999px !important;
+        }
+        html.quote-solid #story blockquote[data-single-quote-line] {
+          border-radius: var(--quote-radius, 999px) !important;
+        }
+        #themePrevMiniQuote.is-solid[data-single-quote-line] {
+          border-radius: var(--preview-quote-radius, 999px) !important;
         }
         #story ul, #story ul ul { margin: 12px 0; padding-left: 24px; list-style-type: disc !important; }
         #story ol { margin: 12px 0; padding-left: 24px; list-style-type: decimal !important; }
@@ -27370,6 +27380,10 @@ updatePreview(theme);
                 <label class="theme-style-row">Стиль цитаты
                   <select id="newThemeQuoteStyle"><option value="bar">Полоска</option><option value="border">Обводка</option><option value="fill">Заливка</option></select>
                 </label>
+                <label class="theme-style-row" for="newThemeQuoteRadius">Скругление краёв
+                  <input id="newThemeQuoteRadius" type="range" min="0" max="40" step="1" value="10" style="flex:1;min-width:60px;width:90px;accent-color:#58a6ff;cursor:pointer">
+                  <output for="newThemeQuoteRadius" id="newThemeQuoteRadiusVal" style="min-width:39px;text-align:right;color:var(--text);font-variant-numeric:tabular-nums">10 px</output>
+                </label>
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px dashed var(--row-divider, var(--border-light));">
                   <label title="Притемнить текст внутри блока цитаты" style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none;">
                     <input type="checkbox" id="newThemeQuoteDimCheck" style="margin:0; accent-color:#58a6ff; cursor:pointer;">
@@ -29563,6 +29577,13 @@ updatePreview(theme);
       const newThemeCodeFadeOpacityRange = wrap.querySelector('#newThemeCodeFadeOpacityRange');
       const newThemeCodeFadeOpacityVal = wrap.querySelector('#newThemeCodeFadeOpacityVal');
       const quoteStyle = wrap.querySelector('#newThemeQuoteStyle');
+      const radiusSlider = wrap.querySelector('#newThemeQuoteRadius');
+      const radiusOutput = wrap.querySelector('#newThemeQuoteRadiusVal');
+      let quoteRadius = -1;
+      function syncQuoteRadius() {
+        radiusSlider.value = quoteRadius < 0 ? (quoteStyle.value === 'fill' ? 22 : 10) : quoteRadius;
+        radiusOutput.textContent = radiusSlider.value + ' px';
+      }
       const tagStyle = wrap.querySelector('#newThemeTagStyle');
       let originalQuoteBg = '', originalQuoteStroke = '';
       const strokeFor = color => color === originalQuoteBg ? originalQuoteStroke : color;
@@ -29708,12 +29729,13 @@ updatePreview(theme);
         if (!obj || !['image','color'].includes(obj.type) || !obj.color || !obj.textColor)
           throw Error('Не хватает типа или основных цветов темы.');
         const theme = {...(obj.base === 'light' ? STATIC_DEFAULT_LIGHT_THEME : STATIC_DEFAULT_DARK_THEME)};
-        const limits = {titleSize:[20,56],storySize:[13,26],surfaceOpacity:[10,100],codeFadeOpacity:[0,100],selectionOpacity:[0,100],quoteTextDimPct:[0,65]};
+        const limits = {titleSize:[20,56],storySize:[13,26],surfaceOpacity:[10,100],codeFadeOpacity:[0,100],selectionOpacity:[0,100],quoteRadius:[-1,40],quoteTextDimPct:[0,65]};
         for (const [k,v] of Object.entries(obj)) {
           if (['id','base','premiumOnly','imageUrl'].includes(k)) continue;
           if (!Object.hasOwn(theme,k) && !Object.hasOwn(STATIC_DEFAULT_DARK_THEME,k)) continue;
           if (['titleWeight','storyWeight'].includes(k) && themeWeight(v) !== v) throw Error('Проверь поле ' + k);
           if (k === 'codeLayout' && codeLayout(v) !== v) throw Error('Проверь стиль блока кода.');
+          if (k === 'quoteRadius' && !Number.isInteger(v)) throw Error('Проверь радиус цитаты.');
           const range = limits[k];
           if (typeof v !== typeof (theme[k] ?? STATIC_DEFAULT_DARK_THEME[k]) ||
               (/color$/i.test(k) && !(k === 'selectionColor' && v === '') && !/^#[\da-f]{6}$/i.test(v)) ||
@@ -30443,7 +30465,7 @@ updatePreview(theme);
         accentColor: String(newThemeAccentHexInput?.value || '').trim().toUpperCase(),
         emojiColorEnabled: Boolean(newThemeEmojiColorEnabledCheck?.checked),
         emojiColor: String(newThemeEmojiHexInput?.value || '').trim().toUpperCase(),
-        quoteAccentBar: quoteStyle.value === 'bar',
+        quoteRadius, quoteAccentBar: quoteStyle.value === 'bar',
         quoteFillEnabled: quoteStyle.value === 'fill',
         quoteBorderEnabled: quoteStyle.value === 'border',
         quoteBgColor: String(newThemeQuoteBgHexInput?.value || '').trim().toUpperCase(),
@@ -30537,7 +30559,7 @@ updatePreview(theme);
           accentColor: accVal,
           emojiColorEnabled: Boolean(newThemeEmojiColorEnabledCheck?.checked),
           emojiColor: readValidHex(newThemeEmojiHexInput, accVal),
-          quoteAccentBar: quoteStyle.value === 'bar',
+          quoteRadius, quoteAccentBar: quoteStyle.value === 'bar',
           quoteFillEnabled: quoteStyle.value === 'fill',
           quoteBorderEnabled: quoteStyle.value === 'border',
           quoteBgColor: qBgVal,
@@ -30601,6 +30623,7 @@ updatePreview(theme);
           if (tAcc !== draft.accentColor) return false;
           if (Boolean(t.emojiColorEnabled) !== Boolean(draft.emojiColorEnabled)) return false;
           if (draft.emojiColorEnabled && normHex(t.emojiColor, tAcc) !== draft.emojiColor) return false;
+          if ((t.quoteRadius ?? -1) !== draft.quoteRadius) return false;
           if ((t.quoteAccentBar !== false) !== Boolean(draft.quoteAccentBar)) return false;
           if (Boolean(t.quoteFillEnabled) !== Boolean(draft.quoteFillEnabled)) return false;
           if (Boolean(t.quoteBorderEnabled) !== Boolean(draft.quoteBorderEnabled)) return false;
@@ -30770,6 +30793,8 @@ updatePreview(theme);
           ? String(thm.quoteBgColor).trim().toUpperCase()
           : resolvedAcc;
         quoteStyle.value = thm.quoteFillEnabled ? 'fill' : thm.quoteAccentBar === false ? 'border' : 'bar';
+        quoteRadius = Number.isInteger(thm.quoteRadius) ? Math.min(40, Math.max(-1, thm.quoteRadius)) : -1;
+        syncQuoteRadius();
         originalQuoteBg = resolvedQuoteBg;
         originalQuoteStroke = /^#[0-9a-f]{6}$/i.test(thm.quoteColor) ? thm.quoteColor.toUpperCase() : resolvedQuoteBg;
         setPickerHexVal(newThemeAccentPicker, newThemeAccentHexInput, resolvedAcc, '#9E86FF');
@@ -31218,6 +31243,10 @@ updatePreview(theme);
             themePrevMiniQuote.style.border = `1px solid ${quoteStrokeHex}`;
             themePrevMiniQuote.style.borderRadius = '8px';
           }
+          if (quoteRadius >= 0) {
+            themePrevMiniQuote.style.setProperty('--preview-quote-radius', quoteRadius + 'px');
+            themePrevMiniQuote.style.borderRadius = quoteRadius + 'px';
+          } else themePrevMiniQuote.style.removeProperty('--preview-quote-radius');
           themePrevMiniQuote.style.background = solid ? quoteBgHex : hexRgba(quoteBgHex, 0.14);
         }
         if (themePrevMiniScrollThumb) {
@@ -31438,7 +31467,12 @@ updatePreview(theme);
         updateLiveThemePreview();
       });
       bindColorPair(newThemeQuoteBgPicker, newThemeQuoteBgHexInput);
-      quoteStyle.addEventListener('change', () => updateLiveThemePreview());
+      quoteStyle.addEventListener('change', () => { syncQuoteRadius(); updateLiveThemePreview(); });
+      radiusSlider.addEventListener('input', () => {
+        quoteRadius = radiusSlider.valueAsNumber;
+        syncQuoteRadius();
+        updateLiveThemePreview();
+      });
       newThemeQuoteDimCheck?.addEventListener('change', () => {
         newThemeQuoteDimCheck.blur();
         syncCardControlsState();
@@ -32226,6 +32260,7 @@ updatePreview(theme);
             accentColor,
             emojiColorEnabled,
             emojiColor,
+            quoteRadius,
             quoteAccentBar,
             quoteFillEnabled,
             quoteBorderEnabled,
