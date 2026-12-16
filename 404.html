@@ -8030,10 +8030,10 @@ SOFTWARE.
 
     /* анимация 2 появление исчезание — tg-motion-2 на фоне, окно внутри */
     .tg-motion-2 { --tg-enter: 700ms; }
-    .tg-motion-2 > :is(.modal-box,.tg-audio-gate-box) { transform-origin: top center; }
+    .tg-motion-2 > .modal-box { transform-origin: top center; }
 
     /* Общие переходы. scale сохраняет смещение меню через translateX. */
-    .tg-motion-1, .tg-motion-2, .tg-motion-2 > :is(.modal-box,.tg-audio-gate-box) {
+    .tg-motion-1, .tg-motion-2, .tg-motion-2 > .modal-box {
       transition: opacity var(--tg-enter) cubic-bezier(.2,.8,.25,1),
                   scale var(--tg-enter) cubic-bezier(.2,.8,.25,1);
     }
@@ -8047,13 +8047,13 @@ SOFTWARE.
       transition: opacity 330ms ease-in 65ms, scale 330ms ease-in 65ms,
                   display 395ms allow-discrete;
     }
-    .tg-motion-2.is-closing > :is(.modal-box,.tg-audio-gate-box) {
+    .tg-motion-2.is-closing > .modal-box {
       scale: .86;
       transition: scale 330ms ease-in 65ms;
     }
     @starting-style {
       .tg-motion-1.open, .tg-motion-2 { opacity: 0; }
-      .tg-motion-1.open, .tg-motion-2 > :is(.modal-box,.tg-audio-gate-box) { scale: .86; }
+      .tg-motion-1.open, .tg-motion-2 > .modal-box { scale: .86; }
     }
     .container.is-article-deleting {
       opacity: 0;
@@ -8168,6 +8168,7 @@ SOFTWARE.
       align-items: center;
       justify-content: center;
       padding: 20px;
+      animation: smoothFadeIn 0.2s ease forwards;
     }
     .tg-audio-gate-box {
       background: var(--popover-bg);
@@ -8543,7 +8544,7 @@ SOFTWARE.
               <button id="articleAccessBtn" class="article-access-btn" type="button" title="Открытый доступ">
                 <svg id="articleAccessIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
               </button>
-                              <div id="articleAccessDropdown" class="access-dropdown article-access-dropdown">
+                              <div id="articleAccessDropdown" class="tg-motion-1 access-dropdown article-access-dropdown">
                   <div class="access-dropdown-header">
                     <span>Параметры доступа</span>
                     <button type="button" id="copyArticleLinkInMenuBtn" class="access-header-copy" title="Скопировать ссылку на статью">
@@ -9327,8 +9328,7 @@ SOFTWARE.
       layer.classList.add('is-closing');
       const finish = () => {
         if (!layer.classList.contains('is-closing')) return;
-        if (layer.id === 'tgAudioGateOverlay') layer.remove();
-        else layer.style.display = 'none';
+        layer.style.display = 'none';
         layer.classList.remove('is-closing');
         layer.inert = false;
         afterClose?.();
@@ -19465,7 +19465,7 @@ if (text) {
       }
       if (!e.newValue.startsWith('play:') || localStorage.getItem(articleSoundKey) !== e.newValue) return;
       soundRevision++;
-      closeMotionWindow(document.getElementById('tgAudioGateOverlay'));
+      document.getElementById('tgAudioGateOverlay')?.remove();
       cancelTrackStart();
       for (const track of articleTracks()) if (!track.paused) track.pause();
       releaseIdleSound();
@@ -19752,7 +19752,7 @@ if (text) {
             if (!isAudioAutoplayEnabled() || document.getElementById('tgAudioGateOverlay') || !singleAudio.isConnected) return;
             const gate = document.createElement('div');
             gate.id = 'tgAudioGateOverlay';
-            gate.className = 'tg-audio-gate-overlay tg-motion-2';
+            gate.className = 'tg-audio-gate-overlay';
             gate.innerHTML = `
               <div class="tg-audio-gate-box${mobileView ? ' is-mobile' : ''}">
                 <div class="tg-audio-gate-icon">🎵</div>
@@ -19768,7 +19768,7 @@ if (text) {
               }
               singleAudio.muted = false;
               singleAudio.play().catch(() => {});
-              closeMotionWindow(gate);
+              gate.remove();
             };
             gate.querySelector('.tg-audio-gate-btn').addEventListener('click', confirmStart);
             gate.addEventListener('click', e => {
