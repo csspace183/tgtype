@@ -8310,9 +8310,10 @@ SOFTWARE.
 </style>
 <style>
 #cropMenu,#cropBox{transform-origin:50% 0;opacity:1;transform:scale(1);transition:opacity 420ms cubic-bezier(.2,.8,.25,1),transform 420ms cubic-bezier(.2,.8,.25,1),visibility 0s}
+#cropBox{transition-duration:700ms,700ms,0s}
 #cropMenu[hidden],#cropBox.crop-exit{opacity:0;transform:scale(.86);pointer-events:none;transition:opacity 330ms ease-in 65ms,transform 330ms ease-in 65ms,visibility 0s 395ms}
 #cropMenu[hidden]{display:block!important;visibility:hidden}
-#cropBox::backdrop{opacity:1;transition:opacity 420ms cubic-bezier(.2,.8,.25,1)}
+#cropBox::backdrop{opacity:1;transition:opacity 700ms cubic-bezier(.2,.8,.25,1)}
 #cropBox.crop-exit::backdrop{opacity:0;transition:opacity 330ms ease-in 65ms}
 @starting-style{
  #cropBox[open]{opacity:0;transform:scale(.86)}
@@ -8322,6 +8323,29 @@ SOFTWARE.
 <style>
 #cropBox .picture.dragging .area{box-shadow:inset 0 0 0 1px #7998dc,0 0 0 5000px var(--crop-surface)}
 #cropBox .picture.dragging i:before{border-color:#7998dc}
+</style>
+<style>
+#cropBox button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+#cropBox .tools{margin-top:10px}
+#cropBox .tools button:not([data-act=preview]){padding:8px 10px}
+#cropBox .adjust{display:flex;align-items:center;justify-content:center;gap:22px}
+#cropBox button[data-act=auto]{border-color:var(--link);padding:11px 15px}
+#cropBox [data-act=auto] svg{color:var(--link)}
+#cropBox .edges{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 16px;margin:0;padding-left:22px;border-left:1px solid var(--border);width:min(100%,416px)}
+#cropBox .edges label{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--text)}
+#cropBox .edges span{width:114px;max-width:68%;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+#cropBox .edges button{border:0;border-radius:0;padding:5px;min-width:27px}
+#cropBox .edges input{padding:0;font-size:13px}
+#cropBox .primary:not(:disabled){background:var(--link);border-color:var(--link);color:var(--bg)}
+#cropBox .note{text-align:center;margin:10px 0}
+@media(max-width:700px){
+ #cropBox .adjust{flex-direction:column;gap:12px}
+ #cropBox .edges{padding:0;border:0}
+ #cropBox .edges label{flex-direction:column}
+ #cropBox .edges span{max-width:100%}
+ #cropBox output{font-size:11px}
+ #cropBox button[data-act=download]{padding:7px}
+}
 </style>
 </head>
 <body>
@@ -37699,10 +37723,17 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       menu.id='cropMenu';menu.hidden=true;
       menu.innerHTML='<button type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 2v15a2 2 0 0 0 2 2h15M2 5h15a2 2 0 0 1 2 2v15"/></svg>Обрезать</button>';
       box.id='cropBox';box.setAttribute('aria-label','Обрезка изображения');
-      box.innerHTML=`<div class="bar"><strong>Обрезка</strong><span class="spacer"></span><output></output></div>
+      const icon=path=>`<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+      box.innerHTML=`<div class="bar"><strong>Обрезка</strong><span class="spacer"></span><output></output>
+        <button data-act="download" title="Скачать выбранную область в PNG">${icon('M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5')}Скачать</button></div>
+        <div class="bar tools"><button data-act="preview" aria-pressed="false">${icon('M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0')}<span>Без рамки</span></button>
+        <span class="spacer"></span>
+        <button data-act="undo" aria-label="Отменить шаг" title="Отменить шаг">${icon('M9 4 3 10l6 6M3 10h12a5 5 0 0 1 0 10h-2')}</button>
+        <button data-act="reset" aria-label="Сбросить обрезку" title="Вернуть оригинал">${icon('M4 4v6h6M4 10a8 8 0 1 1 1 7')}</button></div>
         <div class="stage"><div class="picture" hidden><img alt="Предпросмотр"><div class="frame"><div class="area" data-edge="move"></div></div></div></div>
-        <div class="edges"></div><div class="note" role="status"></div>
-        <div class="bar"><button data-act="preview" aria-pressed="false">Без рамки</button><button data-act="auto">Авто</button><button data-act="undo">↶ Отменить</button><button data-act="reset">Сбросить</button><span class="spacer"></span><button data-act="cancel">Отмена</button><button data-act="apply" class="primary">Применить</button></div>`;
+        <div class="adjust"><button data-act="auto" title="Убрать однотонные поля">${icon('M3 18 15 6l3 3L6 21zM12 9l3 3M6 3v6M3 6h6M19 14v6m-3-3h6M19 2v3m-1.5-1.5h3')}Автообрезка</button>
+        <div class="edges"></div></div><div class="note" role="status"></div>
+        <div class="bar"><span class="spacer"></span><button data-act="cancel">Отмена</button><button data-act="apply" class="primary">Применить</button></div>`;
       document.body.append(menu,box);
       const get=s=>box.querySelector(s),pic=get('.picture'),img=get('img'),area=get('.area'),note=get('.note');
       const buttons=Object.fromEntries([...box.querySelectorAll('button')].map(b=>[b.dataset.act,b]));
@@ -37712,11 +37743,12 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         el.style.cursor=edge+'-resize';pic.append(el);return el;
       });
       const full=()=>[0,0,w,h],same=(a,b)=>a.every((v,i)=>v===b[i]);
-      const hint='Тяни края или углы рамки. «Авто» убирает однотонные поля.';
+      const hint='Тяни рамку или меняй отступы в пикселях.';
       const editable=()=>!isViewMode && storyEl.isContentEditable;
       const fields=['Слева','Сверху','Справа','Снизу'].map((name,i)=>{
         const el=document.createElement('label');
-        el.innerHTML=name+' · px<span><button type="button" aria-label="Уменьшить отступ">−</button><input type="number" min="0" step="1"><button type="button" aria-label="Увеличить отступ">+</button></span>';
+        el.innerHTML=name+'<span><button type="button" aria-label="Уменьшить отступ">−</button><input type="number" min="0" step="1"><button type="button" aria-label="Увеличить отступ">+</button></span>';
+        el.style.order=[0,2,1,3][i];
         get('.edges').append(el);
         const field=el.querySelector('input');
         function adjust(value){
@@ -37732,7 +37764,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       function preview(on){
         pic.classList.toggle('preview',on);
         buttons.preview.setAttribute('aria-pressed',String(on));
-        buttons.preview.textContent=on?'Показать рамку':'Без рамки';
+        get('[data-act=preview] span').textContent=on?'Показать рамку':'Без рамки';
       }
       buttons.preview.onclick=()=>preview(!pic.classList.contains('preview'));
       function draw(){
@@ -37833,7 +37865,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           }
           rect=initial.slice();pic.hidden=false;ready=true;
           get('.edges').hidden=false;buttons.preview.disabled=false;
-          buttons.auto.disabled=!loaded;note.textContent=loaded?hint:'Хостинг не разрешил автоанализ. Можно обрезать вручную.';draw();
+          buttons.download.disabled=buttons.auto.disabled=!loaded;note.textContent=loaded?hint:'Хостинг ограничил доступ. Доступна только ручная обрезка без скачивания.';draw();
         }catch{
           if(run===serial)note.textContent='Не удалось загрузить фото для обрезки. Если хостинг ограничил доступ, вставь исходный файл с компьютера.';
         }
@@ -37867,6 +37899,25 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       function canvasFor(width,height){
         const c=document.createElement('canvas');c.width=width;c.height=height;return c;
       }
+      buttons.download.onclick=async()=>{
+        if(!ready||buttons.download.disabled)return;
+        const run=serial,[l,t,r,b]=rect;
+        buttons.download.disabled=true;
+        try{
+          const canvas=canvasFor(r-l,b-t);
+          canvas.getContext('2d').drawImage(img,l,t,r-l,b-t,0,0,r-l,b-t);
+          const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+          if(run!==serial)return;
+          if(!blob)throw Error();
+          const link=document.createElement('a');
+          link.href=URL.createObjectURL(blob);
+          link.download='crop-'+(r-l)+'x'+(b-t)+'.png';
+          box.append(link);
+          try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000)}
+        }catch{
+          if(run===serial)note.textContent='Не удалось скачать PNG. Попробуй уменьшить область.';
+        }finally{if(run===serial)buttons.download.disabled=false}
+      };
       buttons.auto.onclick=()=>{
         try{
           const scale=Math.min(1,1800/Math.max(w,h)),W=Math.max(1,Math.round(w*scale)),H=Math.max(1,Math.round(h*scale));
