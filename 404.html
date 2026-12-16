@@ -13216,14 +13216,15 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
       if (head && !head.querySelector('.tg-code-head-left')) {
         const langEl = head.querySelector('.tg-code-lang');
         const delBtn = head.querySelector('.tg-code-del');
-        const langText = langEl ? langEl.textContent : 'Text';
+        const langText = langEl?.textContent ?? 'Text';
         const isCustom = langEl?.dataset?.customTitle === '1';
 
         const left = document.createElement('div');
         left.className = 'tg-code-head-left';
         const newLang = document.createElement('span');
         newLang.className = 'tg-code-lang';
-        newLang.textContent = langText;
+        if (langEl) copyCodeHeaderColors(langEl, newLang);
+        else newLang.textContent = langText;
         if (isCustom) newLang.dataset.customTitle = '1';
         left.appendChild(newLang);
 
@@ -13318,7 +13319,34 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
       updateCodeLineNumbers(block);
 
     }
-        function applyCodeHighlight(codeEl, preserveCaret = false) {
+    function copyCodeHeaderColors(source, target) {
+      // Переносим только текст и цвет, без исходной разметки и обработчиков.
+      const raw = source.textContent;
+      const start = raw.length - raw.trimStart().length;
+      const end = raw.trimEnd().length;
+      const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
+      let offset = 0;
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+        const part = t.data.slice(Math.max(0, start - offset), Math.max(0, end - offset));
+        offset += t.length;
+        if (!part) continue;
+        let color = '';
+        for (let el = t.parentElement; el; el = el.parentElement) {
+          color = el.dataset?.themeColor === 'accent' ? 'var(--accent)' :
+            (el.style?.color || el.getAttribute('color') || '').trim();
+          if (color || el === source) break;
+        }
+        if (/^(?:#[a-f\d]{3,8}|rgba?\([\d.,%\s]+\)|var\(--(?:accent|link)\))$/i.test(color) && CSS.supports('color', color)) {
+          const span = document.createElement('span');
+          span.style.color = color;
+          if (color === 'var(--accent)') span.dataset.themeColor = 'accent';
+          span.textContent = part;
+          target.append(span);
+        } else target.append(part);
+      }
+    }
+
+    function applyCodeHighlight(codeEl, preserveCaret = false) {
       if (!codeEl) return;
       const block = codeEl.closest('.tg-code-block');
       const hasCustomColoredSpan = Array.from(codeEl.querySelectorAll('span[style*="color"]')).some(sp => {
@@ -13363,7 +13391,7 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
         }
       }
       const langLabel = block?.querySelector('.tg-code-lang');
-      if (langLabel && !langLabel.dataset.customTitle) {
+      if (langLabel && !langLabel.dataset.customTitle && langLabel.textContent !== langMeta.label) {
         langLabel.textContent = langMeta.label;
       }
       updateCodeToggleUI(block);
@@ -18060,8 +18088,8 @@ document.addEventListener('click', e => {
           const preservedCodeId = (node.dataset && node.dataset.codeId) ? String(node.dataset.codeId).replace(/[^a-zA-Z0-9_-]/g, '') : '';
           node.querySelectorAll('.tg-code-lang-icon').forEach(ic => ic.remove());
           const preservedForcedLang = (node.dataset && node.dataset.forcedLang) ? String(node.dataset.forcedLang).replace(/[^a-z0-9_-]/gi, '') : '';
-          const rawLang = (node.querySelector('.tg-code-lang')?.textContent ?? 'Text').trim();
-          const isCustomTitle = node.querySelector('.tg-code-lang')?.dataset?.customTitle === '1';
+          const sourceLang = node.querySelector('.tg-code-lang');
+          const isCustomTitle = sourceLang?.dataset.customTitle === '1';
           const rawTag = (node.querySelector('.tg-code-tag')?.textContent || '').trim().slice(0, 120);
           const rawTagColor = node.querySelector('.tg-code-tag')?.style?.color || '';
           const srcCodeEl = node.querySelector('code');
@@ -18098,7 +18126,9 @@ document.addEventListener('click', e => {
             </div>
           `;
           const langOut = safeBlock.querySelector('.tg-code-lang');
-          langOut.textContent = isCustomTitle ? rawLang : (rawLang || 'code');
+          if (sourceLang) copyCodeHeaderColors(sourceLang, langOut);
+          else langOut.textContent = 'Text';
+          if (!isCustomTitle && !langOut.textContent) langOut.textContent = 'code';
           if (isCustomTitle) langOut.dataset.customTitle = '1';
 
           const tagOut = safeBlock.querySelector('.tg-code-tag');
