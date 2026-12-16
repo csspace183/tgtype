@@ -15074,6 +15074,52 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
 
     // Удаляем явно выбранные карточки, независимо от стороны курсора.
     let heldBlockDelete = '';
+    // Backspace в начале первого текста после одной или нескольких пустых строк.
+    function removeLeadingStoryBlank(e, sel) {
+      if (isViewMode || !storyEl.isContentEditable || !e.cancelable || e.defaultPrevented ||
+          e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !sel?.isCollapsed ||
+          !sel.rangeCount || !storyEl.contains(sel.anchorNode) || !storyEl.contains(e.target)) return false;
+      const r = sel.getRangeAt(0);
+      const node = r.startContainer;
+      const el = node.nodeType === 3 ? node.parentElement : node;
+      if (el.closest('li,ul,ol,pre,code,blockquote,[contenteditable="false"],.tg-code-block,.tg-cloud-media')) return false;
+      const invisible = /^[\u200B\uFEFF]*$/;
+      if (node.nodeType === 3 && !invisible.test(node.data.slice(0,r.startOffset))) return false;
+      const empty = n => !n || n.nodeType === 8 ||
+        (n.nodeType === 3 && invisible.test(n.data)) || n.classList?.contains('tg-edge-anchor');
+      const prior = n => {
+        while (n && empty(n)) n = n.previousSibling;
+        return n;
+      };
+      const blank = n => n?.matches?.('br,p,div') && !isSpecialBlock(n) &&
+        n.contentEditable !== 'false' && !n.matches('[hidden]') &&
+        /^[\s\u200B\uFEFF]*$/.test(n.textContent) &&
+        !n.querySelector('img,iframe,audio,video,hr,svg,button,input,canvas,table,pre,ul,ol,[contenteditable="false"]') &&
+        n.querySelectorAll('br').length <= 1;
+      let parent = node.nodeType === 3 ? node.parentNode : node;
+      let prev = prior(node.nodeType === 3 ? node.previousSibling : node.childNodes[r.startOffset-1]);
+      while (!prev && parent !== storyEl) {
+        prev = prior(parent.previousSibling);
+        parent = parent.parentNode;
+      }
+      if (!blank(prev)) return false;
+      // Не перехватываем объединение двух абзацев или удаление переноса в середине текста.
+      for (let n = prior(prev.previousSibling); n; n = prior(n.previousSibling))
+        if (!blank(n)) return false;
+      for (let p = parent; p !== storyEl; p = p.parentNode)
+        if (!p.matches('div,p') || prior(p.previousSibling)) return false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      heldBlockDelete = 'Backspace';
+      clearEdgeCaret();
+      pushStoryUndoState();
+      prev.remove();
+      sel.collapse(r.startContainer, r.startOffset);
+      updatePublishState();
+      saveDraftToLocal();
+      return true;
+    }
+
     function removeBlankBeforeCard(e, sel) {
       if (!sel?.rangeCount || !sel.isCollapsed || !storyEl.isContentEditable ||
           e.isComposing || !e.cancelable || !storyEl.contains(sel.anchorNode)) return false;
@@ -15344,7 +15390,7 @@ Prism.languages.sql={comment:{pattern:/(^|[^\\])(?:\/\*[\s\S]*?\*\/|(?:--|\/\/|#
         const selAll = window.getSelection();
         const curEdge = getEdgeCaretState();
         const selectedBlocks = getPickedStoryBlocks();
-        if (!curEdge && !selectedBlocks.length && e.key === 'Backspace' && removeBlankBeforeCard(e, selAll)) return;
+        if (!curEdge && !selectedBlocks.length && e.key === 'Backspace' && (removeLeadingStoryBlank(e, selAll) || removeBlankBeforeCard(e, selAll))) return;
         if (deletePickedCards(e, curEdge, selectedBlocks)) return;
         const hasRangeInStory = selAll && selAll.rangeCount && !selAll.isCollapsed &&
           (selAll.anchorNode === storyEl || storyEl.contains(selAll.anchorNode));
@@ -18010,7 +18056,7 @@ document.addEventListener('click', e => {
     });
                storyEl.addEventListener('beforeinput', e => {
       if (isApplyingUndoRedo || isViewMode) return;
-      if (e.inputType === 'deleteContentBackward' && removeBlankBeforeCard(e, window.getSelection())) return;
+      if (e.inputType === 'deleteContentBackward' && (removeLeadingStoryBlank(e, window.getSelection()) || removeBlankBeforeCard(e, window.getSelection()))) return;
       if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
         e.preventDefault();
         if (e.inputType === 'historyUndo') applyStoryUndo();
