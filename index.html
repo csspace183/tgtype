@@ -8309,10 +8309,10 @@ SOFTWARE.
 #cropMenu,#cropBox{transform-origin:50% 0;opacity:1;transform:scale(1);transition:opacity 420ms cubic-bezier(.2,.8,.25,1),transform 420ms cubic-bezier(.2,.8,.25,1),visibility 0s}
 #cropBox{transition-duration:700ms,700ms,0s}
 #cropMenu[hidden]{opacity:0;transform:scale(.86);pointer-events:none;transition:opacity 330ms ease-in 65ms,transform 330ms ease-in 65ms,visibility 0s 395ms}
-#cropBox.crop-exit{opacity:0;transform:scale(.86);pointer-events:none;transition:opacity 550ms ease-in 65ms,transform 550ms ease-in 65ms,visibility 0s 615ms}
+#cropBox.crop-exit{opacity:0;transform:scale(.86);pointer-events:none;transition:opacity 330ms ease-in 65ms,transform 330ms ease-in 65ms,visibility 0s 395ms}
 #cropMenu[hidden]{display:block!important;visibility:hidden}
 #cropBox::backdrop{opacity:1;transition:opacity 700ms cubic-bezier(.2,.8,.25,1)}
-#cropBox.crop-exit::backdrop{opacity:0;transition:opacity 550ms ease-in 65ms}
+#cropBox.crop-exit::backdrop{opacity:0;transition:opacity 330ms ease-in 65ms}
 @starting-style{
  #cropBox[open]{opacity:0;transform:scale(.86)}
  #cropBox[open]::backdrop{opacity:0}
@@ -19321,6 +19321,87 @@ if (text) {
       if (articleTracks().some(a => a !== audio && !a.paused)) return;
       moveArticleTrack(audio, 1);
     }, true);
+    // Одна статья — один автозапуск. Браузер освобождает блокировку и при закрытии вкладки.
+    const articleSoundKey = 'tgtype:article-sound:' + pathSlug;
+    let releaseSoundLock = null;
+    let soundRevision = 0;
+    const articleIsPlaying = () => articleTracks().some(a => !a.paused && !a.ended && !a.error);
+    function releaseIdleSound() {
+      if (!articleIsPlaying()) releaseSoundLock?.();
+    }
+    function holdArticleSound() {
+      return new Promise(resolve => {
+        const observer = new MutationObserver(releaseIdleSound);
+        observer.observe(storyEl, {childList:true, subtree:true});
+        releaseSoundLock = () => {
+          observer.disconnect();
+          releaseSoundLock = null;
+          resolve();
+        };
+      });
+    }
+    function signalArticleSound(action) {
+      localStorage.setItem(action === 'play' ? articleSoundKey : articleSoundKey + ':probe', action + ':' + Date.now() + ':' + Math.random());
+    }
+    window.addEventListener('storage', e => {
+      if (!pathSlug || (e.key !== articleSoundKey && e.key !== articleSoundKey + ':probe') || !e.newValue) return;
+      if (e.newValue.startsWith('check:')) {
+        if (articleIsPlaying()) signalArticleSound('busy');
+        return;
+      }
+      if (e.newValue.startsWith('busy:')) {
+        soundRevision++;
+        return;
+      }
+      if (!e.newValue.startsWith('play:') || localStorage.getItem(articleSoundKey) !== e.newValue) return;
+      soundRevision++;
+      document.getElementById('tgAudioGateOverlay')?.remove();
+      cancelTrackStart();
+      for (const track of articleTracks()) if (!track.paused) track.pause();
+      releaseIdleSound();
+    });
+    storyEl.addEventListener('playing', e => {
+      if (!pathSlug || !articleTracks().includes(e.target) || e.target.paused) return;
+      soundRevision++;
+      signalArticleSound('play');
+      if (navigator.locks && !releaseSoundLock) {
+        navigator.locks.request(articleSoundKey, () => {
+          if (articleIsPlaying() && !releaseSoundLock) return holdArticleSound();
+        }).catch(() => {});
+      }
+    }, true);
+    for (const type of ['pause','ended','error','emptied']) {
+      storyEl.addEventListener(type, e => {
+        if (e.target.matches('.tg-cloud-media.is-audio audio')) releaseIdleSound();
+      }, true);
+    }
+    window.addEventListener('pagehide', () => {
+      soundRevision++;
+      releaseSoundLock?.();
+    });
+    function tryArticleAutoplay(audio, showGate) {
+      const revision = soundRevision;
+      const eligible = () => revision === soundRevision && storyEl.contains(audio) &&
+        isAudioAutoplayEnabled() && !articleIsPlaying() && !pendingTrack;
+      const start = () => {
+        audio.muted = false;
+        audio.play().catch(err => {
+          releaseIdleSound();
+          if (err.name !== 'AbortError' && eligible()) showGate();
+        });
+      };
+      const probe = () => {
+        signalArticleSound('check');
+        setTimeout(() => { if (eligible()) start(); }, 250);
+      };
+      if (!navigator.locks) return probe();
+      navigator.locks.request(articleSoundKey, {ifAvailable:true}, lock => {
+        if (!lock || !eligible()) return;
+        const held = holdArticleSound();
+        start();
+        return held;
+      }).catch(probe);
+    }
     let articleAudioOpened = false;
     function initCustomAudioPlayers(rootEl = storyEl, openingArticle = false) {
       const scopeEl = rootEl || storyEl;
@@ -19586,33 +19667,9 @@ if (text) {
             document.body.appendChild(gate);
           };
 
-          if (isMobileDevice) {
-            // === ВЕТКА ТЕЛЕФОН ===
-            singleAudio.preload = 'auto';
-            singleAudio.playsInline = true;
-            singleAudio.setAttribute('playsinline', '');
-            singleAudio.muted = false;
-            singleAudio.play().catch(() => {
-              singleAudio.pause();
-              singleAudio.muted = false;
-              showAudioStartGate(true);
-            });
-          } else {
-            // === ВЕТКА ПК ===
-            singleAudio.preload = 'auto';
-            singleAudio.setAttribute('playsinline', '');
-            const tryPcPlay = () => {
-              if (!isAudioAutoplayEnabled() || !singleAudio.isConnected) return;
-              if (!singleAudio.paused && !singleAudio.muted) return;
-              singleAudio.muted = false;
-              singleAudio.play().catch(() => {
-                singleAudio.pause();
-                singleAudio.muted = false;
-                showAudioStartGate(false);
-              });
-            };
-            tryPcPlay();
-          }
+          singleAudio.setAttribute('playsinline', '');
+          if (isMobileDevice) singleAudio.playsInline = true;
+          tryArticleAutoplay(singleAudio, () => showAudioStartGate(isMobileDevice));
         }
       }
 
@@ -37869,7 +37926,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           box.classList.remove('crop-exit');
           box.inert=false;
           closing=false;
-        },615);
+        },395);
       }
       let outsidePointer=null;
       function onBackdrop(e){
