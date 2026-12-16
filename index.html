@@ -3543,6 +3543,8 @@
       text-decoration: underline !important;
     }
 
+    /* анимация 3 появление исчезание — Бросок из звёздочки */
+    .tg-motion-3.tg-motion-out { display: block; pointer-events: none; }
     .nick-emoji-popover.open {
       display: block;
     }
@@ -10058,6 +10060,66 @@ SOFTWARE.
       return `<span class="author-emoji-info-wrap" data-target-login="${escapeHtml(lowTarget)}" data-target-uid="${escapeHtml(String(targetUid || ''))}" contenteditable="false"><button type="button" class="author-emoji-info-btn" title="Эмодзи-статус Премиум">${renderNickEmojiHtml(emStr)}</button><div class="nick-emoji-popover" style="width:220px;"><div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div></div></span>`;
     }
 
+    // анимация 3 появление исчезание — Бросок из звёздочки
+    // Подключение: bindMotion3(меню, кнопка). Открытие управляется классом open.
+    function bindMotion3(menu, trigger) {
+      if (!menu || !trigger || menu.classList.contains('tg-motion-3')) return;
+      menu.classList.add('tg-motion-3');
+      let opened = menu.classList.contains('open');
+      let motions = [];
+      let base = '';
+      function play(el, frames, duration, delay = 0) {
+        const motion = el.animate(frames, {duration, delay, fill:opened ? 'backwards' : 'both'});
+        motions.push(motion);
+        return motion;
+      }
+      new MutationObserver(() => {
+        const next = menu.classList.contains('open');
+        if (next === opened) return;
+        opened = next;
+        menu.classList.toggle('tg-motion-out', !opened);
+        const style = getComputedStyle(menu);
+        const from = {transform:style.transform, opacity:style.opacity};
+        motions.forEach(m => { m.onfinish = null; m.cancel(); });
+        motions = [];
+        menu.inert = !opened;
+        if (!opened) {
+          play(menu, [
+            {...from, easing:'cubic-bezier(.4,0,.7,.25)'},
+            {transform:base+'scale(.18,.09)', opacity:0}
+          ], 230).onfinish = () => {
+            if (!menu.classList.contains('open')) menu.classList.remove('tg-motion-out');
+          };
+          return;
+        }
+        // Сохраняем исходное смещение относительно ника в статье, списке и диалоге.
+        const position = getComputedStyle(menu).transform;
+        base = position === 'none' ? '' : position + ' ';
+        const box = menu.getBoundingClientRect();
+        const btn = trigger.getBoundingClientRect();
+        menu.style.transformOrigin = (btn.left + btn.width/2 - box.left) + 'px ' +
+          (btn.top + btn.height/2 - box.top) + 'px';
+        play(menu, [
+          {transform:base+'scale(.12,.06)',opacity:0,easing:'cubic-bezier(.16,.85,.23,1)'},
+          {transform:base+'scale(1.025,1.018)',opacity:1,offset:.72,easing:'ease-out'},
+          {transform:base+'scale(1)',opacity:1}
+        ], 410);
+        menu.querySelectorAll('.nick-emoji-grid > .nick-emoji-opt').forEach((el,i) => {
+          const col = i % 19 % 6;
+          const row = Math.floor(i % 19 / 6) + Math.floor(i / 19) * 4;
+          play(el, [
+            {opacity:0,transform:'scale(.15)',easing:'ease-out'},
+            {opacity:1,transform:'scale(1.16)',offset:.62},
+            {transform:'scale(.96)',offset:.84},
+            {transform:'scale(1)'}
+          ], 300, 55 + row*27 + Math.abs(col-2.5)*12);
+        });
+        menu.querySelectorAll(':scope > :not(.nick-emoji-grid), .nick-group-title').forEach((el,i) => {
+          play(el, [{opacity:0,transform:'translateY(-7px)'},{opacity:1,transform:'none'}], 240, 35+i*28);
+        });
+      }).observe(menu, {attributes:true, attributeFilter:['class']});
+    }
+
     function bindAuthorEmojiPopover(rootScope = document) {
       (rootScope || document).querySelectorAll('.author-emoji-info-wrap').forEach(wrap => {
         if (wrap.dataset.tgEmojiBound === '1') return;
@@ -10065,7 +10127,7 @@ SOFTWARE.
         const btn = wrap.querySelector('.author-emoji-info-btn');
         const pop = wrap.querySelector('.nick-emoji-popover');
         if (!btn || !pop) return;
-        pop.classList.add('tg-motion-1');
+        bindMotion3(pop, btn);
 
         btn.addEventListener('click', async e => {
           e.preventDefault();
@@ -24037,7 +24099,7 @@ if (text) {
           profileEmojiPartHtml = `
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
               <button type="button" id="profNickEmojiBtn" class="${profileEmojiVal ? 'profile-nick-emoji-btn' : 'nick-emoji-trigger'}" title="${profileEmojiVal ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${profileEmojiVal ? renderNickEmojiHtml(profileEmojiVal) : '+'}</button>
-                            <div class="tg-motion-1 nick-emoji-popover" id="profNickEmojiPopover">
+                            <div class="nick-emoji-popover" id="profNickEmojiPopover">
                 <div class="nick-emoji-grid" id="profNickEmojiGrid"></div>
                 ${profCustomSectionHtml}
               </div>
@@ -24049,7 +24111,7 @@ if (text) {
             <div class="nick-emoji-picker-wrap" id="profNickEmojiWrap">
               <button type="button" id="profNickEmojiBtn" class="profile-nick-emoji-btn" title="Эмодзи-статус Премиум">${renderNickEmojiHtml(profileEmojiVal)}</button>
 
-              <div class="tg-motion-1 nick-emoji-popover" id="profNickEmojiPopover" style="width:220px;">
+              <div class="nick-emoji-popover" id="profNickEmojiPopover" style="width:220px;">
                 <div style="font-size:12.5px; font-weight:500; color:var(--text); line-height:1.4;">Эмодзи-статусы доступны только с подпиской <a href="/premium" style="color:#58a6ff; font-weight:700; text-decoration:none;">Премиум</a>.</div>
               </div>
             </div>
@@ -24128,6 +24190,7 @@ if (text) {
         const profEmojiBtn = wrap.querySelector('#profNickEmojiBtn');
         const profEmojiPopover = wrap.querySelector('#profNickEmojiPopover');
               if (profEmojiWrap && profEmojiBtn && profEmojiPopover) {
+        bindMotion3(profEmojiPopover, profEmojiBtn);
         let profInfoAutoTimer = null;
         profEmojiBtn.addEventListener('click', e => {
           e.stopPropagation();
@@ -25048,7 +25111,7 @@ if (text) {
                         <div class="nick-emoji-picker-wrap" id="nickEmojiPickerWrap">
               <button type="button" id="nickEmojiTriggerBtn" class="nick-emoji-trigger${currentNickEmoji ? ' has-emoji' : ''}" title="${currentNickEmoji ? 'Изменить или убрать смайлик' : 'Добавить смайлик после ника'}">${currentNickEmoji ? renderNickEmojiHtml(currentNickEmoji) : '+'}</button>
 
-                            <div class="tg-motion-1 nick-emoji-popover" id="nickEmojiPopover">
+                            <div class="nick-emoji-popover" id="nickEmojiPopover">
                 <div class="nick-emoji-grid" id="nickEmojiGrid"></div>
                 ${isSettingsAdmin ? `
                 <div class="nick-emoji-custom-row">
@@ -25325,6 +25388,7 @@ if (text) {
           nickGrid.appendChild(settingsPlusCell);
         }
 
+        bindMotion3(nickPopover, nickTriggerBtn);
         nickTriggerBtn.addEventListener('click', e => {
 
           e.stopPropagation();
