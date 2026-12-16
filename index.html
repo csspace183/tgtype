@@ -8256,6 +8256,14 @@ SOFTWARE.
 #quickBlog button .quick-title{display:flex;align-items:center;gap:5px}
 #quickBlog .quick-pin{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:1px solid var(--border);border-radius:50%;color:var(--text)}
 #quickBlog .quick-pin svg{width:12px;height:12px}
+#quickBlog>div{scrollbar-width:none}
+#quickBlog>div::-webkit-scrollbar{display:none}
+#quickBlog .quick-scroll{position:absolute;right:1px;width:13px;touch-action:none;cursor:pointer;user-select:none}
+#quickBlog .quick-scroll span{position:absolute;right:3px;width:5px;border-radius:20px;background:var(--accent,var(--link));cursor:grab}
+#quickBlog .quick-scroll:hover span{width:7px}
+#quickBlog .quick-scroll:active span{cursor:grabbing}
+#quickBlog:has(.quick-scroll:not([hidden])) button{padding-right:40px}
+#quickBlog:has(.quick-scroll:not([hidden])) button:after{right:18px}
 </style>
 </head>
 <body>
@@ -37585,6 +37593,45 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       document.body.append(box);
       const [input, list] = box.children;
       box.insertAdjacentHTML('beforeend','<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg>');
+      const rail = document.createElement('span');
+      rail.className = 'quick-scroll';
+      rail.hidden = true;
+      const thumb = document.createElement('span');
+      rail.append(thumb);
+      box.append(rail);
+      let drag = null;
+      function syncScroll() {
+        const height = list.clientHeight;
+        const max = list.scrollHeight - height;
+        rail.hidden = list.hidden || !height || max <= 0;
+        if (rail.hidden) return;
+        const track = height - 12;
+        const size = Math.min(track, Math.max(22, track * height / list.scrollHeight));
+        rail.style.top = (list.offsetTop + 7) + 'px';
+        rail.style.height = track + 'px';
+        thumb.style.height = size + 'px';
+        thumb.style.top = (track - size) * list.scrollTop / max + 'px';
+      }
+      list.onscroll = syncScroll;
+      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncScroll).observe(list);
+      rail.onpointerdown = e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        rail.setPointerCapture(e.pointerId);
+        const rect = thumb.getBoundingClientRect();
+        drag = e.target === thumb ? (e.clientY - rect.top) / rect.height : .5;
+        rail.onpointermove(e);
+      };
+      rail.onpointermove = e => {
+        if (drag === null) return;
+        const rect = rail.getBoundingClientRect(), h = thumb.getBoundingClientRect().height;
+        if (rect.height > h) list.scrollTop = (e.clientY - rect.top - drag*h) / (rect.height-h) * (list.scrollHeight-list.clientHeight);
+      };
+      rail.onlostpointercapture = () => { drag = null; };
+      rail.onwheel = e => {
+        e.preventDefault();
+        list.scrollTop += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? list.clientHeight : 1);
+      };
       let timer, revision = 0, previous, rows = [], matches = [], index = 0;
       let cache;
       const scope = () => currentUser && currentUser.uid + ':' + isAdmin(currentUser);
@@ -37629,7 +37676,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           (p.search.includes(query) || (address && normalize('/' + p.id).includes(address))))) : [];
         list.hidden = !query;
         list.replaceChildren();
-        if (!query) return;
+        if (!query) return syncScroll();
         for (const [i, post] of matches.entries()) {
           const btn = document.createElement('button');
           btn.type = 'button';
@@ -37669,6 +37716,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         if (!matches.length) list.textContent = pending ? 'Поиск…' : failed ? 'Не удалось загрузить записи' : 'Ничего не найдено';
         list.scrollTop = 0;
         select(0);
+        syncScroll();
       }
       let owner, hasPosts, pending, probing, failed;
       function remember(value) {
