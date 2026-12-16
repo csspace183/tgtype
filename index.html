@@ -4752,6 +4752,19 @@
       border-color: var(--text);
     }
 
+    #devBuildChoices {
+      position:fixed; z-index:10030; box-sizing:border-box; width:min(415px,calc(100vw - 20px));
+      padding:5px; background:var(--surface); color:var(--text); border:1px solid var(--border);
+      border-radius:14px; box-shadow:0 6px 26px #0005; overflow:auto; max-height:calc(100vh - 20px);
+    }
+    #devBuildChoices button {
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      width:100%; padding:11px 12px; border:0; border-radius:9px; background:none;
+      color:inherit; font:500 13px/1.35 system-ui; text-align:left; cursor:pointer;
+    }
+    #devBuildChoices button:is(:hover,:focus-visible) {background:var(--hover-bg)}
+    #devBuildChoices button:disabled {opacity:.55;cursor:default}
+    #devBuildChoices small {color:var(--muted); font:400 11px/1.4 system-ui;text-align:right}
     .dev-updated-label {
       font-size: 11px;
       color: var(--subtle);
@@ -40294,36 +40307,108 @@ const titleText = titleEl.innerText.trim();
     refreshDevUpdatedLabel();
     setInterval(refreshDevUpdatedLabel, 1000);
 
+    // Keep the original response in this tab only. Never serialize the running editor.
+    const runningSiteScript = document.currentScript;
+    let openedBuild = null;
+    let refreshDownloadChoices = null;
+    function rememberOpenedBuild(html, modified) {
+      if (openedBuild || !runningSiteScript) return;
+      const source = html.replace(/\r\n?/g, '\n').replace(/\0/g, '\uFFFD');
+      const script = runningSiteScript.textContent;
+      const style = document.querySelector('head style')?.textContent;
+      if (!script || !source.includes(script) || !style || !source.includes(style)) return;
+      const label = source.match(/id="siteVerBadge"[^>]*>([^<]+)</)?.[1]?.trim();
+      if (label !== initialBuildLabel) return;
+      openedBuild = {html, modified};
+    }
+    async function readSiteBuild() {
+      const probeUrl = '/index.html?_nocache=' + Date.now() + '_' + Math.random().toString(36).slice(2,7);
+      const res = await fetch(probeUrl, {
+        cache:'no-store', headers:{Pragma:'no-cache','Cache-Control':'no-cache, no-store, must-revalidate'}
+      });
+      if (!res.ok && res.status !== 404) throw new Error('HTTP ' + res.status);
+      const html = await res.text();
+      if (html.length < 5000 || !html.includes('id="siteVerBadge"') || !/<\/html>/i.test(html))
+        throw new Error('Сервер не вернул исходник сайта');
+      return {html, modified:Date.parse(res.headers.get('last-modified') || '') || 0, ok:res.ok};
+    }
+    function downloadSiteBuild(build) {
+      if (!currentUser || !isAdmin(currentUser) || !build) return;
+      const url = URL.createObjectURL(new Blob([build.html], {type:'text/plain;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'index.txt';
+      document.body.appendChild(link);
+      try { link.click(); showToast('Скачано: index.txt'); }
+      finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    }
     if (devDownloadCodeBtn) {
-      devDownloadCodeBtn.addEventListener('click', async () => {
-        if (!currentUser || !isAdmin(currentUser)) return;
-        devDownloadCodeBtn.disabled = true;
-        try {
-          const probeUrl = '/index.html?_nocache=' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-          const res = await fetch(probeUrl, {
-            cache: 'no-store',
-            headers: {
-              'Pragma': 'no-cache',
-              'Cache-Control': 'no-cache, no-store, must-revalidate'
-            }
-          });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          const htmlCode = await res.text();
-          const blob = new Blob([htmlCode], { type: 'text/plain;charset=utf-8' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = 'index.txt';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          URL.revokeObjectURL(url);
-          showToast('Скачано: index.txt');
-        } catch (err) {
-          showToast('Ошибка скачивания: ' + err.message, true);
-        } finally {
-          devDownloadCodeBtn.disabled = false;
+      const btn = devDownloadCodeBtn;
+      const menu = document.createElement('div');
+      menu.id = 'devBuildChoices';
+      menu.hidden = true;
+      menu.setAttribute('role','group');
+      menu.setAttribute('aria-label','Выбор версии сайта');
+      menu.innerHTML = '<button type="button"><span>Скачать версию этой вкладки</span><small></small></button><button type="button"><span>Скачать последнюю версию</span><small></small></button>';
+      document.body.appendChild(menu);
+      const [localBtn, remoteBtn] = menu.querySelectorAll('button');
+      btn.setAttribute('aria-controls',menu.id);
+      btn.setAttribute('aria-expanded','false');
+      btn.title = 'Скачать код сайта в index.txt';
+      let remote = null;
+      function closeChoices() {
+        menu.hidden = true;
+        remote = null;
+        btn.setAttribute('aria-expanded','false');
+      }
+      function placeChoices() {
+        if (menu.hidden) return;
+        const rect = btn.getBoundingClientRect();
+        menu.style.left = Math.max(10,Math.min(innerWidth-menu.offsetWidth-10,rect.right-menu.offsetWidth))+'px';
+        menu.style.top = Math.max(10,rect.bottom+menu.offsetHeight+16<=innerHeight ? rect.bottom+6 : rect.top-menu.offsetHeight-6)+'px';
+      }
+      function showChoices(latest) {
+        remote = latest;
+        for (const [item,build] of [[localBtn,openedBuild],[remoteBtn,latest]]) {
+          item.disabled = !build;
+          const time = build?.modified ? new Date(build.modified).toLocaleString('ru-RU') : '';
+          item.querySelector('small').textContent = !build ? 'Недоступна' : time || 'Время неизвестно';
+          item.title = time ? 'Обновлено ' + time : '';
         }
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded','true');
+        placeChoices();
+        if (btn.matches(':focus-visible')) menu.querySelector('button:enabled')?.focus({preventScroll:true});
+      }
+      refreshDownloadChoices = latest => {
+        if (!menu.hidden && remote?.html !== latest.html) showChoices(latest);
+      };
+      localBtn.addEventListener('click',()=>{ closeChoices(); downloadSiteBuild(openedBuild); });
+      remoteBtn.addEventListener('click',()=>{ const build=remote; closeChoices(); downloadSiteBuild(build); });
+      document.addEventListener('pointerdown',e=>{
+        if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) closeChoices();
+      },true);
+      document.addEventListener('keydown',e=>{
+        if (!menu.hidden && e.key==='Escape') { closeChoices(); btn.focus({preventScroll:true}); }
+      });
+      window.addEventListener('resize',placeChoices);
+      window.addEventListener('scroll',placeChoices,true);
+      btn.addEventListener('click',async ()=>{
+        if (!currentUser || !isAdmin(currentUser)) return;
+        if (!menu.hidden) {closeChoices();return;}
+        btn.disabled=true;
+        try {
+          const latest=await readSiteBuild();
+          if (!latest.ok) throw new Error('HTTP 404');
+
+          if (!currentUser || !isAdmin(currentUser)) return;
+          if (!openedBuild && !pendingReloadAfterSave) rememberOpenedBuild(latest.html,latest.modified);
+          if (openedBuild && openedBuild.html===latest.html) downloadSiteBuild(latest);
+          else showChoices(latest);
+        } catch(err) {
+          if (openedBuild) showChoices(null);
+          showToast('Не удалось получить последнюю версию: '+err.message,true);
+        } finally {btn.disabled=false;}
       });
     }
 
@@ -40338,23 +40423,12 @@ const titleText = titleEl.innerText.trim();
     }
     async function checkSiteBuildUpdate() {
       try {
-        const ts = Date.now();
-        const probeUrl = '/index.html?_nocache=' + ts + '_' + Math.random().toString(36).slice(2, 7);
-
-        const res = await fetch(probeUrl, {
-          cache: 'no-store',
-          headers: {
-            'Pragma': 'no-cache',
-            'Cache-Control': 'no-cache, no-store, must-revalidate'
-          }
-        });
-        if (!res.ok && res.status !== 404) return;
-        const htmlText = await res.text();
-        if (!htmlText || htmlText.length < 5000) return;
+        const checkedBuild = await readSiteBuild();
+        const {html:htmlText,modified:headerTs} = checkedBuild;
+        if (checkedBuild.ok) refreshDownloadChoices?.(checkedBuild);
         const remoteSig = computeHtmlSignature(htmlText);
-        const lastModHeader = res.headers.get('last-modified');
-        const headerTs = lastModHeader ? Date.parse(lastModHeader) : 0;
         if (!baselineHtmlSignature) {
+          rememberOpenedBuild(htmlText,headerTs);
           baselineHtmlSignature = remoteSig;
           const savedSig = localStorage.getItem(BUILD_SIG_KEY);
           if (!savedSig || savedSig !== remoteSig) {
