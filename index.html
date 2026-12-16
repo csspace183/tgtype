@@ -38881,11 +38881,115 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         onlyTodayFilter ? new Date().toDateString() : '',activeTagFilter,initialAuthorFilter,
         hidePins,hidePins ? [...ownAccounts].sort() : []]);
       const firstScope = scope();
+        const tagsFilterRow = document.createElement('div');
+        tagsFilterRow.className = 'blog-tags-filter-row';
+        tagsFilterRow.style.display = 'none';
+        let blogTagsSortMode = 'popular';
+        let blogTagsExpanded = false;
+
+        function renderBlogTagsBar(sourcePosts) {
+          const tagStats = Array.isArray(sourcePosts) ? new Map() : sourcePosts;
+          if (Array.isArray(sourcePosts)) {
+            sourcePosts.forEach(p => {
+            const postTs = Number(p.updatedAt || p.createdAt || 0);
+            (Array.isArray(p.tags) ? p.tags : []).forEach(rawT => {
+              const t = normalizeSingleTag(rawT);
+              if (!t) return;
+              const prev = tagStats.get(t) || { count: 0, latestAt: 0 };
+              prev.count += 1;
+              if (postTs > prev.latestAt) prev.latestAt = postTs;
+              tagStats.set(t, prev);
+            });
+          });
+          }
+          currentTagStats = tagStats;
+          if (tagStats.size === 0 && !activeTagFilter) {
+            tagsFilterRow.style.display = 'none';
+            tagsFilterRow.innerHTML = '';
+            return;
+          }
+          tagsFilterRow.style.display = 'flex';
+          tagsFilterRow.innerHTML = '';
+
+          const sortLabels = {
+            popular: 'Популярные',
+            alpha: 'По алфавиту',
+            recent: 'Новые'
+          };
+          const sortOrder = ['popular', 'alpha', 'recent'];
+          const sortBtn = document.createElement('button');
+          sortBtn.type = 'button';
+          sortBtn.className = 'panel-online-btn';
+          sortBtn.style.cssText = 'padding:3px 9px; font-size:11.5px; white-space:nowrap; color:var(--muted);';
+          sortBtn.textContent = sortLabels[blogTagsSortMode];
+          sortBtn.title = 'Нажмите, чтобы переключить сортировку тегов';
+          sortBtn.addEventListener('click', () => {
+            const nextIdx = (sortOrder.indexOf(blogTagsSortMode) + 1) % sortOrder.length;
+            blogTagsSortMode = sortOrder[nextIdx];
+            renderBlogTagsBar(tagStats);
+          });
+          tagsFilterRow.appendChild(sortBtn);
+
+          const sortedEntries = Array.from(tagStats.entries()).sort((a, b) => {
+            if (blogTagsSortMode === 'alpha') {
+              return a[0].localeCompare(b[0], 'ru');
+            }
+            if (blogTagsSortMode === 'recent') {
+              return (b[1].latestAt - a[1].latestAt) || a[0].localeCompare(b[0], 'ru');
+            }
+            return (b[1].count - a[1].count) || a[0].localeCompare(b[0], 'ru');
+          });
+
+          const COLLAPSED_LIMIT = 12;
+          const visibleEntries = blogTagsExpanded ? sortedEntries : sortedEntries.slice(0, COLLAPSED_LIMIT);
+
+          visibleEntries.forEach(([tag, info]) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'tg-tag-pill' + (activeTagFilter === tag ? ' is-active' : '');
+            btn.textContent = `${tag} (${info.count})`;
+            btn.addEventListener('click', () => {
+              activeTagFilter = activeTagFilter === tag ? '' : tag;
+              const nextUrl = activeTagFilter ? `/blog?tag=${encodeURIComponent(activeTagFilter.slice(1))}` : '/blog';
+              window.history.replaceState({}, '', nextUrl);
+              applyFilter();
+            });
+            tagsFilterRow.appendChild(btn);
+          });
+
+          if (sortedEntries.length > COLLAPSED_LIMIT) {
+            const moreBtn = document.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'panel-online-btn';
+            moreBtn.style.cssText = 'padding:3px 9px; font-size:11.5px; white-space:nowrap; color:var(--muted);';
+            moreBtn.textContent = blogTagsExpanded ? 'Свернуть ▴' : `Ещё +${sortedEntries.length - COLLAPSED_LIMIT} ▾`;
+            moreBtn.addEventListener('click', () => {
+              blogTagsExpanded = !blogTagsExpanded;
+              renderBlogTagsBar(tagStats);
+            });
+            tagsFilterRow.appendChild(moreBtn);
+          }
+        }
+      let currentTagStats = new Map();
+      const cachedItems = [];
       const cachedList = document.createElement('ul');
+      searchInput.value = initialAuthorFilter;
+      let applyFilter = () => {
+        const q = searchInput.value.trim().toLowerCase();
+        for (const {item,row} of cachedItems) {
+          const tags = Array.isArray(row.tags) ? row.tags : [];
+          const matches = !q || (row.title + ' ' + row.meta).toLowerCase().includes(q) ||
+            tags.some(t => String(t).includes(q));
+          item.style.display = matches && (!activeTagFilter || tags.includes(activeTagFilter)) ? '' : 'none';
+        }
+        renderBlogTagsBar(currentTagStats);
+      };
+      searchInput.addEventListener('input', () => applyFilter());
       cachedList.className = 'posts-list';
       try {
         const cache = JSON.parse(sessionStorage.getItem(blogCacheKey) || 'null');
-        if (cache?.scope === firstScope && Date.now() - cache.at < 300000 && Array.isArray(cache.rows)) {
+        if (Array.isArray(cache?.stats) && cache.scope === firstScope && Date.now() - cache.at < 300000 && Array.isArray(cache.rows)) {
+          currentTagStats = new Map(cache.stats);
           for (const row of cache.rows.slice(0,blogPageSize)) {
             if (typeof row.id !== 'string' || !row.id || /[\\/]/.test(row.id) || /^\.{1,2}$/.test(row.id)) continue;
             const item = document.createElement('li');
@@ -38895,16 +38999,24 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
             link.textContent = row.title;
             link.href = '/' + encodeURIComponent(row.id);
             item.querySelector('.post-meta').textContent = row.meta;
+            cachedItems.push({item,row});
             cachedList.appendChild(item);
           }
         }
       } catch {}
       if (cachedList.childElementCount) {
-        storyEl.after(cachedList);
+        renderBlogTagsBar(currentTagStats);
+        storyEl.after(searchInput,tagsFilterRow,cachedList);
         setStatus('Обновление публикаций…');
         hideLoader();
       } else setStatus('Загрузка публикаций...');
-      refreshPinOrder = () => cachedList.remove();
+      function removeCachedPage() {
+        cachedList.remove();
+        tagsFilterRow.remove();
+        searchInput.remove();
+        cachedItems.length = 0;
+      }
+      refreshPinOrder = removeCachedPage;
       try {
                 const BLOG_PAGE_STEP = blogPageSize;
         const posts = [];
@@ -38995,7 +39107,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           recordFirestoreOps(fullSnap.size || 1, 0);
           if (!live()) return;
           if (fullSnap.empty) {
-            cachedList.remove();
+            removeCachedPage();
             clearBlogCache();
             setStatus(adminMode ? 'Пока нет ни одной статьи.' : 'Здесь пока пусто — вы ещё ничего не опубликовали.');
             return;
@@ -39146,93 +39258,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         });
         loadMoreWrap.appendChild(loadMoreBtn);
         loadMoreWrap.appendChild(collapseBlogBtn);
-                const tagsFilterRow = document.createElement('div');
-        tagsFilterRow.className = 'blog-tags-filter-row';
-        tagsFilterRow.style.display = 'none';
-        let blogTagsSortMode = 'popular';
-        let blogTagsExpanded = false;
-
-        function renderBlogTagsBar(sourcePosts) {
-          const tagStats = new Map();
-          sourcePosts.forEach(p => {
-            const postTs = Number(p.updatedAt || p.createdAt || 0);
-            (Array.isArray(p.tags) ? p.tags : []).forEach(rawT => {
-              const t = normalizeSingleTag(rawT);
-              if (!t) return;
-              const prev = tagStats.get(t) || { count: 0, latestAt: 0 };
-              prev.count += 1;
-              if (postTs > prev.latestAt) prev.latestAt = postTs;
-              tagStats.set(t, prev);
-            });
-          });
-          if (tagStats.size === 0 && !activeTagFilter) {
-            tagsFilterRow.style.display = 'none';
-            tagsFilterRow.innerHTML = '';
-            return;
-          }
-          tagsFilterRow.style.display = 'flex';
-          tagsFilterRow.innerHTML = '';
-
-          const sortLabels = {
-            popular: 'Популярные',
-            alpha: 'По алфавиту',
-            recent: 'Новые'
-          };
-          const sortOrder = ['popular', 'alpha', 'recent'];
-          const sortBtn = document.createElement('button');
-          sortBtn.type = 'button';
-          sortBtn.className = 'panel-online-btn';
-          sortBtn.style.cssText = 'padding:3px 9px; font-size:11.5px; white-space:nowrap; color:var(--muted);';
-          sortBtn.textContent = sortLabels[blogTagsSortMode];
-          sortBtn.title = 'Нажмите, чтобы переключить сортировку тегов';
-          sortBtn.addEventListener('click', () => {
-            const nextIdx = (sortOrder.indexOf(blogTagsSortMode) + 1) % sortOrder.length;
-            blogTagsSortMode = sortOrder[nextIdx];
-            renderBlogTagsBar(sourcePosts);
-          });
-          tagsFilterRow.appendChild(sortBtn);
-
-          const sortedEntries = Array.from(tagStats.entries()).sort((a, b) => {
-            if (blogTagsSortMode === 'alpha') {
-              return a[0].localeCompare(b[0], 'ru');
-            }
-            if (blogTagsSortMode === 'recent') {
-              return (b[1].latestAt - a[1].latestAt) || a[0].localeCompare(b[0], 'ru');
-            }
-            return (b[1].count - a[1].count) || a[0].localeCompare(b[0], 'ru');
-          });
-
-          const COLLAPSED_LIMIT = 12;
-          const visibleEntries = blogTagsExpanded ? sortedEntries : sortedEntries.slice(0, COLLAPSED_LIMIT);
-
-          visibleEntries.forEach(([tag, info]) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'tg-tag-pill' + (activeTagFilter === tag ? ' is-active' : '');
-            btn.textContent = `${tag} (${info.count})`;
-            btn.addEventListener('click', () => {
-              activeTagFilter = activeTagFilter === tag ? '' : tag;
-              const nextUrl = activeTagFilter ? `/blog?tag=${encodeURIComponent(activeTagFilter.slice(1))}` : '/blog';
-              window.history.replaceState({}, '', nextUrl);
-              renderList(searchInput.value);
-            });
-            tagsFilterRow.appendChild(btn);
-          });
-
-          if (sortedEntries.length > COLLAPSED_LIMIT) {
-            const moreBtn = document.createElement('button');
-            moreBtn.type = 'button';
-            moreBtn.className = 'panel-online-btn';
-            moreBtn.style.cssText = 'padding:3px 9px; font-size:11.5px; white-space:nowrap; color:var(--muted);';
-            moreBtn.textContent = blogTagsExpanded ? 'Свернуть ▴' : `Ещё +${sortedEntries.length - COLLAPSED_LIMIT} ▾`;
-            moreBtn.addEventListener('click', () => {
-              blogTagsExpanded = !blogTagsExpanded;
-              renderBlogTagsBar(sourcePosts);
-            });
-            tagsFilterRow.appendChild(moreBtn);
-          }
-        }
-        function renderList(filterText = '', keepLimit = false) {
+                function renderList(filterText = '', keepLimit = false) {
           if (!mounted()) return;
           if (!keepLimit) blogVisibleLimit = BLOG_PAGE_STEP;
 
@@ -39740,13 +39766,13 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
 
             });
             if (saveFirst && cacheRows.length < BLOG_PAGE_STEP)
-              cacheRows.push({id:post.id,title:cleanTitle.slice(0,300),meta:'/' + post.id + (adminMode ? ' • Автор: ' + ownerName : '') + ' • ' + dateStr});
+              cacheRows.push({id:post.id,tags:postTags,title:cleanTitle.slice(0,300),meta:'/' + post.id + (adminMode ? ' • Автор: ' + ownerName : '') + ' • ' + dateStr});
             ul.appendChild(li);
             window.bindAuthorEmojiPopover(li);
           });
           if (saveFirst && !isFetchingMorePosts) {
             try {
-              sessionStorage.setItem(blogCacheKey, JSON.stringify({scope:firstScope,at:Date.now(),rows:cacheRows}));
+              sessionStorage.setItem(blogCacheKey, JSON.stringify({scope:firstScope,at:Date.now(),stats:[...currentTagStats],rows:cacheRows}));
             } catch {}
           }
           refreshTotals = () => {
@@ -39790,13 +39816,11 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
           refreshTotals();
         }
         let refreshTotals = () => {};
-        if (initialAuthorFilter) {
-          searchInput.value = initialAuthorFilter;
-        }
-        searchInput.addEventListener('input', () => renderList(searchInput.value));
+        applyFilter = () => renderList(searchInput.value);
         refreshPinOrder = () => renderList(searchInput.value, true);
-        cachedList.remove();
-        storyEl.after(searchInput, tagsFilterRow, ul, loadMoreWrap);
+        cachedItems.length = 0;
+        if (cachedList.isConnected) cachedList.replaceWith(ul,loadMoreWrap);
+        else storyEl.after(searchInput, tagsFilterRow, ul, loadMoreWrap);
         renderList(searchInput.value);
         countPromise.then(total => {
           if (!mounted() || !Number.isFinite(total)) return;
@@ -39818,7 +39842,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       } catch (e) {
         if (!live()) return;
         if (e.code === 'permission-denied' || e.code === 'unauthenticated') {
-          cachedList.remove();
+          removeCachedPage();
           clearBlogCache();
         }
         setStatus(cachedList.isConnected ? 'Не удалось обновить публикации. Показан сохранённый список.' : 'Ошибка загрузки списка: ' + e.message, 'error');
