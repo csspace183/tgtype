@@ -1554,6 +1554,9 @@
     #requestedAddress{color:var(--muted);font:13px monospace;margin:8px 0;overflow-wrap:anywhere}
     #backupLabel{position:absolute;top:calc(100% + 5px);left:var(--publish-center,50%);transform:translateX(-50%);display:inline-flex;align-items:center;gap:5px;font:500 12px/16px system-ui;color:var(--muted);background:none;white-space:nowrap;cursor:pointer;border:none;padding:0}
     #backupLabel[hidden],#backupMenu[hidden]{display:none!important}
+    #backupLabel[data-confirm] {animation:none!important;color:var(--muted)}
+    #backupLabel[data-confirm="saved"]::after{display:none}
+    #backupLabel[data-confirm="saved"] svg{color:#5DCE98}
     #backupLabel::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.4px 1.4px 0;transform:translateY(-1px) rotate(45deg);margin:0 2px}
     .toolbar-row:not(.view-mode):has(#backupLabel[data-session]:not([hidden])){padding-bottom:33px;margin-bottom:0}
     .editor-header.is-fixed:has(#backupLabel[data-session]:not([hidden])){padding-bottom:0}
@@ -40975,6 +40978,28 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     backupCloud.innerHTML='<svg class="off" aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 3l18 18M6 9a5 5 0 0 0 0 10h10M9 4.5A7 7 0 0 1 19 9a5 5 0 0 1 2 8"/></svg><svg class="on" aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 19H6a4.6 4.6 0 0 1-.6-9.16A6.8 6.8 0 0 1 18.7 9a5.1 5.1 0 0 1-.8 10H16M8.5 15l2.5 2.5 5-5"/></svg>';
     actionBtn.after(backupCloud,backupLabel);
     function backupTime(n){return n<60?n+' сек':n/60+' мин'}
+    let savedTimer, savedFade;
+    function clearSavedStatus(){
+      if(!backupLabel.hasAttribute('data-confirm'))return;
+      clearTimeout(savedTimer);
+      savedFade?.cancel();
+      delete backupLabel.dataset.confirm;
+      renderBackup(backupSession?.seconds||0);
+    }
+    function showSavedStatus(){
+      const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      backupLabel.dataset.confirm='pending';
+      centerBackupLabel();
+      if(!reduced)savedFade=backupLabel.animate([{opacity:1},{opacity:0}],{duration:200,fill:'forwards'});
+      savedTimer=setTimeout(()=>{
+        savedFade?.cancel();
+        backupLabel.dataset.confirm='saved';
+        backupLabel.innerHTML='<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8l4 4 8-9"/></svg>Сохранено';
+        centerBackupLabel();
+        if(!reduced)savedFade=backupLabel.animate([{opacity:0},{opacity:1,offset:.12},{opacity:1,offset:.83},{opacity:0}],{duration:1800,fill:'forwards'});
+        savedTimer=setTimeout(clearSavedStatus,1800);
+      },reduced?0:200);
+    }
     function renderBackup(n,error=false){
       const on=n>0;
       backupCloud.dataset.on=String(on&&!error);
@@ -40996,7 +41021,8 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         !actionBtn.disabled && !actionBtn.classList.contains('is-saved') &&
         getComputedStyle(actionBtn).visibility !== 'hidden';
       backupCloud.hidden = !backupSession || isViewMode;
-      backupLabel.hidden = !visible || !backupSession?.seconds;
+      backupLabel.hidden = !backupSession?.seconds || isViewMode ||
+        (!visible && !backupLabel.dataset.confirm);
       if(backupCloud.hidden){closeBackupMenu();return;}
       if(backupLabel.hidden)return;
       const center=actionBtn.offsetLeft+actionBtn.offsetWidth/2;
@@ -41032,6 +41058,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       backupTimer=0;
     }
     function scheduleArticleBackup(){
+      clearSavedStatus();
       const s=backupSession;
       if(!s?.seconds || s.conflict || isViewMode || isApplyingRemoteLiveEdit || s.slug!==currentSlug)return;
       clearTimeout(backupTimer);
@@ -41069,6 +41096,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       backupLabel.setAttribute('aria-expanded','false');
     }
     function stopEditBackup(clear){
+      clearSavedStatus();
       cancelBackupTimer();
       backupSession?.unsubscribe?.();
       delete backupCloud.dataset.error;
@@ -41082,6 +41110,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
     function articleSaveError(s,message){
       if(s!==backupSession)return;
       backupCloud.dataset.error='true';
+      clearSavedStatus();
       backupCloud.title=backupLabel.title=message;
       backupCloud.setAttribute('aria-label',message);
       if(s.error!==message)showToast(message);
@@ -41189,7 +41218,9 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
         s.error='';
         delete backupCloud.dataset.error;
         if(s.seconds){
-          if(hasUnsavedChanges() && !backupTimer)scheduleArticleBackup();
+          const dirty=hasUnsavedChanges();
+          if(dirty && !backupTimer)scheduleArticleBackup();
+          if(!dirty && !s.conflict)showSavedStatus();
           renderBackup(s.seconds);
           backupLabel.title='Сохранено в Firebase в '+new Date().toLocaleTimeString('ru');
         }
@@ -41203,6 +41234,7 @@ const totalChangedAny = addedItems.articles.length + addedUsers + addedReps + ad
       }
     }
     function configureBackup(seconds){
+      clearSavedStatus();
       if(!backupSession)return;
       cancelBackupTimer();
       const on=backupAllowed() && backupIntervals.includes(seconds);
